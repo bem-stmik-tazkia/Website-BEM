@@ -6,7 +6,7 @@ import NativeLink from "next/link";
 import Image from "next/image";
 import { useTranslations, useLocale } from "next-intl";
 import { usePathname, useRouter } from "@/i18n/routing";
-import { FiHome, FiCalendar, FiBookOpen, FiUser, FiLogOut, FiChevronDown, FiGrid, FiEdit3, FiSettings, FiAward } from "react-icons/fi";
+import { FiHome, FiCalendar, FiBookOpen, FiUser, FiLogOut, FiChevronDown, FiChevronUp, FiChevronRight, FiGrid, FiEdit3, FiSettings, FiAward, FiImage, FiMessageSquare, FiX } from "react-icons/fi";
 import { motion, AnimatePresence } from "framer-motion";
 import { createClient } from "@/utils/supabase/client";
 import AdminNotificationBell from "@/app/(internal)/admin/AdminNotificationBell";
@@ -36,7 +36,7 @@ type UserProfile = Record<string, any>;
 
 export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boolean }) {
   const [isScrolled, setIsScrolled] = useState(false);
-  const [activeBottomSheet, setActiveBottomSheet] = useState<'more' | null>(null);
+  const [activeBottomSheet, setActiveBottomSheet] = useState<'activities' | 'publications' | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -147,6 +147,7 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
     router.prefetch("/");
     router.prefetch("/agenda");
     router.prefetch("/berita");
+    router.prefetch("/artikel");
     router.prefetch("/kabinet");
     router.prefetch("/dokumentasi");
   }, [router]);
@@ -254,7 +255,7 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
 
 
 
-  // Handle click outside for profile dropdown & nav dropdowns
+  // Handle click outside & Escape key for profile dropdown, nav dropdowns, and mobile bottom sheet
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (profileMenuRef.current && !profileMenuRef.current.contains(event.target as Node)) {
@@ -264,8 +265,19 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
         setOpenDropdown(null);
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowProfileMenu(false);
+        setOpenDropdown(null);
+        setActiveBottomSheet(null);
+      }
+    };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   const handleLogout = async () => {
@@ -302,28 +314,39 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
     { name: tDash("tabArticles"), path: "/dashboard/artikel", icon: FiEdit3, active: currentPath.startsWith("/dashboard/artikel"), badgeCount: studentUnread.articles },
   ];
 
-  const navItems = [
-    { type: "link", name: t("home"), path: "/" },
-    { type: "link", name: t("menuCab"), path: "/kabinet" },
+  const dropdownGroups = [
     {
-      type: "dropdown",
-      id: "activities",
+      id: "activities" as const,
       name: t("activities"),
+      icon: FiCalendar,
+      hasNew: publicNewFlags.agenda,
       items: [
-        { name: t("agenda"), path: "/agenda", desc: t("menuAgendaDesc") },
-        { name: t("documentation"), path: "/dokumentasi", desc: t("menuDocDesc") },
+        { name: t("agenda"), path: "/agenda", desc: t("menuAgendaDesc"), icon: FiCalendar, hasNew: publicNewFlags.agenda },
+        { name: t("documentation"), path: "/dokumentasi", desc: t("menuDocDesc"), icon: FiImage, hasNew: false },
       ],
     },
     {
-      type: "dropdown",
-      id: "publications",
+      id: "publications" as const,
       name: t("publications"),
+      icon: FiBookOpen,
+      hasNew: publicNewFlags.berita || publicNewFlags.artikel,
       items: [
-        { name: t("news"), path: "/berita", desc: t("menuNewsDesc") },
-        { name: t("studentArticles"), path: "/artikel", desc: t("menuArticlesDesc") },
+        { name: t("news"), path: "/berita", desc: t("menuNewsDesc"), icon: FiBookOpen, hasNew: publicNewFlags.berita },
+        { name: t("studentArticles"), path: "/artikel", desc: t("menuArticlesDesc"), icon: FiEdit3, hasNew: publicNewFlags.artikel },
       ],
     },
-    { type: "link", name: t("menuFeedback"), path: "/#saran" },
+  ];
+
+  const activeSheetGroup = activeBottomSheet
+    ? dropdownGroups.find((group) => group.id === activeBottomSheet) ?? null
+    : null;
+
+  const navItems = [
+    { type: "link" as const, name: t("home"), path: "/" },
+    { type: "link" as const, name: t("menuCab"), path: "/kabinet" },
+    { type: "dropdown" as const, group: dropdownGroups[0] },
+    { type: "dropdown" as const, group: dropdownGroups[1] },
+    { type: "link" as const, name: t("menuFeedback"), path: "/#saran" },
   ];
 
   return (
@@ -400,21 +423,19 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
               ))
             ) : navItems.map((item) => {
               if (item.type === "dropdown") {
-                const isAnyChildActive = item.items?.some((sub) => pathname.startsWith(sub.path));
-                const isOpen = openDropdown === item.id;
-                const parentHasNew =
-                  (item.id === "activities" && publicNewFlags.agenda) ||
-                  (item.id === "publications" && (publicNewFlags.berita || publicNewFlags.artikel));
+                const { group } = item;
+                const isAnyChildActive = group.items.some((sub) => pathname.startsWith(sub.path));
+                const isOpen = openDropdown === group.id;
                 return (
                   <div
-                    key={item.id}
+                    key={group.id}
                     className="relative"
-                    onMouseEnter={() => setOpenDropdown(item.id || null)}
+                    onMouseEnter={() => setOpenDropdown(group.id)}
                     onMouseLeave={() => setOpenDropdown(null)}
                   >
                     <button
                       type="button"
-                      onClick={() => setOpenDropdown(isOpen ? null : (item.id || null))}
+                      onClick={() => setOpenDropdown(isOpen ? null : group.id)}
                       className={`relative py-2 transition-colors duration-300 flex items-center gap-1.5 cursor-pointer after:absolute after:bottom-[-4px] after:left-0 after:h-1 after:rounded-full after:transition-all after:duration-300 ${
                         isAnyChildActive
                           ? `font-bold after:w-full after:bg-secondary ${isScrolled ? "text-primary" : isHome ? "text-white" : "text-primary"}`
@@ -425,8 +446,8 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
                           : "text-on-surface-variant after:w-0 hover:after:w-full after:bg-primary hover:text-primary"
                       }`}
                     >
-                      <span>{item.name}</span>
-                      {parentHasNew && (
+                      <span>{group.name}</span>
+                      {group.hasNew && (
                         <span
                           className="w-2 h-2 rounded-full bg-red-500 shrink-0"
                           aria-label={t("newContentAria")}
@@ -444,12 +465,8 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
                           transition={{ duration: 0.15 }}
                           className="absolute left-0 mt-1 w-56 bg-surface rounded-2xl shadow-xl border border-outline-variant/30 overflow-hidden p-2 z-50"
                         >
-                          {item.items?.map((sub) => {
+                          {group.items.map((sub) => {
                             const isSubActive = pathname.startsWith(sub.path);
-                            const subHasNew =
-                              (sub.path === "/agenda" && publicNewFlags.agenda) ||
-                              (sub.path === "/berita" && publicNewFlags.berita) ||
-                              (sub.path === "/artikel" && publicNewFlags.artikel);
                             return (
                               <Link
                                 key={sub.path}
@@ -463,7 +480,7 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
                               >
                                 <p className="text-xs font-bold leading-tight flex items-center justify-between gap-2">
                                   <span>{sub.name}</span>
-                                  {subHasNew && (
+                                  {sub.hasNew && (
                                     <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-red-500 text-white uppercase">
                                       {t("newUpdateLabel")}
                                     </span>
@@ -484,7 +501,7 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
               return (
                 <Link
                   key={item.name}
-                  href={item.path!}
+                  href={item.path}
                   className={`relative py-2 transition-colors duration-300 after:absolute after:bottom-[-4px] after:left-0 after:h-1 after:rounded-full after:transition-all after:duration-300 ${isActive
                     ? `font-bold after:w-full after:bg-secondary ${isScrolled ? "text-primary" : isHome ? "text-white" : "text-primary"}`
                     : isScrolled
@@ -518,7 +535,10 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
             {userProfile ? (
               <div className="relative shrink-0" ref={profileMenuRef}>
                 <button
-                  onClick={() => setShowProfileMenu(!showProfileMenu)}
+                  onClick={() => {
+                    setActiveBottomSheet(null);
+                    setShowProfileMenu(!showProfileMenu);
+                  }}
                   className={`flex items-center gap-1 sm:gap-1.5 md:gap-3 p-0.5 sm:p-1.5 md:p-2 pr-1.5 sm:pr-2.5 md:pr-4 rounded-full border transition-all ${showProfileMenu
                     ? "bg-primary text-white border-primary shadow-lg shadow-primary/30"
                     : isScrolled
@@ -678,7 +698,7 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
 
       {/* Mobile & Tablet Bottom Navigation Bar */}
       <>
-        <nav className="lg:hidden fixed bottom-0 left-0 w-full z-50 bg-surface/95 backdrop-blur-lg border-t border-outline-variant/30 shadow-[0_-5px_20px_rgba(0,0,0,0.05)] pb-5 pt-2 px-1 flex justify-between items-center rounded-t-3xl touch-manipulation">
+        <nav className={`lg:hidden fixed bottom-0 left-0 w-full ${activeBottomSheet ? "z-[70]" : "z-50"} bg-surface/95 backdrop-blur-lg border-t border-outline-variant/30 shadow-[0_-5px_20px_rgba(0,0,0,0.05)] pb-5 pt-2 px-2 flex justify-between items-center gap-1 rounded-t-3xl touch-manipulation`}>
           {isDashboard ? (
             <>
               <Link
@@ -760,75 +780,177 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
             <>
               <Link
                 href="/"
-                onClick={() => { setPendingPath("/"); setActiveBottomSheet(null); }}
-                className={`flex-1 flex flex-col items-center gap-0.5 transition-transform active:scale-95 ${currentPath === "/" ? "text-secondary" : "text-on-surface-variant hover:text-primary"}`}
+                onClick={() => {
+                  if (pathname !== "/") setPendingPath("/");
+                  setActiveBottomSheet(null);
+                }}
+                className={`flex-1 min-w-0 px-0.5 flex flex-col items-center gap-0.5 transition-transform active:scale-95 ${!activeBottomSheet && currentPath === "/" ? "text-secondary" : "text-on-surface-variant hover:text-primary"}`}
               >
-                <FiHome size={20} className={currentPath === "/" ? "fill-secondary/20" : ""} />
-                <span className="text-[9px] font-bold">{t("home")}</span>
-              </Link>
-
-              <Link
-                href="/agenda"
-                onClick={() => { setPendingPath("/agenda"); setActiveBottomSheet(null); }}
-                className={`flex-1 flex flex-col items-center gap-0.5 transition-transform active:scale-95 ${currentPath.startsWith("/agenda") ? "text-secondary" : "text-on-surface-variant hover:text-primary"}`}
-              >
-                <span className="relative inline-flex">
-                  <FiCalendar size={20} className={currentPath.startsWith("/agenda") ? "fill-secondary/20" : ""} />
-                  {publicNewFlags.agenda && (
-                    <span
-                      className="absolute -top-0.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-surface"
-                      aria-label={t("newContentAria")}
-                    />
-                  )}
-                </span>
-                <span className="text-[9px] font-bold">{t("agenda")}</span>
-              </Link>
-
-              <Link
-                href="/berita"
-                onClick={() => { setPendingPath("/berita"); setActiveBottomSheet(null); }}
-                className={`flex-1 flex flex-col items-center gap-0.5 transition-transform active:scale-95 ${currentPath.startsWith("/berita") ? "text-secondary" : "text-on-surface-variant hover:text-primary"}`}
-              >
-                <span className="relative inline-flex">
-                  <FiBookOpen size={20} className={currentPath.startsWith("/berita") ? "fill-secondary/20" : ""} />
-                  {publicNewFlags.berita && (
-                    <span
-                      className="absolute -top-0.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-surface"
-                      aria-label={t("newContentAria")}
-                    />
-                  )}
-                </span>
-                <span className="text-[9px] font-bold">{t("menuNews")}</span>
-              </Link>
-
-              <Link
-                href="/artikel"
-                onClick={() => { setPendingPath("/artikel"); setActiveBottomSheet(null); }}
-                className={`flex-1 flex flex-col items-center gap-0.5 transition-transform active:scale-95 ${currentPath.startsWith("/artikel") ? "text-secondary" : "text-on-surface-variant hover:text-primary"}`}
-              >
-                <span className="relative inline-flex">
-                  <FiEdit3 size={20} className={currentPath.startsWith("/artikel") ? "fill-secondary/20" : ""} />
-                  {publicNewFlags.artikel && (
-                    <span
-                      className="absolute -top-0.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-red-500 ring-2 ring-surface"
-                      aria-label={t("newContentAria")}
-                    />
-                  )}
-                </span>
-                <span className="text-[9px] font-bold">{t("studentArticles")}</span>
+                <FiHome size={20} className={!activeBottomSheet && currentPath === "/" ? "fill-secondary/20" : ""} />
+                <span className="text-[9px] font-bold leading-tight truncate max-w-full text-center">{t("home")}</span>
               </Link>
 
               <Link
                 href="/kabinet"
-                onClick={() => { setPendingPath("/kabinet"); setActiveBottomSheet(null); }}
-                className={`flex-1 flex flex-col items-center gap-0.5 transition-transform active:scale-95 ${currentPath.startsWith("/kabinet") ? "text-secondary" : "text-on-surface-variant hover:text-primary"}`}
+                onClick={() => {
+                  if (pathname !== "/kabinet") setPendingPath("/kabinet");
+                  setActiveBottomSheet(null);
+                }}
+                className={`flex-1 min-w-0 px-0.5 flex flex-col items-center gap-0.5 transition-transform active:scale-95 ${!activeBottomSheet && currentPath.startsWith("/kabinet") ? "text-secondary" : "text-on-surface-variant hover:text-primary"}`}
               >
-                <FiUser size={20} className={currentPath.startsWith("/kabinet") ? "fill-secondary/20" : ""} />
-                <span className="text-[9px] font-bold">{t("menuCab")}</span>
+                <FiUser size={20} className={!activeBottomSheet && currentPath.startsWith("/kabinet") ? "fill-secondary/20" : ""} />
+                <span className="text-[9px] font-bold leading-tight truncate max-w-full text-center">{t("menuCabShort")}</span>
+              </Link>
+
+              {dropdownGroups.map((group) => {
+                const GroupIcon = group.icon;
+                const isGroupRouteActive = group.items.some((sub) => currentPath.startsWith(sub.path));
+                const isSheetOpen = activeBottomSheet === group.id;
+                const isHighlighted = isSheetOpen || (!activeBottomSheet && isGroupRouteActive);
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    aria-expanded={isSheetOpen}
+                    aria-haspopup="true"
+                    onClick={() => {
+                      setShowProfileMenu(false);
+                      setActiveBottomSheet(isSheetOpen ? null : group.id);
+                    }}
+                    className={`flex-1 min-w-0 px-0.5 flex flex-col items-center gap-0.5 transition-transform active:scale-95 cursor-pointer ${
+                      isHighlighted ? "text-secondary" : "text-on-surface-variant hover:text-primary"
+                    }`}
+                  >
+                    <span className="relative inline-flex items-center justify-center">
+                      <GroupIcon size={20} className={isHighlighted ? "fill-secondary/20" : ""} />
+                      <FiChevronUp
+                        size={10}
+                        className={`absolute -bottom-0.5 -right-3 opacity-75 transition-transform duration-200 ${isSheetOpen ? "rotate-180" : ""}`}
+                      />
+                      {group.hasNew && (
+                        <span
+                          className="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full bg-red-500 ring-2 ring-surface"
+                          aria-label={t("newContentAria")}
+                        />
+                      )}
+                    </span>
+                    <span className="text-[9px] font-bold leading-tight truncate max-w-full text-center">
+                      {group.name}
+                    </span>
+                  </button>
+                );
+              })}
+
+              <Link
+                href="/#saran"
+                onClick={(e) => {
+                  setActiveBottomSheet(null);
+                  if (pathname === "/") {
+                    e.preventDefault();
+                    document.getElementById("saran")?.scrollIntoView({ behavior: "smooth" });
+                  } else {
+                    setPendingPath("/");
+                  }
+                }}
+                className="flex-1 min-w-0 px-0.5 flex flex-col items-center gap-0.5 transition-transform active:scale-95 text-on-surface-variant hover:text-primary"
+              >
+                <FiMessageSquare size={20} />
+                <span className="text-[9px] font-bold leading-tight truncate max-w-full text-center">{t("menuFeedbackShort")}</span>
               </Link>
             </>
           )}
         </nav>
+
+        {/* Backdrop for Mobile Dropdown Bottom Sheet */}
+        <AnimatePresence>
+          {!isDashboard && activeSheetGroup && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="lg:hidden fixed inset-0 z-[65] bg-black/25 backdrop-blur-[2px]"
+              onClick={() => setActiveBottomSheet(null)}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* Mobile Dropdown Bottom Sheet (Activities / Publications) */}
+        <AnimatePresence mode="wait">
+          {!isDashboard && activeSheetGroup && (
+            <motion.div
+              key={activeSheetGroup.id}
+              initial={{ y: 20, opacity: 0, scale: 0.96 }}
+              animate={{ y: 0, opacity: 1, scale: 1 }}
+              exit={{ y: 16, opacity: 0, scale: 0.96 }}
+              transition={{ type: "spring", damping: 26, stiffness: 360 }}
+              className="lg:hidden fixed bottom-20 inset-x-3 mx-auto max-w-md z-[70] bg-surface/95 backdrop-blur-xl rounded-3xl shadow-2xl border border-outline-variant/30 overflow-hidden"
+            >
+              <div className="px-4 pt-3.5 pb-2.5 border-b border-outline-variant/20 flex items-center justify-between">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-on-surface-variant">
+                  {activeSheetGroup.name}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveBottomSheet(null)}
+                  className="p-1.5 -mr-1 rounded-full hover:bg-surface-variant/60 text-on-surface-variant transition-colors"
+                  aria-label={t("cancel")}
+                >
+                  <FiX size={16} />
+                </button>
+              </div>
+              <div className="p-2 flex flex-col gap-1.5">
+                {activeSheetGroup.items.map((sub, idx) => {
+                  const SubIcon = sub.icon;
+                  const isSubActive = currentPath.startsWith(sub.path);
+                  const isSecondaryAccent = idx % 2 === 1;
+                  return (
+                    <Link
+                      key={sub.path}
+                      href={sub.path}
+                      onClick={() => {
+                        if (pathname !== sub.path) setPendingPath(sub.path);
+                        setActiveBottomSheet(null);
+                      }}
+                      className={`flex items-center gap-3.5 px-3.5 py-3 rounded-2xl transition-colors ${
+                        isSubActive
+                          ? "bg-primary/10 text-primary"
+                          : "hover:bg-surface-variant/40 active:bg-primary/10 text-on-surface"
+                      }`}
+                    >
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                          isSubActive
+                            ? "bg-primary text-white"
+                            : isSecondaryAccent
+                              ? "bg-secondary/10 text-secondary"
+                              : "bg-primary/10 text-primary"
+                        }`}
+                      >
+                        <SubIcon size={18} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-bold leading-tight flex items-center gap-2">
+                          <span className="truncate">{sub.name}</span>
+                          {sub.hasNew && (
+                            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-red-500 text-white uppercase shrink-0">
+                              {t("newUpdateLabel")}
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-xs text-on-surface-variant mt-0.5 truncate">{sub.desc}</p>
+                      </div>
+                      <FiChevronRight
+                        size={16}
+                        className={`shrink-0 ${isSubActive ? "text-primary" : "text-on-surface-variant/60"}`}
+                      />
+                    </Link>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </>
 
 

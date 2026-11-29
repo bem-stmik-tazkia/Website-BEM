@@ -9,6 +9,7 @@ import {
   getRegistrationImagePreviewUrl,
   getSafeHttpsUrl,
   isOwnRegistrationStorageUrl,
+  isRegistrationPrivatePath,
   parseDeadlineInstant,
   parsePositiveQuota,
   splitDeadlineWib,
@@ -120,6 +121,30 @@ test("isOwnRegistrationStorageUrl strictly validates project host and pendaftara
       ),
       false
     );
+
+    const agId = "11111111-1111-1111-1111-111111111111";
+    const usrId = "22222222-2222-2222-2222-222222222222";
+    const otherUsrId = "33333333-3333-3333-3333-333333333333";
+    const validPrivatePath = `pendaftaran/${agId}/${usrId}/1700000000_abc.jpg`;
+
+    assert.equal(isRegistrationPrivatePath(validPrivatePath), true);
+    assert.equal(
+      isRegistrationPrivatePath(validPrivatePath, { agendaId: agId, userId: usrId }),
+      true
+    );
+    assert.equal(
+      isRegistrationPrivatePath(validPrivatePath, { agendaId: agId, userId: otherUsrId }),
+      false
+    );
+    assert.equal(
+      isRegistrationPrivatePath(validPrivatePath, { agendaId: agId, userId: null }),
+      false
+    );
+    assert.equal(
+      isRegistrationPrivatePath(`pendaftaran/${agId}/${usrId}/../secret.jpg`),
+      false
+    );
+    assert.equal(getRegistrationImagePreviewUrl(validPrivatePath), null);
   } finally {
     if (prevUrl === undefined) {
       delete process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -256,19 +281,29 @@ test("validateRegistrationResponses validates required, select options, email, n
       { id: "f_photo", type: "image", label: "Pas Foto", required: true },
     ];
 
+    const validPrivatePhoto =
+      "pendaftaran/11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222/budi.webp";
     const validRes = validateRegistrationResponses(schema, {
       f_name: "Budi Santoso",
       f_email: "budi@student.tazkia.ac.id",
       f_nim: "202401001",
       f_prodi: "Teknik Informatika",
-      f_photo:
-        "https://myproj.supabase.co/storage/v1/object/public/public_images/pendaftaran/ag1/budi.webp",
+      f_photo: validPrivatePhoto,
     });
     assert.deepEqual(validRes, {
       valid: true,
-      extractedPortofolioUrl:
-        "https://myproj.supabase.co/storage/v1/object/public/public_images/pendaftaran/ag1/budi.webp",
+      extractedPortofolioUrl: validPrivatePhoto,
     });
+
+    // Reject pasted external URL on image field (direct upload required)
+    const badImageUrl = validateRegistrationResponses(schema, {
+      f_name: "Budi",
+      f_email: "budi@student.tazkia.ac.id",
+      f_nim: "202401001",
+      f_prodi: "Teknik Informatika",
+      f_photo: "https://drive.google.com/file/d/abc/view",
+    });
+    assert.equal(badImageUrl.valid, false);
 
     // Reject option not in select list
     const badSelect = validateRegistrationResponses(schema, {
@@ -276,7 +311,7 @@ test("validateRegistrationResponses validates required, select options, email, n
       f_email: "budi@student.tazkia.ac.id",
       f_nim: "202401001",
       f_prodi: "Hacking Prodi",
-      f_photo: "https://drive.google.com/file/d/abc/view",
+      f_photo: validPrivatePhoto,
     });
     assert.equal(badSelect.valid, false);
 
@@ -286,7 +321,7 @@ test("validateRegistrationResponses validates required, select options, email, n
       f_email: "budi@student.tazkia.ac.id",
       f_nim: "202401001",
       f_prodi: "Sistem Informasi",
-      f_photo: "https://drive.google.com/file/d/abc/view",
+      f_photo: validPrivatePhoto,
       injected_field: "hack",
     });
     assert.equal(extraKey.valid, false);
@@ -429,7 +464,7 @@ test("validateMultiItemRegistrationResponses validates common + per-item extra f
     };
 
     const photoUrl =
-      "https://myproj.supabase.co/storage/v1/object/public/public_images/pendaftaran/evt1/karya.webp";
+      "pendaftaran/11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222/karya.webp";
 
     // 1. Mixed common + multiple selected items isolates each item's responses
     const mixedValid = validateMultiItemRegistrationResponses({
@@ -594,13 +629,20 @@ test("isDeadlinePassedJakarta respects exact WIB closing hour down to the minute
   assert.equal(isDeadlinePassedJakarta(deadline17Wib, afterClose), true);
 });
 
-test("default poster helpers resolve event vs volunteer SVGs and preserve custom images", () => {
+test("default poster helpers resolve event, lomba, vs volunteer SVGs and preserve custom images", () => {
   assert.equal(getDefaultPosterPath("event"), DEFAULT_POSTERS.event);
+  assert.equal(getDefaultPosterPath("lomba"), DEFAULT_POSTERS.lomba);
+  assert.equal(getDefaultPosterPath("event", DEFAULT_POSTERS.lomba), DEFAULT_POSTERS.lomba);
   assert.equal(getDefaultPosterPath("volunteer"), DEFAULT_POSTERS.volunteer);
   assert.equal(getDefaultPosterPath("dokumentasi"), DEFAULT_POSTERS.event);
 
   assert.equal(getKegiatanPosterUrl(null, "volunteer"), DEFAULT_POSTERS.volunteer);
   assert.equal(getKegiatanPosterUrl("", "event"), DEFAULT_POSTERS.event);
+  assert.equal(getKegiatanPosterUrl(DEFAULT_POSTERS.lomba, "event"), DEFAULT_POSTERS.lomba);
+  assert.equal(
+    getKegiatanPosterUrl(DEFAULT_POSTERS.lomba, "event", ["https://example.com/gal-lomba.webp"]),
+    "https://example.com/gal-lomba.webp"
+  );
   assert.equal(
     getKegiatanPosterUrl("   ", "event", ["https://example.com/gal1.webp"]),
     "https://example.com/gal1.webp"
@@ -611,9 +653,55 @@ test("default poster helpers resolve event vs volunteer SVGs and preserve custom
   );
 
   assert.equal(isDefaultPosterPath("/posters/default-oprec.svg"), true);
+  assert.equal(isDefaultPosterPath("/posters/default-lomba.svg"), true);
   assert.equal(isDefaultPosterPath("https://bem.stmik.tazkia.ac.id/posters/default-event.svg"), true);
   assert.equal(isDefaultPosterPath("https://example.com/custom.webp"), false);
 
   assert.equal(isSvgImageUrl("/posters/default-event.svg?v=1"), true);
   assert.equal(isSvgImageUrl("https://example.com/photo.webp"), false);
+});
+
+test("validateRegistrationResponses enforces private image path ownership per agendaId and userId", () => {
+  const agendaId = "11111111-1111-1111-1111-111111111111";
+  const otherAgendaId = "99999999-9999-9999-9999-999999999999";
+  const userId = "22222222-2222-2222-2222-222222222222";
+  const otherUserId = "33333333-3333-3333-3333-333333333333";
+
+  const schema: DynamicFormField[] = [
+    { id: "bukti_bayar", label: "Bukti Pembayaran", type: "image", required: true },
+  ];
+
+  const ownPath = `pendaftaran/${agendaId}/${userId}/1700000000_xyz.png`;
+
+  assert.equal(
+    validateRegistrationResponses(schema, { bukti_bayar: ownPath }, "id", {
+      agendaId,
+      userId,
+    }).valid,
+    true
+  );
+
+  assert.equal(
+    validateRegistrationResponses(schema, { bukti_bayar: ownPath }, "id", {
+      agendaId,
+      userId: otherUserId,
+    }).valid,
+    false
+  );
+
+  assert.equal(
+    validateRegistrationResponses(schema, { bukti_bayar: ownPath }, "id", {
+      agendaId: otherAgendaId,
+      userId,
+    }).valid,
+    false
+  );
+
+  assert.equal(
+    validateRegistrationResponses(schema, { bukti_bayar: ownPath }, "id", {
+      agendaId,
+      userId: null,
+    }).valid,
+    false
+  );
 });

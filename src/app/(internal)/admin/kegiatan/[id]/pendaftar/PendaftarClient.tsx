@@ -31,6 +31,7 @@ import {
 } from "@/types/agenda";
 import {
   deleteVolunteerApplication,
+  getRegistrationSignedUrls,
   updateVolunteerApplicationStatus,
 } from "../../actions";
 import ExportPendaftarButton from "./ExportPendaftarButton";
@@ -38,6 +39,7 @@ import { useToast } from "@/components/ui/Toast";
 import {
   getRegistrationImagePreviewUrl,
   getSafeHttpsUrl,
+  isRegistrationPrivatePath,
 } from "@/lib/registration-utils";
 import { hasAnyImageField } from "@/lib/registration-validation";
 
@@ -120,16 +122,47 @@ const formatDateWithTime = (dateStr: string) => {
 
 function ThumbnailCell({
   url,
+  signedUrl,
   label,
   onZoom,
 }: {
   url: unknown;
+  signedUrl?: string;
   label: string;
   onZoom: (src: string, href: string, title: string) => void;
 }) {
   const [imgErr, setImgErr] = useState(false);
-  const safeLink = getSafeHttpsUrl(url);
-  const previewUrl = getRegistrationImagePreviewUrl(url);
+  const isPrivatePath = isRegistrationPrivatePath(url);
+  const safeLink = isPrivatePath ? null : getSafeHttpsUrl(url);
+  const previewUrl = isPrivatePath ? signedUrl || null : getRegistrationImagePreviewUrl(url);
+
+  if (isPrivatePath) {
+    if (previewUrl && !imgErr) {
+      return (
+        <button
+          type="button"
+          onClick={() => onZoom(previewUrl, previewUrl, label)}
+          className="group relative w-14 h-14 rounded-xl overflow-hidden border border-outline-variant/40 bg-surface-variant/30 shadow-2xs hover:ring-2 hover:ring-primary transition-all cursor-zoom-in block"
+          title="Klik untuk perbesar foto"
+        >
+          <img
+            src={previewUrl}
+            alt={label}
+            className="w-full h-full object-cover"
+            onError={() => setImgErr(true)}
+          />
+          <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+            <FiZoomIn size={16} />
+          </span>
+        </button>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 text-on-surface-variant text-xs italic">
+        <FiImage size={13} /> {imgErr ? "Gagal memuat" : "Memuat foto..."}
+      </span>
+    );
+  }
 
   if (!safeLink) {
     return url ? (
@@ -176,9 +209,32 @@ function ThumbnailCell({
   );
 }
 
-function PrintPhotoCell({ url, label }: { url: unknown; label: string }) {
-  const safeLink = getSafeHttpsUrl(url);
-  const previewUrl = getRegistrationImagePreviewUrl(url);
+function PrintPhotoCell({
+  url,
+  signedUrl,
+  label,
+}: {
+  url: unknown;
+  signedUrl?: string;
+  label: string;
+}) {
+  const isPrivatePath = isRegistrationPrivatePath(url);
+  const safeLink = isPrivatePath ? null : getSafeHttpsUrl(url);
+  const previewUrl = isPrivatePath ? signedUrl || null : getRegistrationImagePreviewUrl(url);
+
+  if (isPrivatePath) {
+    return previewUrl ? (
+      <div className="flex flex-col items-start gap-1">
+        <img
+          src={previewUrl}
+          alt={label}
+          className="w-20 h-20 object-cover rounded border border-slate-300 bg-slate-50"
+        />
+      </div>
+    ) : (
+      <span className="text-slate-400 italic text-[10px]">Foto privat</span>
+    );
+  }
 
   if (!safeLink) {
     return <span className="text-slate-400 italic text-[10px]">-</span>;
@@ -227,6 +283,7 @@ function PrintableReportDocument({
   onlyAccepted,
   includePhotos,
   layoutMode = "auto",
+  signedUrls = {},
 }: {
   agendaTitle: string;
   itemLabel: string;
@@ -237,6 +294,7 @@ function PrintableReportDocument({
   onlyAccepted: boolean;
   includePhotos: boolean;
   layoutMode?: "auto" | "card" | "table";
+  signedUrls?: Record<string, string>;
 }) {
   const resolvedLayout = resolveReportLayout(fields, includePhotos, layoutMode);
 
@@ -325,6 +383,7 @@ function PrintableReportDocument({
               ? applicableFields.filter(
                   (f) =>
                     f.type === "image" ||
+                    isRegistrationPrivatePath(app.responses?.[f.id]) ||
                     Boolean(getRegistrationImagePreviewUrl(app.responses?.[f.id]))
                 )
               : [];
@@ -404,14 +463,21 @@ function PrintableReportDocument({
 
                 {photoFields.length > 0 && (
                   <div className="flex flex-wrap gap-3 mt-2.5 pt-2 border-t border-slate-200/70">
-                    {photoFields.map((field) => (
-                      <div key={field.id} className="space-y-1">
-                        <p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
-                          {field.label}
-                        </p>
-                        <PrintPhotoCell url={app.responses?.[field.id]} label={field.label} />
-                      </div>
-                    ))}
+                    {photoFields.map((field) => {
+                      const val = app.responses?.[field.id];
+                      return (
+                        <div key={field.id} className="space-y-1">
+                          <p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                            {field.label}
+                          </p>
+                          <PrintPhotoCell
+                            url={val}
+                            signedUrl={typeof val === "string" ? signedUrls[val] : undefined}
+                            label={field.label}
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -465,13 +531,19 @@ function PrintableReportDocument({
                     const isImg =
                       includePhotos &&
                       !notApplicable &&
-                      (field.type === "image" || Boolean(getRegistrationImagePreviewUrl(answer)));
+                      (field.type === "image" ||
+                        isRegistrationPrivatePath(answer) ||
+                        Boolean(getRegistrationImagePreviewUrl(answer)));
                     return (
                       <td key={field.id} className="border border-slate-300 p-1.5 align-top">
                         {notApplicable ? (
                           <span className="text-slate-300">—</span>
                         ) : isImg ? (
-                          <PrintPhotoCell url={answer} label={field.label} />
+                          <PrintPhotoCell
+                            url={answer}
+                            signedUrl={typeof answer === "string" ? signedUrls[answer] : undefined}
+                            label={field.label}
+                          />
                         ) : (
                           <span className="break-words whitespace-pre-wrap">{answer || "-"}</span>
                         )}
@@ -530,6 +602,7 @@ export default function PendaftarClient({
     nextStatus: ApplicationStatus;
     applicantLabel: string;
   } | null>(null);
+  const [rejectionReason, setRejectionReason] = useState("");
   const [detailApp, setDetailApp] = useState<VolunteerApplication | null>(null);
   const [zoomPhoto, setZoomPhoto] = useState<{
     src: string;
@@ -541,6 +614,42 @@ export default function PendaftarClient({
   const [reportItemId, setReportItemId] = useState<string>("all");
   const [reportIncludePhotos, setReportIncludePhotos] = useState(true);
   const [reportLayout, setReportLayout] = useState<"auto" | "card" | "table">("auto");
+  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    const privatePaths = Array.from(
+      new Set(
+        applications.flatMap((app) =>
+          Object.values(app.responses || {}).filter((val): val is string =>
+            isRegistrationPrivatePath(val)
+          )
+        )
+      )
+    );
+    if (privatePaths.length === 0) {
+      setSignedUrls({});
+      return;
+    }
+
+    let cancelled = false;
+    const fetchSigned = async () => {
+      try {
+        const urls = await getRegistrationSignedUrls(privatePaths);
+        if (!cancelled) {
+          setSignedUrls(urls);
+        }
+      } catch (err) {
+        console.warn("[PendaftarClient] Gagal mengambil signed URL:", err);
+      }
+    };
+
+    void fetchSigned();
+    const timer = setInterval(fetchSigned, 240_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [applications]);
 
   const fields: DynamicFormField[] = useMemo(
     () => agenda.form_schema || [],
@@ -673,18 +782,38 @@ export default function PendaftarClient({
 
   const handleStatusChange = async (
     app: VolunteerApplication,
-    nextStatus: ApplicationStatus
+    nextStatus: ApplicationStatus,
+    reason?: string
   ) => {
+    const cleanReason = typeof reason === "string" ? reason.trim() : "";
+    if (nextStatus === "rejected" && !cleanReason) {
+      showError("Alasan penolakan wajib diisi.");
+      return;
+    }
+
     setBusyId(app.id);
     try {
-      await updateVolunteerApplicationStatus(app.id, agenda.id, nextStatus);
+      await updateVolunteerApplicationStatus(
+        app.id,
+        agenda.id,
+        nextStatus,
+        nextStatus === "rejected" ? cleanReason : undefined
+      );
+      const nextReason = nextStatus === "rejected" ? cleanReason : null;
       setApplications((prev) =>
-        prev.map((row) => (row.id === app.id ? { ...row, status: nextStatus } : row))
+        prev.map((row) =>
+          row.id === app.id
+            ? { ...row, status: nextStatus, rejection_reason: nextReason }
+            : row
+        )
       );
       setDetailApp((prev) =>
-        prev && prev.id === app.id ? { ...prev, status: nextStatus } : prev
+        prev && prev.id === app.id
+          ? { ...prev, status: nextStatus, rejection_reason: nextReason }
+          : prev
       );
       setConfirmStatusAction(null);
+      setRejectionReason("");
       success(
         nextStatus === "rejected"
           ? "Pendaftar ditolak. Slot kuota otomatis terbuka kembali."
@@ -749,7 +878,11 @@ export default function PendaftarClient({
                 Data Pendaftar
               </h1>
               <p className="text-sm text-on-surface-variant mt-1">
-                {agenda.type === "volunteer" ? "Open Recruitment" : "Event"}:{" "}
+                {agenda.type === "volunteer"
+                  ? "Open Recruitment"
+                  : agenda.type === "lomba"
+                  ? "Kompetisi & Lomba"
+                  : "Event"}:{" "}
                 <strong className="text-on-surface">{agenda.title}</strong>
               </p>
             </div>
@@ -1134,6 +1267,7 @@ export default function PendaftarClient({
                           const isImageField =
                             !notApplicable &&
                             (field.type === "image" ||
+                              isRegistrationPrivatePath(answer) ||
                               Boolean(getRegistrationImagePreviewUrl(answer)));
 
                           return (
@@ -1155,6 +1289,11 @@ export default function PendaftarClient({
                               ) : isImageField ? (
                                 <ThumbnailCell
                                   url={answer}
+                                  signedUrl={
+                                    typeof answer === "string"
+                                      ? signedUrls[answer]
+                                      : undefined
+                                  }
                                   label={`${field.label} - ${firstLabel}`}
                                   onZoom={(src, href, title) =>
                                     setZoomPhoto({ src, href, title })
@@ -1346,6 +1485,7 @@ export default function PendaftarClient({
                     const isImageField =
                       Boolean(answer) &&
                       (field.type === "image" ||
+                        isRegistrationPrivatePath(answer) ||
                         Boolean(getRegistrationImagePreviewUrl(answer)));
 
                     return (
@@ -1367,6 +1507,11 @@ export default function PendaftarClient({
                         {isImageField ? (
                           <ThumbnailCell
                             url={answer}
+                            signedUrl={
+                              typeof answer === "string"
+                                ? signedUrls[answer]
+                                : undefined
+                            }
                             label={`${field.label} - ${applicantTitle}`}
                             onZoom={(src, href, title) =>
                               setZoomPhoto({ src, href, title })
@@ -1511,12 +1656,18 @@ export default function PendaftarClient({
         {confirmStatusAction && (() => {
           const isAccept = confirmStatusAction.nextStatus === "accepted";
           const isConfirmBusy = busyId === confirmStatusAction.app.id;
+          const isRejectMissingReason =
+            !isAccept && rejectionReason.trim().length === 0;
+          const closeModal = () => {
+            if (!isConfirmBusy) {
+              setConfirmStatusAction(null);
+              setRejectionReason("");
+            }
+          };
           return (
             <div
               className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
-              onClick={() => {
-                if (!isConfirmBusy) setConfirmStatusAction(null);
-              }}
+              onClick={closeModal}
             >
               <div
                 className="bg-surface rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-outline-variant/30 text-center space-y-4"
@@ -1553,22 +1704,43 @@ export default function PendaftarClient({
                       : "akan ditolak. Slot kuota akan langsung terbuka kembali jika sebelumnya berstatus diterima."}
                   </p>
                 </div>
+                {!isAccept && (
+                  <div className="text-left space-y-1.5">
+                    <label
+                      htmlFor="rejection-reason-input"
+                      className="text-xs font-bold text-on-surface block"
+                    >
+                      Alasan Penolakan <span className="text-red-500">*</span>
+                    </label>
+                    <textarea
+                      id="rejection-reason-input"
+                      rows={3}
+                      maxLength={500}
+                      disabled={isConfirmBusy}
+                      value={rejectionReason}
+                      onChange={(e) => setRejectionReason(e.target.value)}
+                      placeholder="Contoh: Bukti pembayaran tidak sesuai nominal / buram."
+                      className="w-full rounded-xl border border-outline-variant/50 bg-background px-3 py-2 text-xs text-on-surface focus:border-primary outline-none resize-none"
+                    />
+                  </div>
+                )}
                 <div className="flex gap-3 pt-2">
                   <button
                     type="button"
                     disabled={isConfirmBusy}
-                    onClick={() => setConfirmStatusAction(null)}
+                    onClick={closeModal}
                     className="flex-1 py-2.5 rounded-xl font-bold text-xs border border-outline-variant hover:bg-surface-variant/30 disabled:opacity-50"
                   >
                     Batal
                   </button>
                   <button
                     type="button"
-                    disabled={isConfirmBusy}
+                    disabled={isConfirmBusy || isRejectMissingReason}
                     onClick={() =>
                       handleStatusChange(
                         confirmStatusAction.app,
-                        confirmStatusAction.nextStatus
+                        confirmStatusAction.nextStatus,
+                        rejectionReason
                       )
                     }
                     className={`flex-1 py-2.5 rounded-xl font-bold text-xs text-white disabled:opacity-50 transition-colors ${
@@ -1727,6 +1899,7 @@ export default function PendaftarClient({
                     onlyAccepted={reportOnlyAccepted}
                     includePhotos={reportIncludePhotos}
                     layoutMode={reportLayout}
+                    signedUrls={signedUrls}
                   />
                 </div>
               </div>
@@ -1776,6 +1949,7 @@ export default function PendaftarClient({
           onlyAccepted={reportOnlyAccepted}
           includePhotos={reportIncludePhotos}
           layoutMode={reportLayout}
+          signedUrls={signedUrls}
         />
       </div>
     </>

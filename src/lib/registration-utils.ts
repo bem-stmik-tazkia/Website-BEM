@@ -76,6 +76,37 @@ export function getRegistrationImagePreviewUrl(rawValue: unknown): string | null
 }
 
 /**
+ * Checks if a given value is a valid private registration storage path:
+ * `pendaftaran/<agendaId>/<userId>/<filename>`
+ * Optionally verifies ownership against expected agendaId and userId.
+ */
+export function isRegistrationPrivatePath(
+  value: unknown,
+  expectedScope?: { agendaId?: string; userId?: string | null }
+): boolean {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  const match = trimmed.match(
+    /^pendaftaran\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/([a-zA-Z0-9_.-]+)$/i
+  );
+  if (!match) return false;
+  if (match[3].includes("..")) return false;
+  if (
+    expectedScope?.agendaId &&
+    match[1].toLowerCase() !== expectedScope.agendaId.toLowerCase()
+  ) {
+    return false;
+  }
+  if (expectedScope?.userId !== undefined) {
+    if (!expectedScope.userId) return false;
+    if (match[2].toLowerCase() !== expectedScope.userId.toLowerCase()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * Checks if a given URL string points to our own Supabase public_images registration folder.
  */
 export function isOwnRegistrationStorageUrl(urlString: string): boolean {

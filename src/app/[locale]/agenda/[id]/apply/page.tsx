@@ -12,7 +12,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const { getAlternates } = await import("@/utils/seo");
   const hasRegistration = hasAnyFormQuestions(agenda?.form_schema, agenda?.items);
 
-  if (!agenda || !agenda.is_published || (agenda.type !== "volunteer" && !(agenda.type === "event" && hasRegistration))) {
+  if (!agenda || !agenda.is_published || (agenda.type !== "volunteer" && !((agenda.type === "event" || agenda.type === "lomba") && hasRegistration))) {
     return {
       title: "Pendaftaran Tidak Ditemukan - BEM STMIK Tazkia",
       robots: { index: false, follow: false },
@@ -44,7 +44,7 @@ export default async function ApplyPage({
   const agenda = await getKegiatanById(id);
   const hasRegistration = hasAnyFormQuestions(agenda?.form_schema, agenda?.items);
 
-  if (!agenda || !agenda.is_published || (agenda.type !== "volunteer" && !(agenda.type === "event" && hasRegistration))) {
+  if (!agenda || !agenda.is_published || (agenda.type !== "volunteer" && !((agenda.type === "event" || agenda.type === "lomba") && hasRegistration))) {
     notFound();
   }
 
@@ -58,11 +58,7 @@ export default async function ApplyPage({
       : maxQuota !== null && maxQuota !== undefined && participantCount >= maxQuota;
 
   const isClosed = isDeadlinePassedJakarta(agenda.deadline);
-  const requiresLogin = Boolean(
-    typeof agenda.require_login === "boolean"
-      ? agenda.require_login
-      : agenda.type === "volunteer"
-  );
+  const requiresLogin = true;
 
   const supabase = await createClient();
   const {

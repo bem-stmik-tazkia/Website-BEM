@@ -1,5 +1,6 @@
 export const DEFAULT_POSTERS = {
   event: "/posters/default-event.svg",
+  lomba: "/posters/default-lomba.svg",
   volunteer: "/posters/default-oprec.svg",
 } as const;
 
@@ -7,10 +8,19 @@ export const DEFAULT_OG_RASTER_IMAGE =
   "https://bem.stmik.tazkia.ac.id/images/og-banner.png";
 
 /**
- * Returns the built-in animated SVG poster path tailored to the agenda type.
+ * Returns the built-in animated SVG poster path tailored to the agenda type or selected cover preset.
  */
-export function getDefaultPosterPath(type?: string | null): string {
-  return type === "volunteer" ? DEFAULT_POSTERS.volunteer : DEFAULT_POSTERS.event;
+export function getDefaultPosterPath(type?: string | null, posterHint?: string | null): string {
+  if (type === "volunteer") return DEFAULT_POSTERS.volunteer;
+  const cleanHint = typeof posterHint === "string" ? posterHint.trim().split("?")[0] : "";
+  if (
+    type === "lomba" ||
+    cleanHint === DEFAULT_POSTERS.lomba ||
+    cleanHint.endsWith("/posters/default-lomba.svg")
+  ) {
+    return DEFAULT_POSTERS.lomba;
+  }
+  return DEFAULT_POSTERS.event;
 }
 
 /**
@@ -18,11 +28,13 @@ export function getDefaultPosterPath(type?: string | null): string {
  */
 export function isDefaultPosterPath(url?: string | null): boolean {
   if (!url) return false;
-  const trimmed = url.trim();
+  const trimmed = url.trim().split("?")[0];
   return (
     trimmed === DEFAULT_POSTERS.event ||
+    trimmed === DEFAULT_POSTERS.lomba ||
     trimmed === DEFAULT_POSTERS.volunteer ||
     trimmed.endsWith("/posters/default-event.svg") ||
+    trimmed.endsWith("/posters/default-lomba.svg") ||
     trimmed.endsWith("/posters/default-oprec.svg")
   );
 }
@@ -45,7 +57,7 @@ export function getKegiatanPosterUrl(
   gallery?: Array<string | null | undefined> | null
 ): string {
   const trimmed = typeof imageUrl === "string" ? imageUrl.trim() : "";
-  if (trimmed) return trimmed;
+  if (trimmed && !isDefaultPosterPath(trimmed)) return trimmed;
 
   if (Array.isArray(gallery)) {
     const firstGallery = gallery.find(
@@ -54,7 +66,7 @@ export function getKegiatanPosterUrl(
     if (firstGallery) return firstGallery.trim();
   }
 
-  return getDefaultPosterPath(type);
+  return getDefaultPosterPath(type, trimmed);
 }
 
 /**

@@ -1,5 +1,9 @@
 import type { AgendaItem, AgendaKegiatan, DynamicFormField } from "../types/agenda";
-import { isOwnRegistrationStorageUrl, parseDeadlineInstant } from "./registration-utils";
+import {
+  isOwnRegistrationStorageUrl,
+  isRegistrationPrivatePath,
+  parseDeadlineInstant,
+} from "./registration-utils";
 import { getPublicApiMessage, type PublicLocale } from "./public-api-i18n";
 
 export const ALLOWED_ROOT_DOMAINS = [
@@ -191,7 +195,8 @@ function validateSingleFieldValue(
   field: DynamicFormField,
   rawValue: unknown,
   itemNamePrefix?: string,
-  locale?: PublicLocale | string | null
+  locale?: PublicLocale | string | null,
+  context?: { agendaId?: string; userId?: string | null }
 ): { valid: true; value: string; portofolioUrl?: string } | { valid: false; error: string } {
   const prefix = itemNamePrefix ? `${itemNamePrefix} — ` : "";
   const value = typeof rawValue === "string" ? rawValue.trim() : "";
@@ -207,9 +212,55 @@ function validateSingleFieldValue(
     return { valid: true, value: "" };
   }
 
-  if (field.type === "file" || field.type === "image") {
+  if (field.type === "image") {
+    if (!isRegistrationPrivatePath(value)) {
+      return {
+        valid: false,
+        error: getPublicApiMessage(locale, "fieldDocError", {
+          prefix,
+          label: field.label,
+          reason:
+            locale === "en"
+              ? "Please upload screenshot (JPG/PNG) directly"
+              : "Wajib upload screenshot (JPG/PNG) langsung melalui form",
+        }),
+      };
+    }
+    if (value.length > 500) {
+      return {
+        valid: false,
+        error: getPublicApiMessage(locale, "fieldDocError", {
+          prefix,
+          label: field.label,
+          reason: getPublicApiMessage(locale, "urlMaxLength"),
+        }),
+      };
+    }
+    if (
+      context &&
+      !isRegistrationPrivatePath(value, {
+        agendaId: context.agendaId,
+        userId: context.userId,
+      })
+    ) {
+      return {
+        valid: false,
+        error: getPublicApiMessage(locale, "fieldDocError", {
+          prefix,
+          label: field.label,
+          reason:
+            locale === "en"
+              ? "Uploaded file path does not belong to your account or this event"
+              : "Path file tidak sesuai dengan akun atau kegiatan ini",
+        }),
+      };
+    }
+    return { valid: true, value, portofolioUrl: value.slice(0, 500) };
+  }
+
+  if (field.type === "file") {
     const urlCheck = isAllowedDocumentUrl(value, {
-      allowOwnStorageImage: field.type === "image",
+      allowOwnStorageImage: false,
       locale,
     });
     if (!urlCheck.valid) {
@@ -275,7 +326,8 @@ function validateSingleFieldValue(
 export function validateRegistrationResponses(
   formSchema: DynamicFormField[],
   responses: Record<string, string>,
-  locale?: PublicLocale | string | null
+  locale?: PublicLocale | string | null,
+  context?: { agendaId?: string; userId?: string | null }
 ): { valid: true; extractedPortofolioUrl: string | null } | { valid: false; error: string } {
   const formSchemaMap = new Map(formSchema.map((field) => [field.id, field]));
 
@@ -291,7 +343,13 @@ export function validateRegistrationResponses(
   let extractedPortofolioUrl: string | null = null;
 
   for (const field of formSchema) {
-    const check = validateSingleFieldValue(field, responses[field.id], undefined, locale);
+    const check = validateSingleFieldValue(
+      field,
+      responses[field.id],
+      undefined,
+      locale,
+      context
+    );
     if (!check.valid) return check;
     if (check.portofolioUrl && !extractedPortofolioUrl) {
       extractedPortofolioUrl = check.portofolioUrl;
@@ -315,6 +373,8 @@ export function validateMultiItemRegistrationResponses(params: {
   }>;
   responses: Record<string, string>;
   locale?: PublicLocale | string | null;
+  agendaId?: string;
+  userId?: string | null;
 }):
   | {
       valid: true;
@@ -323,7 +383,9 @@ export function validateMultiItemRegistrationResponses(params: {
       mergedFieldsForSummary: Array<{ label: string; value: string }>;
     }
   | { valid: false; error: string } {
-  const { commonSchema, selectedItems, responses, locale } = params;
+  const { commonSchema, selectedItems, responses, locale, agendaId, userId } = params;
+  const context =
+    agendaId !== undefined || userId !== undefined ? { agendaId, userId } : undefined;
 
   const allowedKeys = new Set<string>(commonSchema.map((f) => f.id));
   for (const item of selectedItems) {
@@ -346,7 +408,13 @@ export function validateMultiItemRegistrationResponses(params: {
   const mergedFieldsForSummary: Array<{ label: string; value: string }> = [];
 
   for (const field of commonSchema) {
-    const check = validateSingleFieldValue(field, responses[field.id], undefined, locale);
+    const check = validateSingleFieldValue(
+      field,
+      responses[field.id],
+      undefined,
+      locale,
+      context
+    );
     if (!check.valid) return check;
     if (check.value) {
       commonValues[field.id] = check.value;
@@ -364,7 +432,13 @@ export function validateMultiItemRegistrationResponses(params: {
     const extras = Array.isArray(item.extra_fields) ? item.extra_fields : [];
 
     for (const ef of extras) {
-      const check = validateSingleFieldValue(ef, responses[ef.id], item.name, locale);
+      const check = validateSingleFieldValue(
+        ef,
+        responses[ef.id],
+        item.name,
+        locale,
+        context
+      );
       if (!check.valid) return check;
       if (check.value) {
         itemResponses[ef.id] = check.value;

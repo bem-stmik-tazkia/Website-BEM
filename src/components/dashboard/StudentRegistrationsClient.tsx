@@ -249,7 +249,12 @@ export default function StudentRegistrationsClient({
       ) : (
         <div className="space-y-4">
           {filtered.map(({ reg, displayTitle, displayCategory }) => {
-            const agendaType = reg.agenda?.type === "volunteer" ? "volunteer" : "event";
+            const agendaType =
+              reg.agenda?.type === "volunteer"
+                ? "volunteer"
+                : reg.agenda?.type === "lomba"
+                ? "lomba"
+                : "event";
             const poster = getKegiatanPosterUrl(reg.agenda?.image_url, agendaType);
             const isDefault = isDefaultPosterPath(poster);
             const detailHref = `/agenda/${reg.agenda?.slug || reg.agenda_id}?from=dashboard-kegiatan`;
@@ -301,11 +306,17 @@ export default function StudentRegistrationsClient({
                         <span
                           className={`text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
                             agendaType === "volunteer"
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              : agendaType === "lomba"
                               ? "bg-orange-50 text-orange-700 border border-orange-200"
                               : "bg-primary/10 text-primary"
                           }`}
                         >
-                          {agendaType === "volunteer" ? t("typeVolunteer") : t("typeEvent")}
+                          {agendaType === "volunteer"
+                            ? t("typeVolunteer")
+                            : agendaType === "lomba"
+                            ? "Lomba"
+                            : t("typeEvent")}
                         </span>
                         {catLabel && (
                           <span className="text-[10px] font-bold text-secondary uppercase tracking-wider">

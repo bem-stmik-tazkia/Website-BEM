@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FiSave, FiArrowLeft, FiAlertCircle, FiUpload, FiPlus, FiTrash2, FiChevronUp, FiChevronDown, FiLayers, FiCalendar, FiUsers, FiInfo } from "react-icons/fi";
+import { FiSave, FiArrowLeft, FiAlertCircle, FiUpload, FiPlus, FiTrash2, FiChevronUp, FiChevronDown, FiLayers, FiCalendar, FiUsers, FiInfo, FiAward } from "react-icons/fi";
 import Link from "next/link";
 import { getKegiatanById, saveKegiatan } from "../actions";
 import { motion, AnimatePresence } from "framer-motion";
@@ -14,9 +14,19 @@ import { createClient } from "@/utils/supabase/client";
 import { compressImage } from "@/lib/imageCompression";
 import { combineDeadlineWib, splitDeadlineWib } from "@/lib/registration-utils";
 import { formatDeadlineWib } from "@/utils/dateFormatter";
-import { getDefaultPosterBgClass, getDefaultPosterPath, isDefaultPosterPath } from "@/lib/default-posters";
+import { DEFAULT_POSTERS, getDefaultPosterBgClass, getDefaultPosterPath, isDefaultPosterPath } from "@/lib/default-posters";
 
 const DEADLINE_TIME_PRESETS = ["17:00", "21:00", "23:59"] as const;
+
+function parseTimeRangeParts(raw?: string | null): { start: string; end: string } {
+  if (!raw) return { start: "", end: "" };
+  const match = raw.match(/(\d{1,2})[:.](\d{2})\s*(?:-|s\/d|to)\s*(\d{1,2})[:.](\d{2})/i);
+  if (!match) return { start: "", end: "" };
+  return {
+    start: `${match[1].padStart(2, "0")}:${match[2]}`,
+    end: `${match[3].padStart(2, "0")}:${match[4]}`,
+  };
+}
 
 function DeadlineDateTimeField({
   value,
@@ -121,7 +131,7 @@ export default function KegiatanFormPage() {
     time_range: "",
     deadline: "",
     location: "",
-    image_url: "",
+    image_url: typeParam === 'lomba' ? DEFAULT_POSTERS.lomba : "",
     registration_link: "",
     online_link: "",
     description: "",
@@ -131,12 +141,12 @@ export default function KegiatanFormPage() {
     speakers: [{ name: "", role: "", photo: "" }],
     max_participants: null,
     allow_multiple_items: true,
-    require_login: typeParam === 'volunteer',
+    require_login: true,
     items: [],
   };
 
   const [formData, setFormData] = useState<KegiatanFormInput>(initialFormState);
-  const [requiresRegistration, setRequiresRegistration] = useState(false);
+  const [requiresRegistration, setRequiresRegistration] = useState(typeParam === 'lomba');
   const [initialData, setInitialData] = useState<KegiatanFormInput>(initialFormState);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const toastShown = React.useRef(false);
@@ -164,10 +174,13 @@ export default function KegiatanFormPage() {
         if (saved) {
           try {
             const parsed = JSON.parse(saved);
-            if (typeParam === 'event' || typeParam === 'volunteer') {
+            if (typeParam === 'event' || typeParam === 'lomba' || typeParam === 'volunteer') {
               parsed.type = typeParam;
             }
             setFormData(parsed);
+            if (parsed.type === 'lomba') {
+              setRequiresRegistration(true);
+            }
             if (!toastShown.current) {
               toast("Draft tersimpan dimuat ulang.", "success");
               toastShown.current = true;
@@ -184,7 +197,11 @@ export default function KegiatanFormPage() {
       const saved = localStorage.getItem(draftKey);
       if (saved) {
         try {
-          setFormData(JSON.parse(saved));
+          const parsedSaved = JSON.parse(saved);
+          setFormData(parsedSaved);
+          if (parsedSaved.type === 'lomba') {
+            setRequiresRegistration(true);
+          }
           if (!toastShown.current) {
             toast("Draft tersimpan dimuat ulang.", "success");
             toastShown.current = true;
@@ -219,17 +236,20 @@ export default function KegiatanFormPage() {
             }
           });
           setExpandedExtraMap(initialExpanded);
+          const trimmedImg = typeof data.image_url === "string" ? data.image_url.trim() : "";
+          const isLombaCover =
+            data.type === "lomba"
+              ? !trimmedImg || isDefaultPosterPath(trimmedImg)
+              : data.type === "event" && trimmedImg === DEFAULT_POSTERS.lomba;
           const normalizedData: KegiatanFormInput = {
             ...data,
-            image_url:
-              data.image_url && !isDefaultPosterPath(data.image_url)
-                ? data.image_url
+            image_url: isLombaCover
+              ? DEFAULT_POSTERS.lomba
+              : trimmedImg && !isDefaultPosterPath(trimmedImg)
+                ? trimmedImg
                 : "",
             allow_multiple_items: data.allow_multiple_items !== false,
-            require_login:
-              typeof data.require_login === "boolean"
-                ? data.require_login
-                : data.type === "volunteer",
+            require_login: true,
             items: cleanItems,
           };
           delete (normalizedData as any).accepted_count;
@@ -239,8 +259,9 @@ export default function KegiatanFormPage() {
             (it) => Array.isArray(it.extra_fields) && it.extra_fields.length > 0
           );
           if (
-            data.type === 'event' &&
-            ((data.form_schema && data.form_schema.length > 0) || cleanItems.length > 0 || hasAnyExtra)
+            data.type === 'lomba' ||
+            (data.type === 'event' &&
+              ((data.form_schema && data.form_schema.length > 0) || cleanItems.length > 0 || hasAnyExtra))
           ) {
             setRequiresRegistration(true);
           }
@@ -362,7 +383,7 @@ export default function KegiatanFormPage() {
     // --- VALIDASI FORM CUSTOM ---
     const newErrors: Record<string, string> = {};
 
-    if (formData.type === 'event' || formData.type === 'dokumentasi') {
+    if (formData.type === 'event' || formData.type === 'lomba' || formData.type === 'dokumentasi') {
       if (!formData.title?.trim()) newErrors.title = "Judul kegiatan wajib diisi";
       if (!formData.category?.trim()) newErrors.category = "Kategori wajib diisi";
       if (!formData.date) newErrors.date = "Tanggal pelaksanaan wajib diisi";
@@ -395,7 +416,9 @@ export default function KegiatanFormPage() {
     }
 
     const registrationActive =
-      formData.type === 'volunteer' || (formData.type === 'event' && requiresRegistration);
+      formData.type === 'volunteer' ||
+      formData.type === 'lomba' ||
+      (formData.type === 'event' && requiresRegistration);
 
     if (registrationActive && formData.items && formData.items.length > 0) {
       formData.items.forEach((item, idx) => {
@@ -534,7 +557,7 @@ export default function KegiatanFormPage() {
       const todayStr = new Date(new Date().getTime() - (new Date().getTimezoneOffset() * 60000)).toISOString().split('T')[0];
       const isFinished = dateStr && dateStr < todayStr;
       
-      if ((formData.type === 'event' && isFinished) || formData.type === 'dokumentasi') {
+      if (((formData.type === 'event' || formData.type === 'lomba') && isFinished) || formData.type === 'dokumentasi') {
         router.push("/admin/dokumentasi");
       } else {
         router.push("/admin/kegiatan");
@@ -553,7 +576,7 @@ export default function KegiatanFormPage() {
   const formDateStr = formData.date ? formData.date.split('T')[0] : "";
   const currentTodayStr = new Date(new Date().getTime() - (new Date().getTimezoneOffset() * 60000)).toISOString().split('T')[0];
   const isFinishedForm = formDateStr && formDateStr < currentTodayStr;
-  const backUrl = (formData.type === 'event' && isFinishedForm) || fromParam === 'dokumentasi' ? "/admin/dokumentasi" : "/admin/kegiatan";
+  const backUrl = ((formData.type === 'event' || formData.type === 'lomba') && isFinishedForm) || fromParam === 'dokumentasi' ? "/admin/dokumentasi" : "/admin/kegiatan";
   const isDokumentasi = fromParam === 'dokumentasi' || formData.type === 'dokumentasi';
 
   return (
@@ -572,16 +595,22 @@ export default function KegiatanFormPage() {
               ? id
                 ? "Edit Open Recruitment / Volunteer"
                 : "Tambah Open Recruitment (Oprec / Volunteer)"
+              : formData.type === "lomba"
+              ? id
+                ? "Edit Kompetisi & Lomba"
+                : "Tambah Kompetisi & Lomba"
               : id
-              ? "Edit Agenda / Event / Lomba"
-              : "Tambah Agenda / Event / Lomba"}
+              ? "Edit Event"
+              : "Tambah Event"}
           </h1>
           <p className="text-sm text-on-surface-variant mt-1">
             {isDokumentasi
               ? "Lengkapi foto dan detail dokumentasi kegiatan di bawah ini."
               : formData.type === "volunteer"
               ? "Buat lowongan panitia, staf BEM, atau relawan — mendukung multi-posisi & kuota per posisi."
-              : "Jadwalkan event, seminar, atau lomba kampus — aktifkan pendaftaran jika butuh form RSVP atau cabang lomba."}
+              : formData.type === "lomba"
+              ? "Buat turnamen atau kompetisi — mendukung multi-cabang lomba, juknis, dan pertanyaan khusus per cabang."
+              : "Jadwalkan seminar, kajian, workshop, atau acara kampus umum — aktifkan pendaftaran jika butuh form RSVP."}
           </p>
         </div>
       </div>
@@ -591,6 +620,8 @@ export default function KegiatanFormPage() {
           className={`rounded-2xl border p-4 md:p-5 flex items-start gap-3.5 ${
             formData.type === "volunteer"
               ? "bg-emerald-50/70 border-emerald-200 text-emerald-950"
+              : formData.type === "lomba"
+              ? "bg-orange-50/70 border-orange-200 text-orange-950"
               : "bg-blue-50/70 border-blue-200 text-blue-950"
           }`}
         >
@@ -598,6 +629,8 @@ export default function KegiatanFormPage() {
             className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
               formData.type === "volunteer"
                 ? "bg-emerald-600 text-white"
+                : formData.type === "lomba"
+                ? "bg-orange-500 text-white"
                 : "bg-primary text-white"
             }`}
           >
@@ -607,7 +640,9 @@ export default function KegiatanFormPage() {
             <p className="font-extrabold text-sm">
               {formData.type === "volunteer"
                 ? "Panduan Cepat Buat Open Recruitment (Oprec):"
-                : "Panduan Cepat Buat Event / Lomba:"}
+                : formData.type === "lomba"
+                ? "Panduan Cepat Buat Kompetisi & Lomba:"
+                : "Panduan Cepat Buat Event Biasa:"}
             </p>
             {formData.type === "volunteer" ? (
               <ol className="list-decimal list-inside space-y-0.5 text-emerald-900/90">
@@ -624,19 +659,34 @@ export default function KegiatanFormPage() {
                   Aktifkan toggle <strong>Live (Ditampilkan)</strong> agar langsung muncul di halaman publik &amp; bisa didaftari mahasiswa.
                 </li>
               </ol>
+            ) : formData.type === "lomba" ? (
+              <ol className="list-decimal list-inside space-y-0.5 text-orange-900/90">
+                <li>
+                  Isi <strong>Judul Lomba</strong>, <strong>Tanggal</strong>, <strong>Jam</strong>, dan <strong>Lokasi</strong> (<strong>Poster</strong> opsional — otomatis pakai poster animasi lomba jika kosong).
+                </li>
+                <li>
+                  Tambahkan <strong>Cabang Lomba</strong> (beserta tipe individu/tim, link juknis, dan pertanyaan khusus per cabang jika ada).
+                </li>
+                <li>
+                  Atur pertanyaan umum di <strong>Form Builder</strong> (misal klik <strong>Template Form Lomba / Event</strong>).
+                </li>
+                <li>
+                  Aktifkan toggle <strong>Live (Ditampilkan)</strong> agar lomba tampil di website &amp; bisa didaftari.
+                </li>
+              </ol>
             ) : (
               <ol className="list-decimal list-inside space-y-0.5 text-blue-900/90">
                 <li>
-                  Isi <strong>Judul Event / Lomba</strong>, <strong>Tanggal</strong>, <strong>Jam</strong>, dan <strong>Lokasi</strong> (<strong>Poster</strong> opsional — otomatis pakai poster animasi bawaan jika kosong).
+                  Isi <strong>Judul Event</strong>, <strong>Tanggal</strong>, <strong>Jam</strong>, dan <strong>Lokasi</strong> (<strong>Poster</strong> opsional — otomatis pakai poster animasi bawaan jika kosong).
                 </li>
                 <li>
-                  Jika butuh pendaftaran peserta atau berisi berbagai cabang lomba, aktifkan toggle <strong>Wajibkan Pendaftaran (RSVP / Lomba)</strong> di bagian Detail Ekstra.
+                  Jika butuh pendaftaran peserta (RSVP), aktifkan toggle <strong>Wajibkan Pendaftaran</strong> di bagian Detail Ekstra.
                 </li>
                 <li>
-                  Tambahkan <strong>Cabang Lomba</strong> (opsional) lalu klik <strong>Template Form Lomba / Event</strong> di Form Builder.
+                  Tambahkan <strong>Pembicara / Narasumber</strong> atau <strong>Link Online</strong> jika acara dilaksanakan daring.
                 </li>
                 <li>
-                  Aktifkan toggle <strong>Live (Ditampilkan)</strong> agar event tampil di website &amp; bisa didaftari.
+                  Aktifkan toggle <strong>Live (Ditampilkan)</strong> agar event tampil di website.
                 </li>
               </ol>
             )}
@@ -650,13 +700,19 @@ export default function KegiatanFormPage() {
           {/* Tipe & Status */}
           <div className={`grid grid-cols-1 gap-6 ${!isDokumentasi ? 'lg:grid-cols-12' : ''}`}>
             {!isDokumentasi && (
-              <div className="lg:col-span-7 space-y-2">
-                <label className="text-sm font-bold text-on-surface block">Pilih Tipe Kegiatan</label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="lg:col-span-8 space-y-2">
+                <label className="text-sm font-bold text-on-surface block">Pilih Tipe Agenda &amp; Cover Bawaan</label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <button
                     type="button"
-                    onClick={() => setFormData((prev) => ({ ...prev, type: "event" }))}
-                    className={`text-left p-3.5 rounded-xl border transition-all flex items-start gap-3 ${
+                    onClick={() => {
+                      setFormData((prev) => ({
+                        ...prev,
+                        type: "event",
+                        image_url: isDefaultPosterPath(prev.image_url) ? "" : prev.image_url,
+                      }));
+                    }}
+                    className={`text-left p-3.5 rounded-xl border transition-all flex items-start gap-3 cursor-pointer ${
                       formData.type === "event"
                         ? "border-primary bg-primary/5 ring-2 ring-primary/20"
                         : "border-outline-variant/40 hover:border-primary/40 bg-background"
@@ -672,17 +728,59 @@ export default function KegiatanFormPage() {
                       <FiCalendar size={17} />
                     </div>
                     <div>
-                      <p className="text-sm font-bold text-on-surface">Agenda / Event / Lomba</p>
+                      <p className="text-sm font-bold text-on-surface">Event Biasa</p>
                       <p className="text-[11px] text-on-surface-variant mt-0.5">
-                        Seminar, acara kampus, atau lomba multi-cabang.
+                        Seminar, kajian, workshop, atau acara kampus umum.
                       </p>
                     </div>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => setFormData((prev) => ({ ...prev, type: "volunteer" }))}
-                    className={`text-left p-3.5 rounded-xl border transition-all flex items-start gap-3 ${
+                    onClick={() => {
+                      setRequiresRegistration(true);
+                      setFormData((prev) => ({
+                        ...prev,
+                        type: "lomba",
+                        image_url:
+                          !prev.image_url?.trim() || isDefaultPosterPath(prev.image_url)
+                            ? DEFAULT_POSTERS.lomba
+                            : prev.image_url,
+                      }));
+                    }}
+                    className={`text-left p-3.5 rounded-xl border transition-all flex items-start gap-3 cursor-pointer ${
+                      formData.type === "lomba"
+                        ? "border-orange-500 bg-orange-50/70 ring-2 ring-orange-500/20"
+                        : "border-outline-variant/40 hover:border-orange-400/50 bg-background"
+                    }`}
+                  >
+                    <div
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                        formData.type === "lomba"
+                          ? "bg-orange-500 text-white"
+                          : "bg-surface-variant/50 text-on-surface-variant"
+                      }`}
+                    >
+                      <FiAward size={17} />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-on-surface">Kompetisi &amp; Lomba</p>
+                      <p className="text-[11px] text-on-surface-variant mt-0.5">
+                        Turnamen, kejuaraan, atau lomba multi-cabang.
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormData((prev) => ({
+                        ...prev,
+                        type: "volunteer",
+                        image_url: isDefaultPosterPath(prev.image_url) ? "" : prev.image_url,
+                      }));
+                    }}
+                    className={`text-left p-3.5 rounded-xl border transition-all flex items-start gap-3 cursor-pointer ${
                       formData.type === "volunteer"
                         ? "border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/20"
                         : "border-outline-variant/40 hover:border-emerald-500/40 bg-background"
@@ -698,7 +796,7 @@ export default function KegiatanFormPage() {
                       <FiUsers size={17} />
                     </div>
                     <div>
-                      <p className="text-sm font-bold text-on-surface">Open Recruitment (Oprec)</p>
+                      <p className="text-sm font-bold text-on-surface">Open Recruitment</p>
                       <p className="text-[11px] text-on-surface-variant mt-0.5">
                         Rekrutmen panitia, pengurus, atau relawan.
                       </p>
@@ -708,7 +806,7 @@ export default function KegiatanFormPage() {
               </div>
             )}
 
-            <div className={!isDokumentasi ? "lg:col-span-5 space-y-2" : "space-y-2"}>
+            <div className={!isDokumentasi ? "lg:col-span-4 space-y-2" : "space-y-2"}>
               <label className="text-sm font-bold text-on-surface block">Status Publikasi</label>
               <div className="flex flex-col gap-3 p-3.5 rounded-xl border border-outline-variant/40 bg-background">
                 <label className="relative inline-flex items-center cursor-pointer">
@@ -750,9 +848,14 @@ export default function KegiatanFormPage() {
                   <span className="font-normal text-on-surface-variant text-xs">(Opsional)</span>
                 </label>
                 <ImageUpload 
-                  value={formData.image_url || ""}
+                  value={isDefaultPosterPath(formData.image_url) ? "" : (formData.image_url || "")}
                   onChange={(url) => {
-                    setFormData(prev => ({...prev, image_url: url}));
+                    const nextUrl = url.trim()
+                      ? url
+                      : formData.type === "lomba"
+                        ? DEFAULT_POSTERS.lomba
+                        : "";
+                    setFormData(prev => ({...prev, image_url: nextUrl}));
                     if (formErrors.image_url) {
                       setFormErrors(prev => { const newErr = { ...prev }; delete newErr.image_url; return newErr; });
                     }
@@ -760,29 +863,35 @@ export default function KegiatanFormPage() {
                   folder="kegiatan"
                   className="w-full"
                 />
-                {!formData.image_url?.trim() && (
+                {(!formData.image_url?.trim() || isDefaultPosterPath(formData.image_url)) && (
                   <div className="p-3 rounded-2xl border border-outline-variant/40 bg-background space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                           formData.type === "volunteer"
                             ? "bg-orange-50 text-orange-700 border-orange-200"
-                            : "bg-blue-50 text-[#0F2458] border-blue-200"
+                            : formData.type === "lomba"
+                              ? "bg-amber-50 text-amber-800 border-amber-200"
+                              : "bg-blue-50 text-[#0F2458] border-blue-200"
                         }`}
                       >
                         {formData.type === "volunteer"
                           ? "Poster Bawaan Oprec (Animasi)"
-                          : "Poster Bawaan Event (Animasi)"}
+                          : formData.type === "lomba"
+                            ? "Poster Bawaan Lomba (Animasi)"
+                            : "Poster Bawaan Event (Animasi)"}
                       </span>
                       <span className="text-[10px] text-on-surface-variant">16:9 SVG</span>
                     </div>
                     <div className={`aspect-video w-full rounded-xl overflow-hidden border border-outline-variant/30 shadow-xs ${getDefaultPosterBgClass(formData.type)}`}>
                       <img
-                        src={getDefaultPosterPath(formData.type)}
+                        src={getDefaultPosterPath(formData.type, formData.image_url)}
                         alt={
                           formData.type === "volunteer"
                             ? "Preview Poster Bawaan Oprec"
-                            : "Preview Poster Bawaan Event"
+                            : formData.type === "lomba"
+                              ? "Preview Poster Bawaan Lomba"
+                              : "Preview Poster Bawaan Event"
                         }
                         className="w-full h-full object-cover"
                       />
@@ -800,7 +909,9 @@ export default function KegiatanFormPage() {
                   <label className="text-sm font-bold text-on-surface">
                     {formData.type === "volunteer"
                       ? "Judul Program Open Recruitment"
-                      : "Judul Kegiatan / Lomba"}{" "}
+                      : formData.type === "lomba"
+                      ? "Judul Kompetisi / Lomba"
+                      : "Judul Event"}{" "}
                     <span className="text-red-500">*</span>
                   </label>
                   <input
@@ -812,7 +923,9 @@ export default function KegiatanFormPage() {
                     placeholder={
                       formData.type === "volunteer"
                         ? "Contoh: Oprec Panitia Tazkia Fest 2026 atau Web Developer BEM"
-                        : "Contoh: Tazkia Tech Fest 2026 atau Seminar Teknologi"
+                        : formData.type === "lomba"
+                        ? "Contoh: Tazkia Tech Competition 2026"
+                        : "Contoh: Seminar Nasional Teknologi 2026"
                     }
                   />
                   {formData.type === "volunteer" && (
@@ -837,14 +950,25 @@ export default function KegiatanFormPage() {
                           <option value="Delegasi / Lomba">Delegasi / Lomba</option>
                           <option value="Lainnya">Lainnya</option>
                         </>
+                      ) : formData.type === 'lomba' ? (
+                        <>
+                          <option value="Teknologi">Teknologi</option>
+                          <option value="Akademik & Pendidikan">Akademik &amp; Pendidikan</option>
+                          <option value="Olahraga">Olahraga</option>
+                          <option value="Seni & Budaya">Seni &amp; Budaya</option>
+                          <option value="Keagamaan">Keagamaan</option>
+                          <option value="Kewirausahaan">Kewirausahaan</option>
+                          <option value="Kompetisi & Lomba">Kompetisi &amp; Lomba</option>
+                          <option value="Lainnya">Lainnya</option>
+                        </>
                       ) : (
                         <>
                           <option value="Kaderisasi">Kaderisasi</option>
                           <option value="Teknologi">Teknologi</option>
                           <option value="Sosial Masyarakat">Sosial Masyarakat</option>
-                          <option value="Akademik & Pendidikan">Akademik & Pendidikan</option>
+                          <option value="Akademik & Pendidikan">Akademik &amp; Pendidikan</option>
                           <option value="Olahraga">Olahraga</option>
-                          <option value="Seni & Budaya">Seni & Budaya</option>
+                          <option value="Seni & Budaya">Seni &amp; Budaya</option>
                           <option value="Keagamaan">Keagamaan</option>
                           <option value="Kewirausahaan">Kewirausahaan</option>
                           <option value="Lainnya">Lainnya</option>
@@ -866,7 +990,7 @@ export default function KegiatanFormPage() {
               {formData.type === "volunteer" ? "Batas Waktu & Prioritas" : "Waktu & Lokasi"}
             </h3>
             
-            {formData.type === 'event' || formData.type === 'dokumentasi' ? (
+            {formData.type === 'event' || formData.type === 'lomba' || formData.type === 'dokumentasi' ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div id="field-date" className="space-y-2">
                   <label className="text-sm font-bold text-on-surface">Tanggal Mulai <span className="text-red-500">*</span></label>
@@ -879,10 +1003,61 @@ export default function KegiatanFormPage() {
                 </div>
                 <div id="field-time_range" className="space-y-2 md:col-span-2">
                   <label className="text-sm font-bold text-on-surface">Rentang Waktu (Jam Acara WIB) <span className="text-red-500">*</span></label>
-                  <input type="text" name="time_range" value={formData.time_range || ""} onChange={handleChange} className={`w-full bg-background border ${formErrors.time_range ? "border-red-500 bg-red-50" : "border-outline-variant/50"} rounded-xl px-4 py-3 text-sm focus:border-primary outline-none transition-colors`} placeholder="Contoh: 08:00 - 15:00 WIB" />
-                  <p className="text-xs text-on-surface-variant">Cantumkan jam mulai hingga selesai agar status Live/Selesai di website & notifikasi akurat.</p>
+                  {(() => {
+                    const { start, end } = parseTimeRangeParts(formData.time_range);
+                    const updateTimeRange = (nextStart: string, nextEnd: string) => {
+                      const formatted = nextStart && nextEnd ? `${nextStart} - ${nextEnd} WIB` : "";
+                      setFormData((prev) => ({ ...prev, time_range: formatted }));
+                      if (formErrors.time_range) {
+                        setFormErrors((prev) => {
+                          const newErr = { ...prev };
+                          delete newErr.time_range;
+                          return newErr;
+                        });
+                      }
+                    };
+                    return (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <span className="text-xs font-semibold text-on-surface-variant block mb-1">Jam Mulai (WIB)</span>
+                          <input
+                            type="time"
+                            value={start}
+                            onChange={(e) => {
+                              const nextStart = e.target.value;
+                              if (!nextStart) {
+                                updateTimeRange("", "");
+                                return;
+                              }
+                              updateTimeRange(nextStart, end || nextStart);
+                            }}
+                            className={`w-full bg-background border ${formErrors.time_range ? "border-red-500 bg-red-50" : "border-outline-variant/50"} rounded-xl px-4 py-3 text-sm focus:border-primary outline-none transition-colors`}
+                          />
+                        </div>
+                        <div>
+                          <span className="text-xs font-semibold text-on-surface-variant block mb-1">Jam Selesai (WIB)</span>
+                          <input
+                            type="time"
+                            value={end}
+                            min={start || undefined}
+                            onChange={(e) => {
+                              const nextEnd = e.target.value;
+                              if (!nextEnd) {
+                                updateTimeRange("", "");
+                                return;
+                              }
+                              updateTimeRange(start || nextEnd, nextEnd);
+                            }}
+                            className={`w-full bg-background border ${formErrors.time_range ? "border-red-500 bg-red-50" : "border-outline-variant/50"} rounded-xl px-4 py-3 text-sm focus:border-primary outline-none transition-colors`}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
+                  <p className="text-xs text-on-surface-variant">Pilih jam mulai dan selesai agar status Live/Selesai di website &amp; notifikasi akurat.</p>
                   {formErrors.time_range && <p className="text-xs text-red-500 mt-1">{formErrors.time_range}</p>}
                 </div>
+                {(formData.type === 'event' || formData.type === 'dokumentasi') && (
                 <div id="field-speakers" className="space-y-4 md:col-span-2 border-t border-outline-variant/30 pt-4 mt-2">
                   <div className="flex items-center justify-between">
                     <div>
@@ -986,6 +1161,7 @@ export default function KegiatanFormPage() {
                     </div>
                   )}
                 </div>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
@@ -1018,7 +1194,7 @@ export default function KegiatanFormPage() {
               </div>
             )}
 
-            {(formData.type === 'event' || formData.type === 'dokumentasi') && (
+            {(formData.type === 'event' || formData.type === 'lomba' || formData.type === 'dokumentasi') && (
               <div id="field-location" className="space-y-2">
                 <label className="text-sm font-bold text-on-surface">Lokasi <span className="text-red-500">*</span></label>
                 <input type="text" name="location" value={formData.location || ""} onChange={handleChange} className={`w-full bg-background border ${formErrors.location ? "border-red-500 bg-red-50" : "border-outline-variant/50"} rounded-xl px-4 py-3 text-sm focus:border-primary outline-none transition-colors`} placeholder="Contoh: Auditorium STMIK Tazkia (Isi 'Online' jika via Zoom)" />
@@ -1047,45 +1223,41 @@ export default function KegiatanFormPage() {
                         <div className="w-11 h-6 bg-surface-variant/50 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
                       </div>
                       <div>
-                        <span className="text-sm font-bold text-on-surface block">Wajibkan Pendaftaran (RSVP / Lomba)</span>
-                        <span className="text-xs text-on-surface-variant">Aktifkan untuk membuka formulir pendaftaran peserta, cabang lomba, dan fitur kuota.</span>
+                        <span className="text-sm font-bold text-on-surface block">Wajibkan Pendaftaran (RSVP)</span>
+                        <span className="text-xs text-on-surface-variant">Aktifkan untuk membuka formulir pendaftaran peserta dan fitur kuota.</span>
                       </div>
                     </label>
                   </div>
                 )}
 
-                {(formData.type === 'volunteer' || (formData.type === 'event' && requiresRegistration)) && (
+                {(formData.type === 'volunteer' || formData.type === 'lomba' || (formData.type === 'event' && requiresRegistration)) && (
                   <>
-                    {/* Toggle Wajib Login Akun */}
+                    {/* Wajib Login Akun (Terkunci Aktif) */}
                     <div className="pb-4 border-b border-outline-variant/20">
-                      <label className="flex items-center gap-3 p-4 border border-outline-variant/50 rounded-xl cursor-pointer hover:bg-surface-variant/20 transition-colors bg-surface">
-                        <div className="relative inline-flex items-center cursor-pointer">
+                      <div className="flex items-center gap-3 p-4 border border-emerald-200 rounded-xl bg-emerald-50/50">
+                        <div className="relative inline-flex items-center opacity-80 cursor-not-allowed">
                           <input
                             type="checkbox"
-                            checked={Boolean(formData.require_login)}
-                            onChange={(e) =>
-                              setFormData((prev) => ({
-                                ...prev,
-                                require_login: e.target.checked,
-                              }))
-                            }
+                            checked={true}
+                            disabled
+                            readOnly
                             className="sr-only peer"
                           />
-                          <div className="w-11 h-6 bg-surface-variant/50 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+                          <div className="w-11 h-6 bg-emerald-600 rounded-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:translate-x-full after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5"></div>
                         </div>
                         <div>
                           <span className="text-sm font-bold text-on-surface block">
-                            Wajibkan Login Akun Sebelum Mendaftar
+                            Wajib Login Akun Aktif (Terkunci)
                           </span>
                           <span className="text-xs text-on-surface-variant">
-                            Disarankan aktif untuk Open Recruitment / Volunteer agar pendaftaran tercatat ke akun pendaftar (keperluan status &amp; e-sertifikat).
+                            Semua pendaftaran (Event, Lomba, dan Open Recruitment) wajib menggunakan akun login tanpa pengecualian.
                           </span>
                         </div>
-                      </label>
+                      </div>
                     </div>
 
-                    {/* Deadline opsional khusus Event dengan pendaftaran */}
-                    {formData.type === 'event' && (
+                    {/* Deadline opsional khusus Event / Lomba */}
+                    {(formData.type === 'event' || formData.type === 'lomba') && (
                       <div id="field-deadline-event" className="space-y-2 pb-4 border-b border-outline-variant/20">
                         <label className="text-sm font-bold text-on-surface">
                           Batas Pendaftaran &amp; Jam Tutup (WIB) <span className="font-normal text-on-surface-variant text-xs">(Opsional)</span>
@@ -1147,7 +1319,7 @@ export default function KegiatanFormPage() {
 
                       {formData.items && formData.items.length > 0 && (
                         <div className="space-y-4">
-                          {formData.type === 'event' && formData.items.length > 1 && (
+                          {(formData.type === 'event' || formData.type === 'lomba') && formData.items.length > 1 && (
                             <label className="flex items-center gap-3 p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/70 cursor-pointer">
                               <input
                                 type="checkbox"
@@ -1285,7 +1457,7 @@ export default function KegiatanFormPage() {
                                     />
                                   </div>
 
-                                  {formData.type === 'event' && (
+                                  {(formData.type === 'event' || formData.type === 'lomba') && (
                                     <div className="md:col-span-3 space-y-1">
                                       <label className="text-xs font-bold text-on-surface">Tipe Peserta</label>
                                       <select
@@ -1329,7 +1501,7 @@ export default function KegiatanFormPage() {
                                     />
                                   </div>
 
-                                  {formData.type === 'event' && (
+                                  {(formData.type === 'event' || formData.type === 'lomba') && (
                                     <div className="space-y-1">
                                       <label className="text-xs font-bold text-on-surface">
                                         Link Juknis / Rulebook <span className="font-normal text-on-surface-variant">(Opsional)</span>
@@ -1509,7 +1681,7 @@ export default function KegiatanFormPage() {
             </div>
             
             {/* Video & Gallery Section */}
-            {(formData.type === 'event' || formData.type === 'dokumentasi') && (
+            {(formData.type === 'event' || formData.type === 'lomba' || formData.type === 'dokumentasi') && (
               <div className="space-y-6 pt-4 border-t border-outline-variant/20">
                 <div id="field-video_url" className="space-y-2">
                   <label className="text-sm font-bold text-on-surface">Link Video Dokumentasi <span className="font-normal text-on-surface-variant text-xs">(Opsional)</span></label>
@@ -1519,7 +1691,7 @@ export default function KegiatanFormPage() {
               </div>
             )}
 
-            {(formData.type === 'event' || formData.type === 'dokumentasi') && (
+            {(formData.type === 'event' || formData.type === 'lomba' || formData.type === 'dokumentasi') && (
               <div id="field-gallery" className="space-y-4 pt-4 border-t border-outline-variant/20">
                 <div className="flex items-center justify-between">
                   <div>
@@ -1620,9 +1792,11 @@ export default function KegiatanFormPage() {
               ? "Menyimpan..."
               : formData.type === "volunteer"
               ? "Simpan Open Recruitment"
+              : formData.type === "lomba"
+              ? "Simpan Lomba"
               : isDokumentasi
               ? "Simpan Dokumentasi"
-              : "Simpan Kegiatan"}
+              : "Simpan Event"}
           </button>
         </div>
       </form>

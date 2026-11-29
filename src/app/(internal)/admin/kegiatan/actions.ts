@@ -12,11 +12,12 @@ import {
   buildBaseAgendaSlug,
   formatAgendaSaveErrorMessage,
   isOwnRegistrationStorageUrl,
+  isRegistrationPrivatePath,
   parsePositiveQuota,
 } from "@/lib/registration-utils";
 import { hasAnyFormQuestions } from "@/lib/registration-validation";
 import type { SupabaseServerClient } from "@/lib/auth";
-import { isDefaultPosterPath } from "@/lib/default-posters";
+import { DEFAULT_POSTERS, isDefaultPosterPath } from "@/lib/default-posters";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -300,6 +301,15 @@ export async function saveKegiatan(
       : [];
     const hasSubItems = validItems.length > 0;
 
+    const trimmedImageUrl =
+      typeof data.image_url === "string" ? data.image_url.trim() : "";
+    const resolvedImageUrl =
+      trimmedImageUrl === DEFAULT_POSTERS.lomba && (data.type === "event" || data.type === "lomba")
+        ? DEFAULT_POSTERS.lomba
+        : trimmedImageUrl && !isDefaultPosterPath(trimmedImageUrl)
+          ? trimmedImageUrl
+          : null;
+
     const basePayload = {
       title: (data.title || "").trim(),
       slug: resolvedSlug,
@@ -307,10 +317,7 @@ export async function saveKegiatan(
       date: data.date || null,
       end_date: data.end_date || null,
       location: data.location || null,
-      image_url:
-        data.image_url && !isDefaultPosterPath(data.image_url)
-          ? data.image_url.trim() || null
-          : null,
+      image_url: resolvedImageUrl,
       registration_link: data.registration_link || "",
       description: data.description || "",
       category: data.category || "",
@@ -336,10 +343,7 @@ export async function saveKegiatan(
           : data.allow_multiple_items !== undefined
           ? Boolean(data.allow_multiple_items)
           : true,
-      require_login:
-        data.require_login !== undefined
-          ? Boolean(data.require_login)
-          : data.type === "volunteer",
+      require_login: true,
     };
 
     let savedKegiatan: AgendaKegiatan | null = null;
@@ -352,14 +356,10 @@ export async function saveKegiatan(
         .select()
         .single();
 
-      if (
-        error &&
-        (isMissingColumnError(error, "allow_multiple_items") ||
-          isMissingColumnError(error, "require_login"))
-      ) {
+      if (error && isMissingColumnError(error, "allow_multiple_items")) {
         const retry = await supabase
           .from("agendas")
-          .update(basePayload)
+          .update({ ...basePayload, require_login: true })
           .eq("id", data.id)
           .select()
           .single();
@@ -388,14 +388,10 @@ export async function saveKegiatan(
         error = retrySlug.error;
       }
 
-      if (
-        error &&
-        (isMissingColumnError(error, "allow_multiple_items") ||
-          isMissingColumnError(error, "require_login"))
-      ) {
+      if (error && isMissingColumnError(error, "allow_multiple_items")) {
         const retry = await supabase
           .from("agendas")
-          .insert([{ ...basePayload, slug: targetSlug }])
+          .insert([{ ...basePayload, require_login: true, slug: targetSlug }])
           .select()
           .single();
         inserted = retry.data;
@@ -409,7 +405,7 @@ export async function saveKegiatan(
     if (savedKegiatan?.id && Array.isArray(data.items)) {
       const isRegistrationEnabled =
         savedKegiatan.type === "volunteer" ||
-        (savedKegiatan.type === "event" &&
+        ((savedKegiatan.type === "event" || savedKegiatan.type === "lomba") &&
           hasAnyFormQuestions(savedKegiatan.form_schema, validItems));
       await syncAgendaItems(
         savedKegiatan.id,
@@ -478,7 +474,7 @@ export async function getVolunteerParticipantCount(agendaId: string): Promise<nu
       .from("volunteer_applications")
       .select("*", { count: "exact", head: true })
       .eq("agenda_id", agendaId)
-      .or("status.is.null,status.eq.accepted");
+      .or("status.is.null,status.eq.pending,status.eq.accepted");
 
     if (error) {
       console.error("Error fetching volunteer participant count:", error.message);
@@ -494,9 +490,16 @@ export async function getVolunteerParticipantCount(agendaId: string): Promise<nu
 export async function updateVolunteerApplicationStatus(
   applicationId: string,
   agendaId: string,
-  status: ApplicationStatus
+  status: ApplicationStatus,
+  rejectionReason?: string
 ) {
   const { user } = await requireAdmin();
+  const cleanReason = typeof rejectionReason === "string" ? rejectionReason.trim() : "";
+  if (status === "rejected" && !cleanReason) {
+    throw new Error("Alasan penolakan wajib diisi.");
+  }
+
+  const supabase = await createClient();
   const service = getServiceRoleClient();
 
   const { data: appRow, error: fetchErr } = await service
@@ -510,13 +513,17 @@ export async function updateVolunteerApplicationStatus(
     throw new Error("Data pendaftar tidak ditemukan.");
   }
 
-  const { error: rpcErr } = await service.rpc("set_volunteer_application_status", {
+  const { error: rpcErr } = await supabase.rpc("set_volunteer_application_status", {
     p_application_id: applicationId,
     p_status: status,
+    p_rejection_reason: status === "rejected" ? cleanReason : null,
   });
 
   if (rpcErr) {
     const msg = rpcErr.message || "";
+    if (msg.includes("REJECTION_REASON_REQUIRED")) {
+      throw new Error("Alasan penolakan wajib diisi.");
+    }
     if (msg.includes("QUOTA_FULL:")) {
       const target = msg.split("QUOTA_FULL:")[1]?.trim() || "posisi ini";
       throw new Error(
@@ -607,8 +614,11 @@ export async function deleteVolunteerApplication(
     (val): val is string =>
       typeof val === "string" && isOwnRegistrationStorageUrl(val)
   );
+  const privatePaths = Object.values(responsesObj).filter(
+    (val): val is string => isRegistrationPrivatePath(val)
+  );
 
-  if (storageUrls.length > 0) {
+  if (storageUrls.length > 0 || privatePaths.length > 0) {
     after(async () => {
       try {
         const bgService = getServiceRoleClient();
@@ -630,6 +640,18 @@ export async function deleteVolunteerApplication(
             await bgService.storage.from("public_images").remove([storagePath]);
           }
         }
+
+        for (const privatePath of privatePaths) {
+          const { count } = await bgService
+            .from("volunteer_applications")
+            .select("id", { count: "exact", head: true })
+            .eq("agenda_id", agendaId)
+            .filter("responses::text", "ilike", `%${privatePath}%`);
+
+          if ((count ?? 0) === 0) {
+            await bgService.storage.from("registration_private").remove([privatePath]);
+          }
+        }
       } catch (cleanupErr) {
         console.warn("[deleteVolunteerApplication] Storage cleanup skipped:", cleanupErr);
       }
@@ -638,6 +660,38 @@ export async function deleteVolunteerApplication(
 
   revalidateVolunteerApplicationPaths(agendaId);
   return { ok: true };
+}
+
+/**
+ * Generates short-lived signed URLs (5 minutes) for private registration proof files.
+ * Restricted strictly to verified admins.
+ */
+export async function getRegistrationSignedUrls(
+  paths: string[]
+): Promise<Record<string, string>> {
+  await requireAdmin();
+  const uniquePaths = Array.from(
+    new Set(paths.filter((p): p is string => isRegistrationPrivatePath(p)))
+  );
+  if (uniquePaths.length === 0) return {};
+
+  const service = getServiceRoleClient();
+  const { data, error } = await service.storage
+    .from("registration_private")
+    .createSignedUrls(uniquePaths, 300);
+
+  if (error || !data) {
+    console.warn("[getRegistrationSignedUrls] Failed to sign URLs:", error?.message);
+    return {};
+  }
+
+  const result: Record<string, string> = {};
+  for (const item of data) {
+    if (item.path && item.signedUrl) {
+      result[item.path] = item.signedUrl;
+    }
+  }
+  return result;
 }
 
 export interface AdminVolunteerBellNotif {

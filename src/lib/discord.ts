@@ -324,7 +324,7 @@ export interface DiscordKegiatanPayload {
   id?: string;
   title: string;
   slug?: string | null;
-  type: "event" | "volunteer" | "dokumentasi" | string;
+  type: "event" | "lomba" | "volunteer" | "dokumentasi" | string;
   category?: string | null;
   description?: string | null;
   date?: string | null;
@@ -357,6 +357,12 @@ const KEGIATAN_META: Record<
     color: 0x7c3aed,
     cta: "Lihat Galeri Dokumentasi",
   },
+  lomba: {
+    author: "🏆 KOMPETISI & LOMBA BEM STMIK TAZKIA",
+    prefix: "🏆 **Kompetisi / Lomba Terbaru BEM!**",
+    color: 0xf97316,
+    cta: "Lihat Detail Lomba",
+  },
   event: {
     author: "📅 AGENDA & EVENT BEM STMIK TAZKIA",
     prefix: "📅 **Agenda / Event Terbaru BEM!**",
@@ -366,14 +372,14 @@ const KEGIATAN_META: Record<
 };
 
 /**
- * Broadcasts a published Event, Volunteer/Oprec, or Dokumentasi to Discord #Pengumuman.
+ * Broadcasts a published Event, Lomba, Volunteer/Oprec, or Dokumentasi to Discord #Pengumuman.
  */
 export async function sendDiscordKegiatanNotification(
   kegiatan: DiscordKegiatanPayload
 ): Promise<DiscordSendResult> {
   const siteUrl = getBaseSiteUrl();
   const typeKey =
-    kegiatan.type === "volunteer" || kegiatan.type === "dokumentasi"
+    kegiatan.type === "volunteer" || kegiatan.type === "dokumentasi" || kegiatan.type === "lomba"
       ? kegiatan.type
       : "event";
   const meta = KEGIATAN_META[typeKey];

@@ -21,16 +21,17 @@ const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // 2MB
 export async function POST(request: NextRequest) {
   const headerLocale = getLocaleFromRequest(request);
   try {
+    // Rate limit cadangan longgar per IP (shared campus Wi-Fi)
     const clientIp = getClientIp(request);
-    const rateLimitResult = await checkRateLimit(`volunteer_upload_${clientIp}`, {
-      limit: 15,
+    const ipRateLimitResult = await checkRateLimit(`volunteer_upload_ip_${clientIp}`, {
+      limit: 60,
       windowMs: 10 * 60 * 1000,
     });
 
-    if (!rateLimitResult.success) {
+    if (!ipRateLimitResult.success) {
       return createRateLimitResponse(
         getPublicApiMessage(headerLocale, "uploadRateLimit"),
-        rateLimitResult
+        ipRateLimitResult
       );
     }
 
@@ -38,6 +39,30 @@ export async function POST(request: NextRequest) {
     const file = formData.get("file") as File | null;
     const agendaId = (formData.get("agendaId") as string | null)?.trim() || "";
     const locale = getLocaleFromRequest(request, formData.get("locale") as string | null);
+
+    const supabaseAuth = await createClient();
+    const {
+      data: { user: authUser },
+    } = await supabaseAuth.auth.getUser();
+    if (!authUser) {
+      return NextResponse.json(
+        { error: getPublicApiMessage(locale, "loginRequired") },
+        { status: 401, headers: ipRateLimitResult.headers }
+      );
+    }
+
+    // Rate limit ketat per user.id (15 upload per 10 menit)
+    const rateLimitResult = await checkRateLimit(`volunteer_upload_user_${authUser.id}`, {
+      limit: 15,
+      windowMs: 10 * 60 * 1000,
+    });
+
+    if (!rateLimitResult.success) {
+      return createRateLimitResponse(
+        getPublicApiMessage(locale, "uploadRateLimit"),
+        rateLimitResult
+      );
+    }
 
     if (!agendaId || !UUID_REGEX.test(agendaId)) {
       return NextResponse.json(
@@ -68,43 +93,25 @@ export async function POST(request: NextRequest) {
     }
 
     const serviceClient = getServiceRoleClient();
-    let { data: agenda, error: agendaErr } = await serviceClient
+    const { data: agenda, error: agendaErr } = await serviceClient
       .from("agendas")
       .select("id, type, is_published, deadline, form_schema, require_login")
       .eq("id", agendaId)
       .maybeSingle();
 
-    if (agendaErr && (agendaErr.message || "").toLowerCase().includes("require_login")) {
-      const retryAgenda = await serviceClient
-        .from("agendas")
-        .select("id, type, is_published, deadline, form_schema")
-        .eq("id", agendaId)
-        .maybeSingle();
-      agenda = retryAgenda.data ? { ...retryAgenda.data, require_login: retryAgenda.data.type === "volunteer" } : null;
-      agendaErr = retryAgenda.error;
+    if (agendaErr) {
+      console.error("[volunteer/upload] Error reading agenda:", agendaErr.message);
+      return NextResponse.json(
+        { error: getPublicApiMessage(locale, "uploadServerError") },
+        { status: 500, headers: rateLimitResult.headers }
+      );
     }
 
-    if (agendaErr || !agenda || !agenda.is_published) {
+    if (!agenda || !agenda.is_published) {
       return NextResponse.json(
         { error: getPublicApiMessage(locale, "photoAgendaUnavailable") },
         { status: 403, headers: rateLimitResult.headers }
       );
-    }
-
-    const requiresLogin = Boolean(
-      typeof (agenda as any).require_login === "boolean"
-        ? (agenda as any).require_login
-        : agenda.type === "volunteer"
-    );
-    if (requiresLogin) {
-      const supabaseAuth = await createClient();
-      const { data: { user: authUser } } = await supabaseAuth.auth.getUser();
-      if (!authUser) {
-        return NextResponse.json(
-          { error: getPublicApiMessage(locale, "loginRequired") },
-          { status: 401, headers: rateLimitResult.headers }
-        );
-      }
     }
 
     if (isDeadlinePassedJakarta(agenda.deadline)) {
@@ -144,10 +151,10 @@ export async function POST(request: NextRequest) {
     const rawExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
     const safeExt = ["jpg", "jpeg", "png", "webp", "gif"].includes(rawExt) ? rawExt : "jpg";
     const randomHash = Math.random().toString(36).substring(2, 12);
-    const filePath = `pendaftaran/${agendaId}/${Date.now()}_${randomHash}.${safeExt}`;
+    const filePath = `pendaftaran/${agendaId}/${authUser.id}/${Date.now()}_${randomHash}.${safeExt}`;
 
     const { error: uploadError } = await serviceClient.storage
-      .from("public_images")
+      .from("registration_private")
       .upload(filePath, buffer, {
         contentType: file.type,
         cacheControl: "3600",
@@ -162,12 +169,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const {
-      data: { publicUrl },
-    } = serviceClient.storage.from("public_images").getPublicUrl(filePath);
-
     return NextResponse.json(
-      { ok: true, publicUrl },
+      { ok: true, path: filePath },
       { status: 201, headers: rateLimitResult.headers }
     );
   } catch (err: unknown) {

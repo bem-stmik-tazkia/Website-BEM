@@ -19,7 +19,7 @@ export default async function EventVolunteerServer() {
   const volunteerOpportunities: AgendaKegiatan[] = [];
 
   for (const agenda of publishedAgendas) {
-    if (agenda.type === "event") {
+    if (agenda.type === "event" || agenda.type === "lomba") {
       const eventDate = agenda.date ? new Date(agenda.date) : new Date();
       eventDate.setHours(0, 0, 0, 0);
 

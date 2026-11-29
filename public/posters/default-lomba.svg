@@ -1,0 +1,303 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450" role="img" aria-label="Default Campus Competition Poster - BEM STMIK Tazkia">
+  <defs>
+    <!-- Gradien Background Utama -->
+    <linearGradient id="bemLomba-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A1A47" />
+      <stop offset="52%" stop-color="#14307A" />
+      <stop offset="100%" stop-color="#0C2159" />
+    </linearGradient>
+
+    <!-- Aura Glow 1 -->
+    <radialGradient id="bemLomba-orbA" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.45" />
+      <stop offset="60%" stop-color="#3B82F6" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#14307A" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Aura Glow 2 -->
+    <radialGradient id="bemLomba-orbB" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F97316" stop-opacity="0.5" />
+      <stop offset="60%" stop-color="#F97316" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#0C2159" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Sorot Lampu Panggung Kiri & Kanan -->
+    <linearGradient id="bemLomba-beamL" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#60A5FA" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="bemLomba-beamR" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FB923C" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#FB923C" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- Gradien Aksen Teks & Bar -->
+    <linearGradient id="bemLomba-accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FEF08A" />
+      <stop offset="50%" stop-color="#FB923C" />
+      <stop offset="100%" stop-color="#EA580C" />
+    </linearGradient>
+
+    <!-- Gradien Piala Emas-Oranye -->
+    <linearGradient id="bemLomba-trophy" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FEF08A" />
+      <stop offset="48%" stop-color="#FBBF24" />
+      <stop offset="100%" stop-color="#EA580C" />
+    </linearGradient>
+
+    <!-- Gradien Kilau Diagonal -->
+    <linearGradient id="bemLomba-shimmer" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0" />
+      <stop offset="50%" stop-color="#FFF7ED" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- Pola Tech Grid Halus -->
+    <pattern id="bemLomba-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#93C5FD" stroke-opacity="0.12" stroke-width="1" />
+    </pattern>
+
+    
+
+    <!-- Drop Shadow Halus -->
+    <filter id="bemLomba-shadow" x="-18%" y="-18%" width="136%" height="136%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#071330" flood-opacity="0.32" />
+    </filter>
+
+    <clipPath id="bemLomba-clip">
+      <rect width="800" height="450" />
+    </clipPath>
+  </defs>
+
+  <style><![CDATA[
+    .bemLomba-orb-a { animation: bemLomba-driftA 9s ease-in-out infinite alternate; }
+    .bemLomba-orb-b { animation: bemLomba-driftB 10.5s ease-in-out infinite alternate; }
+    .bemLomba-grid-move { animation: bemLomba-gridSlide 14s linear infinite; }
+    .bemLomba-beam-l { transform-origin: 175px -20px; animation: bemLomba-swayL 6.8s ease-in-out infinite alternate; }
+    .bemLomba-beam-r { transform-origin: 625px -20px; animation: bemLomba-swayR 8s ease-in-out infinite alternate; }
+    .bemLomba-orbit-cw { transform-origin: 585px 225px; animation: bemLomba-spin 20s linear infinite; }
+    .bemLomba-orbit-ccw { transform-origin: 585px 225px; animation: bemLomba-spinRev 14s linear infinite; }
+    .bemLomba-pulse1 { transform-origin: 585px 304px; animation: bemLomba-ringPulse 3s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+    .bemLomba-pulse2 { transform-origin: 585px 304px; animation: bemLomba-ringPulse 3s cubic-bezier(0.16, 1, 0.3, 1) 1.5s infinite; }
+    .bemLomba-trophy-bob { animation: bemLomba-bobTrophy 3.8s ease-in-out infinite; }
+    .bemLomba-badge1 { animation: bemLomba-floatBadge 4.2s ease-in-out infinite; }
+    .bemLomba-badge2 { animation: bemLomba-floatBadge 4.8s ease-in-out 0.9s infinite; }
+    .bemLomba-badge3 { animation: bemLomba-floatBadge 3.9s ease-in-out 1.6s infinite; }
+    .bemLomba-spark1 { transform-box: fill-box; transform-origin: center; animation: bemLomba-twinkle 2.2s ease-in-out infinite; }
+    .bemLomba-spark2 { transform-box: fill-box; transform-origin: center; animation: bemLomba-twinkle 2.9s ease-in-out 0.7s infinite; }
+    .bemLomba-spark3 { transform-box: fill-box; transform-origin: center; animation: bemLomba-twinkle 2.5s ease-in-out 1.4s infinite; }
+    .bemLomba-rise1 { animation: bemLomba-riseUp 6.5s linear infinite; }
+    .bemLomba-rise2 { animation: bemLomba-riseUp 8.2s linear 2.2s infinite; }
+    .bemLomba-rise3 { animation: bemLomba-riseUp 5.8s linear 3.8s infinite; }
+    .bemLomba-bar-slide { animation: bemLomba-barMove 3.4s ease-in-out infinite alternate; }
+    .bemLomba-chev1 { animation: bemLomba-chevPulse 1.5s ease-in-out infinite; }
+    .bemLomba-chev2 { animation: bemLomba-chevPulse 1.5s ease-in-out 0.25s infinite; }
+    .bemLomba-chev3 { animation: bemLomba-chevPulse 1.5s ease-in-out 0.5s infinite; }
+    .bemLomba-scan { animation: bemLomba-scanBar 4.4s ease-in-out infinite; }
+    .bemLomba-sheen { animation: bemLomba-sweep 6.4s ease-in-out infinite; }
+
+    @keyframes bemLomba-driftA {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(40px, 24px) scale(1.14); }
+    }
+    @keyframes bemLomba-driftB {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(-36px, -22px) scale(1.15); }
+    }
+    @keyframes bemLomba-gridSlide {
+      0% { transform: translate(0, 0); }
+      100% { transform: translate(-40px, -40px); }
+    }
+    @keyframes bemLomba-swayL {
+      0% { transform: rotate(-15deg); opacity: 0.45; }
+      100% { transform: rotate(12deg); opacity: 0.88; }
+    }
+    @keyframes bemLomba-swayR {
+      0% { transform: rotate(15deg); opacity: 0.5; }
+      100% { transform: rotate(-11deg); opacity: 0.9; }
+    }
+    @keyframes bemLomba-spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    @keyframes bemLomba-spinRev {
+      from { transform: rotate(360deg); }
+      to { transform: rotate(0deg); }
+    }
+    @keyframes bemLomba-ringPulse {
+      0% { transform: scale(0.65); opacity: 0.85; stroke-width: 2.6px; }
+      100% { transform: scale(1.55); opacity: 0; stroke-width: 0.6px; }
+    }
+    @keyframes bemLomba-bobTrophy {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-13px); }
+    }
+    @keyframes bemLomba-floatBadge {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-10px); }
+    }
+    @keyframes bemLomba-twinkle {
+      0%, 100% { transform: scale(0.65) rotate(0deg); opacity: 0.4; }
+      50% { transform: scale(1.3) rotate(45deg); opacity: 1; }
+    }
+    @keyframes bemLomba-riseUp {
+      0% { transform: translateY(35px); opacity: 0; }
+      20% { opacity: 0.85; }
+      80% { opacity: 0.7; }
+      100% { transform: translateY(-370px); opacity: 0; }
+    }
+    @keyframes bemLomba-barMove {
+      0% { transform: translateX(0px); }
+      100% { transform: translateX(64px); }
+    }
+    @keyframes bemLomba-chevPulse {
+      0%, 100% { opacity: 0.35; transform: translateX(0px); }
+      50% { opacity: 1; transform: translateX(6px); }
+    }
+    @keyframes bemLomba-scanBar {
+      0% { transform: translateX(-240px); }
+      100% { transform: translateX(860px); }
+    }
+    @keyframes bemLomba-sweep {
+      0%, 56% { transform: translateX(-320px) skewX(-24deg); opacity: 0; }
+      70% { opacity: 1; }
+      95% { transform: translateX(1080px) skewX(-24deg); opacity: 0.85; }
+      100% { transform: translateX(1080px) skewX(-24deg); opacity: 0; }
+    }
+  ]]></style>
+
+  <g clip-path="url(#bemLomba-clip)">
+    <!-- 1. Latar Belakang Gradien Utama -->
+    <rect width="800" height="450" fill="url(#bemLomba-bg)" />
+
+    <!-- 2. Pola Grid / Garis Kinetik Bergerak -->
+    <g class="bemLomba-grid-move"><rect x="0" y="0" width="880" height="530" fill="url(#bemLomba-grid)" /></g>
+
+    <!-- 3. Aura Cahaya Melayang -->
+    <circle class="bemLomba-orb-a" cx="165" cy="110" r="225" fill="url(#bemLomba-orbA)" />
+    <circle class="bemLomba-orb-b" cx="595" cy="240" r="235" fill="url(#bemLomba-orbB)" />
+
+    <!-- 4. Dua Sorot Lampu Panggung Berayun -->
+    <polygon class="bemLomba-beam-l" points="175,-20 45,460 310,460" fill="url(#bemLomba-beamL)" />
+    <polygon class="bemLomba-beam-r" points="625,-20 480,460 775,460" fill="url(#bemLomba-beamR)" />
+
+    <!-- 5. Aksen Sudut Geometris -->
+    <path d="M24 52 L24 24 L52 24" fill="none" stroke="#FB923C" stroke-opacity="0.78" stroke-width="2.6" stroke-linecap="round" />
+    <path d="M776 398 L776 426 L748 426" fill="none" stroke="#FFF7ED" stroke-opacity="0.65" stroke-width="2.6" stroke-linecap="round" />
+
+    <!-- 6. Partikel Percikan Juara Melayang Naik -->
+    <g>
+      <circle class="bemLomba-rise1" cx="440" cy="430" r="3.6" fill="#FDE047" />
+      <g class="bemLomba-rise2">
+        <rect x="724" y="425" width="7" height="7" rx="1.5" fill="#FB923C" transform="rotate(45 727 428)" />
+      </g>
+      <circle class="bemLomba-rise3" cx="525" cy="440" r="3" fill="#FFFFFF" />
+      <circle class="bemLomba-rise2" cx="315" cy="440" r="3.2" fill="#FDBA74" />
+    </g>
+
+    <!-- 7. VISUAL KANAN: ARENA PODIUM + ORBIT GANDA + PIALA UTAMA + 3 BADGE CABANG LOMBA -->
+    <g>
+      <!-- Orbit Luar Berputar Searah Jarum Jam -->
+      <g class="bemLomba-orbit-cw">
+        <circle cx="585" cy="225" r="158" fill="none" stroke="#FB923C" stroke-opacity="0.42" stroke-width="1.8" stroke-dasharray="14 10" />
+        <circle cx="743" cy="225" r="6" fill="#FDE047" />
+        <circle cx="427" cy="225" r="4.5" fill="#FFFFFF" />
+      </g>
+
+      <!-- Orbit Dalam Berputar Berlawanan Arah -->
+      <g class="bemLomba-orbit-ccw">
+        <circle cx="585" cy="225" r="118" fill="none" stroke="#93C5FD" stroke-opacity="0.34" stroke-width="1.5" stroke-dasharray="5 9" />
+        <circle cx="585" cy="107" r="5" fill="#FB923C" />
+        <circle cx="585" cy="343" r="4.5" fill="#7DD3FC" />
+      </g>
+
+      <!-- Gelombang Podium Arena Berdenyut -->
+      <ellipse class="bemLomba-pulse1" cx="585" cy="304" rx="88" ry="26" fill="none" stroke="#FDBA74" />
+      <ellipse class="bemLomba-pulse2" cx="585" cy="304" rx="88" ry="26" fill="none" stroke="#FDE047" />
+
+      <!-- Podium Dasar Panggung -->
+      <g filter="url(#bemLomba-shadow)">
+        <ellipse cx="585" cy="304" rx="82" ry="24" fill="#1E3A8A" stroke="#FB923C" stroke-width="2.4" />
+        <ellipse cx="585" cy="300" rx="60" ry="16" fill="#FB923C" fill-opacity="0.28" stroke="#FEF08A" stroke-opacity="0.7" stroke-width="1.5" />
+      </g>
+
+      <!-- PIALA EMAS-ORANYE UTAMA MELAYANG -->
+      <g class="bemLomba-trophy-bob" filter="url(#bemLomba-shadow)">
+        <!-- Pegangan Kiri & Kanan Piala -->
+        <path d="M533 148 H513 C509 178 522 197 542 199" fill="none" stroke="url(#bemLomba-trophy)" stroke-width="8.5" stroke-linecap="round" />
+        <path d="M637 148 H657 C661 178 648 197 628 199" fill="none" stroke="url(#bemLomba-trophy)" stroke-width="8.5" stroke-linecap="round" />
+
+        <!-- Badan Piala Utama -->
+        <path d="M532 132 H638 V176 C638 212 615 234 585 234 C555 234 532 212 532 176 Z" fill="url(#bemLomba-trophy)" />
+
+        <!-- Kilau Cahaya pada Badan Piala -->
+        <path d="M546 144 H562 V174 C562 196 570 212 580 220 C558 216 546 196 546 174 Z" fill="#FFFFFF" fill-opacity="0.34" />
+
+        <!-- Bintang Juara di Tengah Piala -->
+        <path d="M585 156 L590.5 168 L603 169.5 L593.5 178 L596 190.5 L585 184 L574 190.5 L576.5 178 L567 169.5 L579.5 168 Z" fill="#FFFFFF" fill-opacity="0.92" />
+
+        <!-- Leher & Kaki Piala -->
+        <rect x="574" y="232" width="22" height="26" rx="4" fill="#EA580C" />
+        <rect x="556" y="256" width="58" height="12" rx="6" fill="url(#bemLomba-trophy)" />
+        <!-- Alas Kotak Juara -->
+        <rect x="546" y="268" width="78" height="22" rx="7" fill="#0F2458" stroke="#FBBF24" stroke-width="2.2" />
+        <rect x="568" y="275" width="34" height="8" rx="3" fill="#FBBF24" />
+      </g>
+
+      <!-- Floating Badge 1 (Kiri Atas): Lomba IT / Coding </> -->
+      <g class="bemLomba-badge1" filter="url(#bemLomba-shadow)">
+        <circle cx="468" cy="142" r="28" fill="#0F2458" stroke="#FDBA74" stroke-width="2.2" />
+        <path d="M459 136 L453 142 L459 148" fill="none" stroke="#38BDF8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+        <path d="M477 136 L483 142 L477 148" fill="none" stroke="#38BDF8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+        <line x1="471" y1="133" x2="465" y2="151" stroke="#FDE047" stroke-width="2.4" stroke-linecap="round" />
+      </g>
+
+      <!-- Floating Badge 2 (Kanan Atas): Medali Emas Prestasi -->
+      <g class="bemLomba-badge2" filter="url(#bemLomba-shadow)">
+        <circle cx="702" cy="144" r="28" fill="#0F2458" stroke="#FEF08A" stroke-width="2.2" />
+        <path d="M694 127 L700 139 M710 127 L704 139" stroke="#FB923C" stroke-width="4" stroke-linecap="round" />
+        <circle cx="702" cy="149" r="11.5" fill="url(#bemLomba-trophy)" />
+        <path d="M702 143 L704 147 L708 147.5 L705 150 L706 154 L702 152 L698 154 L699 150 L696 147.5 L700 147 Z" fill="#FFFFFF" />
+      </g>
+
+      <!-- Floating Badge 3 (Kanan Bawah): Gamepad / E-Sport & Umum -->
+      <g class="bemLomba-badge3" filter="url(#bemLomba-shadow)">
+        <circle cx="696" cy="306" r="26" fill="#0F2458" stroke="#FDBA74" stroke-width="2.2" />
+        <rect x="681" y="298" width="30" height="16" rx="8" fill="#FFFFFF" fill-opacity="0.16" stroke="#FDBA74" stroke-width="1.8" />
+        <path d="M689 303 V309 M686 306 H692" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" />
+        <circle cx="702" cy="304.5" r="1.8" fill="#FDE047" />
+        <circle cx="706" cy="307.5" r="1.8" fill="#38BDF8" />
+      </g>
+
+      <!-- Bintang Sparkle Berkelip di Sekitar Piala -->
+      <path class="bemLomba-spark1" d="M518 112 L522 122 L532 126 L522 130 L518 140 L514 130 L504 126 L514 122 Z" fill="#FEF08A" />
+      <path class="bemLomba-spark2" d="M652 106 L655 114 L663 117 L655 120 L652 128 L649 120 L641 117 L649 114 Z" fill="#FB923C" />
+      <path class="bemLomba-spark3" d="M476 296 L478.5 302 L484.5 304.5 L478.5 307 L476 313 L473.5 307 L467.5 304.5 L473.5 302 Z" fill="#FFFFFF" />
+    </g>
+
+    <!-- 8. KONTEN KIRI: JUDUL BAHASA INGGRIS + GARIS KINETIK & CHEVRON -->
+    <g>
+      <text x="48" y="206" fill="#FFFFFF" filter="url(#bemLomba-shadow)" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="54" font-weight="800" letter-spacing="-1">CAMPUS</text>
+      <text x="48" y="268" fill="url(#bemLomba-accent)" filter="url(#bemLomba-shadow)" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="45" font-weight="800" letter-spacing="-1">COMPETITION</text>
+
+      <!-- Garis Aksen Kinetik + Chevron Bergerak -->
+      <g transform="translate(48, 300)">
+        <rect x="0" y="5" width="142" height="6" rx="3" fill="#FFFFFF" fill-opacity="0.18" />
+        <rect class="bemLomba-bar-slide" x="0" y="5" width="78" height="6" rx="3" fill="url(#bemLomba-accent)" />
+
+        <g transform="translate(160, 0)" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path class="bemLomba-chev1" d="M0 0 L8 8 L0 16" stroke="#93C5FD" />
+          <path class="bemLomba-chev2" d="M12 0 L20 8 L12 16" stroke="#FDBA74" />
+          <path class="bemLomba-chev3" d="M24 0 L32 8 L24 16" stroke="#FDE047" />
+        </g>
+      </g>
+    </g>
+
+    <!-- 9. Garis Scan Energi Halus di Bagian Bawah (Tanpa Bar Hitam) -->
+    <rect x="0" y="445" width="800" height="5" fill="#FFFFFF" fill-opacity="0.1" />
+    <rect class="bemLomba-scan" x="0" y="445" width="220" height="5" rx="2.5" fill="url(#bemLomba-accent)" />
+
+    <!-- 10. Sapuan Kilau Cahaya Diagonal -->
+    <rect class="bemLomba-sheen" x="0" y="-40" width="170" height="530" fill="url(#bemLomba-shimmer)" />
+  </g>
+</svg>

@@ -323,10 +323,13 @@ export default function StudentDashboardOverview({
                   translatedRegAgendas[idx]?.title ||
                   reg.agenda?.title ||
                   t("untitledAgenda");
-                const poster = getKegiatanPosterUrl(
-                  reg.agenda?.image_url,
-                  reg.agenda?.type === "volunteer" ? "volunteer" : "event"
-                );
+                const posterType =
+                  reg.agenda?.type === "volunteer"
+                    ? "volunteer"
+                    : reg.agenda?.type === "lomba"
+                    ? "lomba"
+                    : "event";
+                const poster = getKegiatanPosterUrl(reg.agenda?.image_url, posterType);
                 const isDefault = isDefaultPosterPath(poster);
                 const targetHref = `/agenda/${reg.agenda?.slug || reg.agenda_id}?from=dashboard`;
 
@@ -338,11 +341,7 @@ export default function StudentDashboardOverview({
                   >
                     <div
                       className={`w-16 h-11 rounded-xl overflow-hidden shrink-0 relative ${
-                        isDefault
-                          ? getDefaultPosterBgClass(
-                              reg.agenda?.type === "volunteer" ? "volunteer" : "event"
-                            )
-                          : "bg-surface-variant"
+                        isDefault ? getDefaultPosterBgClass(posterType) : "bg-surface-variant"
                       }`}
                     >
                       <Image

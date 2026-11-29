@@ -43,6 +43,7 @@ test("resolveValidOgImage falls back to 1200x630 raster banner for SVGs and empt
   assert.equal(DEFAULT_OG_RASTER_IMAGE, `${SITE_URL}/images/og-banner.png`);
   assert.equal(resolveValidOgImage(null), DEFAULT_OG_RASTER_IMAGE);
   assert.equal(resolveValidOgImage("/posters/default-event.svg"), DEFAULT_OG_RASTER_IMAGE);
+  assert.equal(resolveValidOgImage("/posters/default-lomba.svg"), DEFAULT_OG_RASTER_IMAGE);
   assert.equal(resolveValidOgImage("/posters/default-oprec.svg"), DEFAULT_OG_RASTER_IMAGE);
   assert.equal(
     resolveValidOgImage("https://drive.google.com/file/d/ABC123xyz/view"),

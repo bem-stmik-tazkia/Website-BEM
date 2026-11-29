@@ -112,7 +112,7 @@ async function cleanupUnreferencedCertificateAssets(assetUrls: Array<string | nu
 export interface CertificateAgendaOption {
   id: string;
   title: string;
-  type: "event" | "volunteer" | "dokumentasi";
+  type: "event" | "lomba" | "volunteer" | "dokumentasi";
   date: string | null;
   location: string | null;
   accepted_count: number;

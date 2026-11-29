@@ -20,7 +20,7 @@ export default async function KelolaPendaftarPage({
 
   if (
     !agenda ||
-    (agenda.type !== "volunteer" && !(agenda.type === "event" && hasRegistration))
+    (agenda.type !== "volunteer" && !((agenda.type === "event" || agenda.type === "lomba") && hasRegistration))
   ) {
     notFound();
   }

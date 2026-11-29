@@ -59,14 +59,14 @@ export default async function KegiatanAdminPage({
   const filter = typeof resolvedSearchParams?.filter === 'string' ? resolvedSearchParams.filter : 'semua';
   const allKegiatans = await getKegiatans();
   
-  // Filter out finished events and pure dokumentasi (they go to Kelola Dokumentasi)
+  // Filter out finished events/lomba and pure dokumentasi (they go to Kelola Dokumentasi)
   const activeKegiatans = allKegiatans.filter(k => 
-    k.type !== 'dokumentasi' && !(k.type === 'event' && getEventStatus(k) === 'Selesai')
+    k.type !== 'dokumentasi' && !((k.type === 'event' || k.type === 'lomba') && getEventStatus(k) === 'Selesai')
   );
 
   const kegiatans = filter === "semua" 
     ? activeKegiatans 
-    : activeKegiatans.filter(k => k.type === (filter === "agenda" ? "event" : "volunteer"));
+    : activeKegiatans.filter(k => k.type === (filter === "agenda" ? "event" : filter === "lomba" ? "lomba" : "volunteer"));
 
   const handleDelete = async (formData: FormData) => {
     "use server";
@@ -95,7 +95,14 @@ export default async function KegiatanAdminPage({
             className="inline-flex items-center justify-center gap-2 bg-primary text-white px-4 py-2.5 rounded-xl font-bold text-sm hover:bg-primary/90 transition-all hover:shadow-md whitespace-nowrap"
           >
             <FiPlus size={17} />
-            <span>Tambah Event / Lomba</span>
+            <span>Tambah Event</span>
+          </Link>
+          <Link
+            href="/admin/kegiatan/form?type=lomba"
+            className="inline-flex items-center justify-center gap-2 bg-orange-500 text-white px-4 py-2.5 rounded-xl font-bold text-sm hover:bg-orange-600 transition-all hover:shadow-md whitespace-nowrap"
+          >
+            <FiAward size={16} />
+            <span>Tambah Lomba</span>
           </Link>
           <Link
             href="/admin/kegiatan/form?type=volunteer"
@@ -109,7 +116,7 @@ export default async function KegiatanAdminPage({
 
       {/* Filter Tabs Row */}
       <div className="flex items-center justify-between gap-4">
-        <div className="bg-surface border border-outline-variant/30 rounded-xl p-1 inline-flex items-center gap-1">
+        <div className="bg-surface border border-outline-variant/30 rounded-xl p-1 inline-flex flex-wrap items-center gap-1">
           <Link
             href="/admin/kegiatan"
             className={`px-4 py-2 rounded-lg text-sm font-bold transition-all whitespace-nowrap ${
@@ -128,7 +135,17 @@ export default async function KegiatanAdminPage({
                 : "text-on-surface-variant hover:text-blue-600"
             }`}
           >
-            Agenda &amp; Lomba
+            Event
+          </Link>
+          <Link
+            href="/admin/kegiatan?filter=lomba"
+            className={`px-4 py-2 rounded-lg text-sm font-bold transition-all whitespace-nowrap ${
+              filter === "lomba"
+                ? "bg-orange-50 text-orange-600"
+                : "text-on-surface-variant hover:text-orange-600"
+            }`}
+          >
+            Lomba
           </Link>
           <Link
             href="/admin/kegiatan?filter=volunteer"
@@ -166,14 +183,18 @@ export default async function KegiatanAdminPage({
                       <p className="font-bold text-on-surface">
                         {filter === "volunteer"
                           ? "Belum ada Open Recruitment / Volunteer"
+                          : filter === "lomba"
+                          ? "Belum ada Kompetisi & Lomba"
                           : filter === "agenda"
-                          ? "Belum ada Agenda / Event / Lomba"
+                          ? "Belum ada Event"
                           : "Belum ada data kegiatan"}
                       </p>
                       <p className="text-xs max-w-md">
                         {filter === "volunteer"
                           ? "Klik tombol \"Tambah Oprec / Volunteer\" di kanan atas untuk membuat open recruitment baru."
-                          : "Pilih tombol \"Tambah Event / Lomba\" atau \"Tambah Oprec / Volunteer\" di kanan atas untuk mulai menambahkan."}
+                          : filter === "lomba"
+                          ? "Klik tombol \"Tambah Lomba\" di kanan atas untuk membuat kompetisi atau lomba baru."
+                          : "Pilih tombol \"Tambah Event\", \"Tambah Lomba\", atau \"Tambah Oprec / Volunteer\" di kanan atas untuk mulai menambahkan."}
                       </p>
                     </div>
                   </td>
@@ -243,13 +264,17 @@ export default async function KegiatanAdminPage({
                     </td>
                     <td className="p-4">
                       <span className={`px-2.5 py-1 text-[10px] font-bold rounded-md uppercase tracking-wider ${
-                        item.type === 'event' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'
+                        item.type === 'lomba'
+                          ? 'bg-orange-100 text-orange-700'
+                          : item.type === 'event'
+                          ? 'bg-blue-100 text-blue-700'
+                          : 'bg-emerald-100 text-emerald-700'
                       }`}>
-                        {item.type === 'event' ? 'Agenda' : 'Oprec'}
+                        {item.type === 'lomba' ? 'Lomba' : item.type === 'event' ? 'Event' : 'Oprec'}
                       </span>
                     </td>
                     <td className="p-4">
-                      {item.type === 'event' ? (
+                      {item.type === 'event' || item.type === 'lomba' ? (
                         <div className="text-xs text-on-surface-variant">
                           <p className="font-medium text-on-surface">{formatDateToIndo(item.date)}</p>
                           <p>{item.time_range}</p>
@@ -282,12 +307,14 @@ export default async function KegiatanAdminPage({
                     </td>
                     <td className="p-4 text-right">
                       <div className="flex justify-end gap-2">
-                        {(item.type === 'volunteer' || (item.type === 'event' && hasAnyFormQuestions(item.form_schema, item.items))) && (
+                        {(item.type === 'volunteer' || ((item.type === 'event' || item.type === 'lomba') && hasAnyFormQuestions(item.form_schema, item.items))) && (
                           <Link
                             href={`/admin/kegiatan/${item.id}/pendaftar`}
                             className={`h-8 px-3 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors text-xs font-bold whitespace-nowrap ${
-                              item.type === 'event' 
-                                ? 'bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white' 
+                              item.type === 'lomba'
+                                ? 'bg-orange-50 text-orange-600 hover:bg-orange-600 hover:text-white'
+                                : item.type === 'event'
+                                ? 'bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white'
                                 : 'bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white'
                             }`}
                             title="Lihat Pendaftar"

@@ -16,7 +16,7 @@ export interface StudentRegistrationRecord {
     id: string;
     slug: string | null;
     title: string;
-    type: "event" | "volunteer" | "dokumentasi";
+    type: "event" | "lomba" | "volunteer" | "dokumentasi";
     date: string | null;
     end_date: string | null;
     time_range: string | null;

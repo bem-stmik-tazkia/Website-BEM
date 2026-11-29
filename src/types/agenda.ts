@@ -48,7 +48,7 @@ export interface AgendaKegiatan {
   id: string;
   title: string;
   slug: string;
-  type: "event" | "volunteer" | "dokumentasi";
+  type: "event" | "lomba" | "volunteer" | "dokumentasi";
   date: string | null;
   end_date?: string;
   location: string | null;
@@ -89,6 +89,9 @@ export interface VolunteerApplication {
   user_id?: string | null;
   applicant_email?: string | null;
   status?: ApplicationStatus;
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
+  rejection_reason?: string | null;
   batch_id?: string | null;
   responses: Record<string, string>; // Maps field ID to the response value (or file/image URL)
   portofolio_url?: string | null;

@@ -330,7 +330,7 @@ export function extractApplicantInfoForCertificate(
   app: VolunteerApplication,
   commonFields: DynamicFormField[] = [],
   agendaItems: AgendaItem[] = [],
-  activityType: "event" | "volunteer" | "dokumentasi" = "event"
+  activityType: "event" | "lomba" | "volunteer" | "dokumentasi" = "event"
 ): {
   recipient_name: string;
   role_title: string;

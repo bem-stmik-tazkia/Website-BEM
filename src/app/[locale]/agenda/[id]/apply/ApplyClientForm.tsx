@@ -13,7 +13,6 @@ import {
   FiCheckCircle,
   FiClock,
   FiUpload,
-  FiLink,
   FiLoader,
   FiImage,
   FiX,
@@ -34,7 +33,11 @@ import SafeLottie from "@/components/ui/SafeLottie";
 import { useTranslations, useLocale } from "next-intl";
 import { useTranslatedList } from "@/hooks/useTranslatedContent";
 import { compressImage } from "@/lib/imageCompression";
-import { getRegistrationImagePreviewUrl } from "@/lib/registration-utils";
+import {
+  getRegistrationImagePreviewUrl,
+  getSafeHttpsUrl,
+  isRegistrationPrivatePath,
+} from "@/lib/registration-utils";
 
 function getRemainingCooldownMinutes(keys: string[], cooldownMinutes: number): number | null {
   const now = Date.now();
@@ -62,7 +65,6 @@ function PublicImageField({
   locale,
   t,
   value,
-  placeholder,
   isInvalid,
   onChange,
   onErrorToast,
@@ -77,17 +79,27 @@ function PublicImageField({
   onChange: (val: string) => void;
   onErrorToast: (msg: string) => void;
 }) {
-  const [mode, setMode] = useState<"upload" | "url">("upload");
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [previewErr, setPreviewErr] = useState(false);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setPreviewErr(false);
   }, [value]);
 
-  const previewUrl = getRegistrationImagePreviewUrl(value);
+  useEffect(() => {
+    return () => {
+      if (localPreviewUrl) {
+        URL.revokeObjectURL(localPreviewUrl);
+      }
+    };
+  }, [localPreviewUrl]);
+
+  const isPrivatePath = isRegistrationPrivatePath(value);
+  const safeExternalUrl = !isPrivatePath ? getSafeHttpsUrl(value) : null;
+  const previewUrl = isPrivatePath ? localPreviewUrl : getRegistrationImagePreviewUrl(value);
 
   const handleFileUpload = async (file?: File) => {
     if (!file) return;
@@ -121,11 +133,13 @@ function PublicImageField({
         body: fd,
       });
       const result = await res.json();
-      if (!res.ok || !result.publicUrl) {
+      if (!res.ok || !result.path) {
         throw new Error(result.error || t("errImageUpload"));
       }
 
-      onChange(result.publicUrl);
+      const blobUrl = URL.createObjectURL(compressed);
+      setLocalPreviewUrl(blobUrl);
+      onChange(result.path);
     } catch (err: any) {
       onErrorToast(err?.message || t("errImageUpload"));
     } finally {
@@ -156,20 +170,25 @@ function PublicImageField({
             <FiCheck size={14} /> {t("photoAttached")}
           </span>
           <p className="text-[11px] text-on-surface-variant truncate font-mono bg-surface-variant/20 px-2 py-1 rounded">
-            {value}
+            {isPrivatePath ? value.split("/").pop() || value : value}
           </p>
           <div className="flex items-center gap-3 pt-1">
-            <a
-              href={value}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs font-bold text-primary hover:underline inline-flex items-center gap-1"
-            >
-              {t("viewPhoto")} <FiExternalLink size={12} />
-            </a>
+            {safeExternalUrl && (
+              <a
+                href={safeExternalUrl.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-bold text-primary hover:underline inline-flex items-center gap-1"
+              >
+                {t("viewPhoto")} <FiExternalLink size={12} />
+              </a>
+            )}
             <button
               type="button"
-              onClick={() => onChange("")}
+              onClick={() => {
+                setLocalPreviewUrl(null);
+                onChange("");
+              }}
               className="text-xs font-bold text-rose-500 hover:text-rose-600 inline-flex items-center gap-1"
             >
               <FiX size={13} /> {t("removeReplacePhoto")}
@@ -181,112 +200,62 @@ function PublicImageField({
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-1 bg-surface-variant/30 p-1 rounded-xl w-fit border border-outline-variant/20">
-        <button
-          type="button"
-          onClick={() => setMode("upload")}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-            mode === "upload"
-              ? "bg-surface text-primary shadow-xs"
-              : "text-on-surface-variant hover:text-on-surface"
-          }`}
-        >
-          <FiUpload size={13} /> {t("uploadDirectTab")}
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode("url")}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-            mode === "url"
-              ? "bg-surface text-primary shadow-xs"
-              : "text-on-surface-variant hover:text-on-surface"
-          }`}
-        >
-          <FiLink size={13} /> {t("pasteUrlTab")}
-        </button>
-      </div>
-
-      {mode === "upload" ? (
-        <div>
-          <input
-            ref={fileInputRef}
-            id={fieldId}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="hidden"
-            disabled={isUploading}
-            onChange={(e) => handleFileUpload(e.target.files?.[0])}
-          />
-          <button
-            type="button"
-            disabled={isUploading}
-            onClick={() => fileInputRef.current?.click()}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={(e) => {
-              e.preventDefault();
-              setIsDragging(false);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDragging(false);
-              if (!isUploading) handleFileUpload(e.dataTransfer.files?.[0]);
-            }}
-            className={`w-full p-5 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer ${
-              isUploading
-                ? "border-primary bg-primary/5 text-primary"
-                : isDragging
-                ? "border-primary bg-primary/10 text-primary"
-                : isInvalid
-                ? "border-red-400 bg-red-50/40 text-red-600"
-                : "border-outline-variant/50 bg-background hover:border-primary hover:bg-primary/5 text-on-surface-variant"
-            }`}
-          >
-            {isUploading ? (
-              <>
-                <FiLoader className="animate-spin text-2xl text-primary" />
-                <span className="text-xs font-bold text-primary">
-                  {t("compressingUploading")}
-                </span>
-              </>
-            ) : (
-              <>
-                <FiImage className="text-2xl opacity-75" />
-                <span className="text-xs font-bold text-on-surface">
-                  {t("clickOrDragPhoto")}
-                </span>
-                <span className="text-[11px] opacity-75">
-                  {t("photoUploadHint")}
-                </span>
-              </>
-            )}
-          </button>
-        </div>
-      ) : (
-        <div className="space-y-1.5">
-          <input
-            type="url"
-            id={fieldId}
-            maxLength={500}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={
-              placeholder || t("urlInputPlaceholder")
-            }
-            className={`w-full bg-background border rounded-xl px-4 py-3 text-sm outline-none transition-colors ${
-              isInvalid
-                ? "border-red-400 focus:border-red-500"
-                : "border-outline-variant/50 focus:border-primary"
-            }`}
-          />
-          <p className="text-[11px] text-on-surface-variant">
-            {t("urlInputHint")}
-          </p>
-        </div>
-      )}
+    <div>
+      <input
+        ref={fileInputRef}
+        id={fieldId}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        disabled={isUploading}
+        onChange={(e) => handleFileUpload(e.target.files?.[0])}
+      />
+      <button
+        type="button"
+        disabled={isUploading}
+        onClick={() => fileInputRef.current?.click()}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragging(true);
+        }}
+        onDragLeave={(e) => {
+          e.preventDefault();
+          setIsDragging(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDragging(false);
+          if (!isUploading) handleFileUpload(e.dataTransfer.files?.[0]);
+        }}
+        className={`w-full p-5 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer ${
+          isUploading
+            ? "border-primary bg-primary/5 text-primary"
+            : isDragging
+            ? "border-primary bg-primary/10 text-primary"
+            : isInvalid
+            ? "border-red-400 bg-red-50/40 text-red-600"
+            : "border-outline-variant/50 bg-background hover:border-primary hover:bg-primary/5 text-on-surface-variant"
+        }`}
+      >
+        {isUploading ? (
+          <>
+            <FiLoader className="animate-spin text-2xl text-primary" />
+            <span className="text-xs font-bold text-primary">
+              {t("compressingUploading")}
+            </span>
+          </>
+        ) : (
+          <>
+            <FiImage className="text-2xl opacity-75" />
+            <span className="text-xs font-bold text-on-surface">
+              {t("clickOrDragPhoto")}
+            </span>
+            <span className="text-[11px] opacity-75">
+              {t("photoUploadHint")}
+            </span>
+          </>
+        )}
+      </button>
     </div>
   );
 }

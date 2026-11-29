@@ -841,7 +841,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                     : t("competitionsSingleSubtitle")}
                 </p>
               </div>
-              {agenda.type === "event" && agenda.allow_multiple_items !== false && items.length > 1 && !isDeadlinePassed && !isQuotaFull && (
+              {(agenda.type === "event" || agenda.type === "lomba") && agenda.allow_multiple_items !== false && items.length > 1 && !isDeadlinePassed && !isQuotaFull && (
                 <Link
                   href={`/agenda/${agenda.id}/apply`}
                   className="shrink-0 inline-flex items-center gap-1.5 text-xs font-bold bg-primary/10 text-primary hover:bg-primary hover:text-white px-4 py-2 rounded-xl transition-colors"
@@ -896,7 +896,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                         </span>
                       </div>
 
-                      {agenda.type === "event" && (
+                      {(agenda.type === "event" || agenda.type === "lomba") && (
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-primary/10 text-primary px-2.5 py-0.5 rounded-full">
                             {item.participant_type === "tim" ? (

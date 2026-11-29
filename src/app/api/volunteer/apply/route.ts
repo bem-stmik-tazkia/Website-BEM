@@ -35,17 +35,17 @@ const requestSchema = z.object({
 export async function POST(req: Request) {
   const headerLocale = getLocaleFromRequest(req);
   try {
-    // 1. Rate Limiting (Maksimal 5 pengiriman pendaftaran per 10 menit per IP)
+    // 1. Rate Limiting Cadangan Longgar per IP (untuk proteksi awal / shared campus Wi-Fi)
     const clientIp = getClientIp(req);
-    const rateLimitResult = await checkRateLimit(`volunteer_apply_${clientIp}`, {
-      limit: 5,
+    const ipRateLimitResult = await checkRateLimit(`volunteer_apply_ip_${clientIp}`, {
+      limit: 30,
       windowMs: 10 * 60 * 1000,
     });
 
-    if (!rateLimitResult.success) {
+    if (!ipRateLimitResult.success) {
       return createRateLimitResponse(
         getPublicApiMessage(headerLocale, "applyRateLimit"),
-        rateLimitResult
+        ipRateLimitResult
       );
     }
 
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     } catch {
       return NextResponse.json(
         { error: getPublicApiMessage(headerLocale, "invalidJson") },
-        { status: 400, headers: rateLimitResult.headers }
+        { status: 400, headers: ipRateLimitResult.headers }
       );
     }
 
@@ -65,6 +65,31 @@ export async function POST(req: Request) {
         ? (rawBody as any).locale
         : null;
     const locale = getLocaleFromRequest(req, explicitLocale);
+
+    // 2b. Verifikasi sesi login (wajib) & Rate Limit ketat per user.id (5 per 10 menit)
+    const supabaseAuth = await createClient();
+    const {
+      data: { user: authUser },
+    } = await supabaseAuth.auth.getUser();
+
+    if (!authUser) {
+      return NextResponse.json(
+        { error: getPublicApiMessage(locale, "loginRequired") },
+        { status: 401, headers: ipRateLimitResult.headers }
+      );
+    }
+
+    const rateLimitResult = await checkRateLimit(`volunteer_apply_user_${authUser.id}`, {
+      limit: 5,
+      windowMs: 10 * 60 * 1000,
+    });
+
+    if (!rateLimitResult.success) {
+      return createRateLimitResponse(
+        getPublicApiMessage(locale, "applyRateLimit"),
+        rateLimitResult
+      );
+    }
 
     const parseResult = requestSchema.safeParse(rawBody);
     if (!parseResult.success) {
@@ -120,23 +145,21 @@ export async function POST(req: Request) {
     // 4. Ambil Definisi Form, Sub-Item, & Status Agenda dari Database Server
     const supabaseAdmin = getServiceRoleClient();
 
-    let { data: agenda, error: agendaError } = await supabaseAdmin
+    const { data: agenda, error: agendaError } = await supabaseAdmin
       .from("agendas")
       .select("id, title, slug, is_published, deadline, form_schema, type, max_participants, allow_multiple_items, require_login")
       .eq("id", agendaId)
       .maybeSingle();
 
-    if (agendaError && (agendaError.message || "").toLowerCase().includes("require_login")) {
-      const retryAgenda = await supabaseAdmin
-        .from("agendas")
-        .select("id, title, slug, is_published, deadline, form_schema, type, max_participants, allow_multiple_items")
-        .eq("id", agendaId)
-        .maybeSingle();
-      agenda = retryAgenda.data ? { ...retryAgenda.data, require_login: retryAgenda.data.type === "volunteer" } : null;
-      agendaError = retryAgenda.error;
+    if (agendaError) {
+      console.error("[volunteer/apply] Error reading agenda:", agendaError.message);
+      return NextResponse.json(
+        { error: getPublicApiMessage(locale, "internalServerError") },
+        { status: 500, headers: rateLimitResult.headers }
+      );
     }
 
-    if (agendaError || !agenda) {
+    if (!agenda) {
       return NextResponse.json(
         { error: getPublicApiMessage(locale, "agendaNotFound") },
         { status: 404, headers: rateLimitResult.headers }
@@ -147,25 +170,6 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: getPublicApiMessage(locale, "agendaNotPublished") },
         { status: 403, headers: rateLimitResult.headers }
-      );
-    }
-
-    // Verifikasi sesi login (boleh mahasiswa maupun admin untuk testing)
-    const supabaseAuth = await createClient();
-    const {
-      data: { user: authUser },
-    } = await supabaseAuth.auth.getUser();
-
-    const requiresLogin = Boolean(
-      typeof (agenda as any).require_login === "boolean"
-        ? (agenda as any).require_login
-        : agenda.type === "volunteer"
-    );
-
-    if (requiresLogin && !authUser) {
-      return NextResponse.json(
-        { error: getPublicApiMessage(locale, "loginRequired") },
-        { status: 401, headers: rateLimitResult.headers }
       );
     }
 
@@ -238,6 +242,8 @@ export async function POST(req: Request) {
         selectedItems,
         responses,
         locale,
+        agendaId,
+        userId: authUser?.id ?? null,
       });
       if (!multiCheck.valid) {
         return NextResponse.json(
@@ -249,7 +255,10 @@ export async function POST(req: Request) {
       extractedPortofolioUrl = multiCheck.extractedPortofolioUrl;
       formattedFieldsForTelegram = multiCheck.mergedFieldsForSummary;
     } else {
-      const singleCheck = validateRegistrationResponses(formSchema, responses, locale);
+      const singleCheck = validateRegistrationResponses(formSchema, responses, locale, {
+        agendaId,
+        userId: authUser?.id ?? null,
+      });
       if (!singleCheck.valid) {
         return NextResponse.json(
           { error: singleCheck.error },
@@ -263,7 +272,7 @@ export async function POST(req: Request) {
       }));
     }
 
-    // 6. Simpan Pendaftaran Secara Atomik (Lock Kuota via RPC)
+    // 6. Simpan Pendaftaran Secara Atomik (Lock Kuota via RPC lewat service_role setelah sesi & form terverifikasi)
     const { data: rpcResult, error: rpcError } = await supabaseAdmin.rpc(
       "submit_agenda_registration",
       {
@@ -276,8 +285,8 @@ export async function POST(req: Request) {
         p_portofolio_url: extractedPortofolioUrl,
         p_batch_id: null,
         p_responses_by_item: responsesByItem,
-        p_user_id: authUser?.id || null,
-        p_applicant_email: authUser?.email || null,
+        p_user_id: authUser.id,
+        p_applicant_email: authUser.email || null,
         p_status: "pending",
       }
     );
