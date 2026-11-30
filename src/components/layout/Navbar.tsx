@@ -95,7 +95,7 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
         if (user) {
           const { data: profile } = await supabase
             .from('profiles')
-            .select('id, full_name, avatar_url, role, bio, nim')
+            .select('id, full_name, avatar_url, role, bio')
             .eq('id', user.id)
             .maybeSingle();
           let effectiveRole = profile?.role || 'mahasiswa';
@@ -357,7 +357,7 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
           isScrolled
             ? "bg-surface border-outline-variant/50 shadow-md"
             : isDashboard
-              ? "bg-surface/95 backdrop-blur-md border-outline-variant/30"
+              ? "bg-surface border-outline-variant/30 shadow-2xs"
               : "bg-transparent border-transparent"
         }`}
       >

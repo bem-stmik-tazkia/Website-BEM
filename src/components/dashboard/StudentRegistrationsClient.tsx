@@ -5,6 +5,7 @@ import { Link, useRouter } from "@/i18n/routing";
 import Image from "next/image";
 import { useLocale, useTranslations } from "next-intl";
 import {
+  FiAlertCircle,
   FiArrowRight,
   FiAward,
   FiCalendar,
@@ -13,6 +14,7 @@ import {
   FiDownload,
   FiRefreshCw,
   FiSearch,
+  FiX,
   FiXCircle,
 } from "react-icons/fi";
 import { createClient } from "@/utils/supabase/client";
@@ -60,6 +62,12 @@ export default function StudentRegistrationsClient({
   const [searchQuery, setSearchQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [previewCert, setPreviewCert] = useState<CertificateRecord | null>(null);
+  const [activeReasonModal, setActiveReasonModal] = useState<{
+    title: string;
+    itemName?: string | null;
+    reason: string;
+    reapplyHref?: string | null;
+  } | null>(null);
 
   // Tandai notifikasi pendaftaran terbaca saat halaman dibuka & listen realtime
   useEffect(() => {
@@ -84,14 +92,30 @@ export default function StudentRegistrationsClient({
     };
   }, [supabase, userId, router]);
 
+  // Sembunyikan riwayat "Ditolak" yang sudah digantikan oleh pengajuan ulang aktif / lebih baru
+  // agar tampilan dashboard mahasiswa tetap bersih (audit trail tetap tersimpan di database).
+  const visibleRegistrations = useMemo(() => {
+    return registrations.filter((reg) => {
+      if (reg.status !== "rejected") return true;
+      const regTime = new Date(reg.created_at).getTime();
+      const isSuperseded = registrations.some((other) => {
+        if (other.id === reg.id || other.agenda_id !== reg.agenda_id) return false;
+        if ((other.item_id || null) !== (reg.item_id || null)) return false;
+        if (other.status === "pending" || other.status === "accepted") return true;
+        return new Date(other.created_at).getTime() > regTime;
+      });
+      return !isSuperseded;
+    });
+  }, [registrations]);
+
   const agendaDocs = useMemo(
     () =>
-      registrations.map((r) => ({
+      visibleRegistrations.map((r) => ({
         id: r.agenda?.id || r.agenda_id,
         title: r.agenda?.title || t("untitledAgenda"),
         category: r.agenda?.category || "",
       })),
-    [registrations, t]
+    [visibleRegistrations, t]
   );
 
   const { data: translatedAgendas } = useTranslatedList(
@@ -103,17 +127,17 @@ export default function StudentRegistrationsClient({
 
   const counts = useMemo(
     () => ({
-      all: registrations.length,
-      pending: registrations.filter((r) => r.status === "pending").length,
-      accepted: registrations.filter((r) => r.status === "accepted").length,
-      rejected: registrations.filter((r) => r.status === "rejected").length,
+      all: visibleRegistrations.length,
+      pending: visibleRegistrations.filter((r) => r.status === "pending").length,
+      accepted: visibleRegistrations.filter((r) => r.status === "accepted").length,
+      rejected: visibleRegistrations.filter((r) => r.status === "rejected").length,
     }),
-    [registrations]
+    [visibleRegistrations]
   );
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return registrations
+    return visibleRegistrations
       .map((reg, idx) => ({
         reg,
         displayTitle:
@@ -130,7 +154,7 @@ export default function StudentRegistrationsClient({
         }
         return true;
       });
-  }, [registrations, translatedAgendas, statusFilter, searchQuery, t]);
+  }, [visibleRegistrations, translatedAgendas, statusFilter, searchQuery, t]);
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -209,7 +233,7 @@ export default function StudentRegistrationsClient({
       </div>
 
       {/* Registration Cards */}
-      {registrations.length === 0 ? (
+      {visibleRegistrations.length === 0 ? (
         <div className="bg-surface border border-outline-variant/30 rounded-3xl p-10 text-center flex flex-col items-center">
           <div className="w-14 h-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mb-3">
             <FiCalendar size={26} />
@@ -262,6 +286,21 @@ export default function StudentRegistrationsClient({
 
             const isAccepted = reg.status === "accepted";
             const isRejected = reg.status === "rejected";
+            const hasActiveReapplication =
+              isRejected &&
+              registrations.some(
+                (other) =>
+                  other.id !== reg.id &&
+                  other.agenda_id === reg.agenda_id &&
+                  (other.status === "pending" || other.status === "accepted") &&
+                  (other.item_id || null) === (reg.item_id || null)
+              );
+            const reapplyHref =
+              isRejected && !hasActiveReapplication
+                ? `/agenda/${reg.agenda?.slug || reg.agenda_id}/apply${
+                    reg.item_id ? `?item=${reg.item_id}` : ""
+                  }`
+                : null;
             const matchedCertificate = isAccepted
               ? certificates.find(
                   (c) =>
@@ -315,7 +354,7 @@ export default function StudentRegistrationsClient({
                           {agendaType === "volunteer"
                             ? t("typeVolunteer")
                             : agendaType === "lomba"
-                            ? "Lomba"
+                            ? (t.has("typeLomba") ? t("typeLomba") : "Lomba")
                             : t("typeEvent")}
                         </span>
                         {catLabel && (
@@ -399,30 +438,52 @@ export default function StudentRegistrationsClient({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
-                      {isAccepted && (
-                        matchedCertificate ? (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewCert(matchedCertificate)}
-                            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-2xs transition-colors cursor-pointer"
-                          >
-                            <FiDownload size={13} />
-                            <span>{t("certificateIssuedBtn")}</span>
-                          </button>
-                        ) : (
-                          <span className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-[11px] font-bold">
-                            <FiAward size={13} />
-                            <span>
-                              {t("certificateLabel")}: {t("certificateNotIssued")}
-                            </span>
+                      {isAccepted && matchedCertificate && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewCert(matchedCertificate)}
+                          className="flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-[11px] font-bold shadow-2xs transition-colors cursor-pointer"
+                        >
+                          <FiDownload size={13} className="shrink-0" />
+                          <span>{t("certificateIssuedBtn")}</span>
+                        </button>
+                      )}
+                      {isRejected && reg.rejection_reason && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActiveReasonModal({
+                              title: displayTitle,
+                              itemName: reg.item_name,
+                              reason: reg.rejection_reason!,
+                              reapplyHref,
+                            })
+                          }
+                          className="flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <FiAlertCircle size={13} className="shrink-0" />
+                          <span>
+                            {t.has("rejectionReasonLabel")
+                              ? t("rejectionReasonLabel")
+                              : "Alasan Penolakan"}
                           </span>
-                        )
+                        </button>
+                      )}
+                      {reapplyHref && (
+                        <Link
+                          href={reapplyHref}
+                          className="flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl bg-primary text-white hover:bg-primary/90 text-xs font-bold shadow-2xs transition-colors"
+                        >
+                          <FiRefreshCw size={12} className="shrink-0" />
+                          <span>{t.has("reapplyBtn") ? t("reapplyBtn") : "Daftar Ulang"}</span>
+                        </Link>
                       )}
                       <Link
                         href={detailHref}
-                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-surface-variant/40 hover:bg-primary hover:text-white text-on-surface text-xs font-bold transition-colors"
+                        className="flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl bg-surface-variant/40 hover:bg-primary hover:text-white text-on-surface text-xs font-bold transition-colors"
                       >
-                        {t("viewDetailBtn")} <FiArrowRight size={12} />
+                        <span>{t("viewDetailBtn")}</span>
+                        <FiArrowRight size={12} className="shrink-0" />
                       </Link>
                     </div>
                   </div>
@@ -438,6 +499,69 @@ export default function StudentRegistrationsClient({
         isOpen={Boolean(previewCert)}
         onClose={() => setPreviewCert(null)}
       />
+
+      {activeReasonModal && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setActiveReasonModal(null)}
+        >
+          <div
+            className="bg-surface rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-outline-variant/30 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                  <FiAlertCircle size={18} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-extrabold text-sm sm:text-base text-on-surface">
+                    {t.has("rejectionReasonLabel")
+                      ? t("rejectionReasonLabel")
+                      : "Alasan Penolakan"}
+                  </h3>
+                  <p className="text-[11px] text-on-surface-variant truncate">
+                    {activeReasonModal.title}
+                    {activeReasonModal.itemName ? ` • ${activeReasonModal.itemName}` : ""}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveReasonModal(null)}
+                className="p-1.5 rounded-full hover:bg-surface-variant/50 text-on-surface-variant shrink-0"
+                aria-label={t.has("closeReasonBtn") ? t("closeReasonBtn") : "Tutup"}
+              >
+                <FiX size={18} />
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-3.5 sm:p-4 text-xs sm:text-sm text-rose-900 whitespace-pre-wrap break-words leading-relaxed max-h-[45vh] overflow-y-auto">
+              {activeReasonModal.reason}
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setActiveReasonModal(null)}
+                className="w-full sm:w-auto px-4 py-2 rounded-xl border border-outline-variant text-xs font-bold text-on-surface hover:bg-surface-variant/30 transition-colors"
+              >
+                {t.has("closeReasonBtn") ? t("closeReasonBtn") : "Tutup"}
+              </button>
+              {activeReasonModal.reapplyHref && (
+                <Link
+                  href={activeReasonModal.reapplyHref}
+                  onClick={() => setActiveReasonModal(null)}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 transition-colors"
+                >
+                  <FiRefreshCw size={12} />
+                  <span>{t.has("reapplyBtn") ? t("reapplyBtn") : "Daftar Ulang"}</span>
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

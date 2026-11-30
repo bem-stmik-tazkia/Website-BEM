@@ -7,7 +7,7 @@ import {
   isRegistrationNotYetOpenJakarta,
 } from "@/lib/registration-validation";
 import { createClient } from "@/utils/supabase/server";
-import { getServiceRoleClient } from "@/lib/auth";
+import { checkUserIsAdmin, getServiceRoleClient } from "@/lib/auth";
 import ApplyClientForm from "./ApplyClientForm";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string; locale: string }> }) {
@@ -81,10 +81,12 @@ export default async function ApplyPage({
       }
     : null;
 
+  const isAdminAccount = user ? await checkUserIsAdmin(supabase, user.id) : false;
+
   let existingAppliedItemIds: string[] = [];
   let hasExistingAgendaApplication = false;
 
-  if (user) {
+  if (user && !isAdminAccount) {
     try {
       const service = getServiceRoleClient();
       const { data: userApps, error: userAppsErr } = await service
@@ -116,6 +118,7 @@ export default async function ApplyPage({
         isQuotaFull={isQuotaFull}
         preselectedItemId={preselectedItemId}
         requiresLogin={requiresLogin}
+        isAdminAccount={isAdminAccount}
         currentUser={currentUser}
         existingAppliedItemIds={existingAppliedItemIds}
         hasExistingAgendaApplication={hasExistingAgendaApplication}

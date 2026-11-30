@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { FiDownload, FiX, FiFileText, FiFile } from "react-icons/fi";
+import { FiDownload, FiX, FiFileText, FiFile, FiExternalLink } from "react-icons/fi";
 import { DynamicFormField, VolunteerApplication } from "@/types/agenda";
 import { downloadCsvFile, downloadXlsxWorkbook } from "@/lib/excel-export";
+import { isRegistrationPrivatePath } from "@/lib/registration-utils";
+import { getRegistrationSignedUrls } from "../../actions";
 
 const formatDateWithTime = (dateStr: string) => {
   const date = new Date(dateStr);
@@ -49,6 +51,7 @@ interface ExportPendaftarButtonProps {
   hasItems?: boolean;
   itemLabel?: string;
   itemStats?: ExportItemStat[];
+  signedUrls?: Record<string, string>;
 }
 
 function getStatusLabel(status?: string | null): string {
@@ -64,8 +67,10 @@ export default function ExportPendaftarButton({
   hasItems = false,
   itemLabel = "Posisi / Cabang",
   itemStats = [],
+  signedUrls = {},
 }: ExportPendaftarButtonProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
 
   const hasAccountEmails = useMemo(
     () => applications.some((app) => Boolean(app.applicant_email)),
@@ -106,37 +111,82 @@ export default function ExportPendaftarButton({
 
   const baseFilename = `Data_Pendaftar_${agendaTitle.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "Kegiatan"}`;
 
-  const handleDownloadXlsx = () => {
-    const sheets = [
-      {
-        name: "Data Pendaftar",
-        headers,
-        rows,
-      },
-      ...(itemStats.length > 0
-        ? [
-            {
-              name: "Ringkasan Kuota",
-              headers: [itemLabel, "Kuota Dibutuhkan", "Terisi Aktif", "Sisa Kuota", "Ditolak"],
-              rows: itemStats.map((it) => [
-                it.name,
-                typeof it.quota === "number" ? it.quota : "Tanpa batas",
-                it.filled_count,
-                typeof it.remaining === "number" ? it.remaining : "-",
-                it.rejected_count ?? 0,
-              ]),
-            },
-          ]
-        : []),
-    ];
+  const privatePaths = useMemo(() => {
+    const paths = new Set<string>();
+    for (const row of rows) {
+      for (const cell of row) {
+        if (typeof cell === "string" && isRegistrationPrivatePath(cell)) {
+          paths.add(cell);
+        }
+      }
+    }
+    return Array.from(paths);
+  }, [rows]);
 
-    downloadXlsxWorkbook(baseFilename, sheets);
-    setIsOpen(false);
+  const buildResolvedRows = async () => {
+    if (privatePaths.length === 0) return rows;
+
+    let exportSignedUrls: Record<string, string> = { ...signedUrls };
+    try {
+      const freshUrls = await getRegistrationSignedUrls(privatePaths, 604800);
+      exportSignedUrls = { ...exportSignedUrls, ...freshUrls };
+    } catch (err) {
+      console.warn("[ExportPendaftarButton] Gagal membuat signed URL export:", err);
+    }
+
+    return rows.map((row) =>
+      row.map((cell) => {
+        if (typeof cell === "string" && isRegistrationPrivatePath(cell)) {
+          return exportSignedUrls[cell] || cell;
+        }
+        return cell;
+      })
+    );
   };
 
-  const handleDownloadCsv = () => {
-    downloadCsvFile(baseFilename, headers, rows, ";");
-    setIsOpen(false);
+  const handleDownloadXlsx = async () => {
+    setIsExporting(true);
+    try {
+      const exportRows = await buildResolvedRows();
+      const sheets = [
+        {
+          name: "Data Pendaftar",
+          headers,
+          rows: exportRows,
+        },
+        ...(itemStats.length > 0
+          ? [
+              {
+                name: "Ringkasan Kuota",
+                headers: [itemLabel, "Kuota Dibutuhkan", "Terisi Aktif", "Sisa Kuota", "Ditolak"],
+                rows: itemStats.map((it) => [
+                  it.name,
+                  typeof it.quota === "number" ? it.quota : "Tanpa batas",
+                  it.filled_count,
+                  typeof it.remaining === "number" ? it.remaining : "-",
+                  it.rejected_count ?? 0,
+                ]),
+              },
+            ]
+          : []),
+      ];
+
+      downloadXlsxWorkbook(baseFilename, sheets);
+      setIsOpen(false);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleDownloadCsv = async () => {
+    setIsExporting(true);
+    try {
+      const exportRows = await buildResolvedRows();
+      downloadCsvFile(baseFilename, headers, exportRows, ";");
+      setIsOpen(false);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
@@ -168,7 +218,11 @@ export default function ExportPendaftarButton({
             <div className="p-5 sm:p-6 overflow-auto flex-1 bg-surface-variant/5">
               <p className="text-xs sm:text-sm text-on-surface-variant mb-4 font-medium bg-blue-50 text-blue-800 p-3.5 rounded-xl border border-blue-200 leading-relaxed">
                 <strong className="text-blue-900">Info Format:</strong> File{" "}
-                <strong className="text-blue-900">Excel (.xlsx)</strong> sudah dilengkapi kolom rapi otomatis, header tebal, pemisah kolom yang benar, dan proteksi teks agar NIM/No. HP tidak berubah menjadi angka ilmiah (<code className="text-[11px]">2.6E+11</code>). Menampilkan pratinjau 5 dari{" "}
+                <strong className="text-blue-900">Excel (.xlsx)</strong> sudah dilengkapi kolom rapi otomatis, header tebal, pemisah kolom yang benar, dan proteksi teks agar NIM/No. HP tidak berubah menjadi angka ilmiah (<code className="text-[11px]">2.6E+11</code>).
+                {privatePaths.length > 0 && (
+                  <> Link berkas/foto privat akan otomatis diubah menjadi tautan aman (<em>signed URL</em>) yang berlaku selama 7 hari.</>
+                )}{" "}
+                Menampilkan pratinjau 5 dari{" "}
                 <strong className="text-blue-900">{applications.length} data</strong> sesuai filter aktif.
               </p>
 
@@ -189,16 +243,35 @@ export default function ExportPendaftarButton({
                   <tbody className="divide-y divide-outline-variant/20">
                     {rows.slice(0, 5).map((row, rIdx) => (
                       <tr key={applications[rIdx]?.id || rIdx} className="align-top">
-                        {row.map((cell, cIdx) => (
-                          <td
-                            key={cIdx}
-                            className={`p-3 text-xs ${
-                              cIdx <= 1 ? "whitespace-nowrap font-medium" : "max-w-[220px] break-words"
-                            }`}
-                          >
-                            {String(cell ?? "-")}
-                          </td>
-                        ))}
+                        {row.map((cell, cIdx) => {
+                          const strVal = String(cell ?? "-");
+                          const signedPreview =
+                            typeof cell === "string" && isRegistrationPrivatePath(cell)
+                              ? signedUrls[cell]
+                              : undefined;
+                          return (
+                            <td
+                              key={cIdx}
+                              className={`p-3 text-xs ${
+                                cIdx <= 1 ? "whitespace-nowrap font-medium" : "max-w-[220px] break-words"
+                              }`}
+                            >
+                              {signedPreview ? (
+                                <a
+                                  href={signedPreview}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-primary font-semibold hover:underline whitespace-nowrap"
+                                >
+                                  <span>Lihat Foto</span>
+                                  <FiExternalLink size={12} />
+                                </a>
+                              ) : (
+                                strVal
+                              )}
+                            </td>
+                          );
+                        })}
                       </tr>
                     ))}
                     {rows.length === 0 && (
@@ -235,18 +308,18 @@ export default function ExportPendaftarButton({
                 <button
                   type="button"
                   onClick={handleDownloadCsv}
-                  disabled={applications.length === 0}
+                  disabled={applications.length === 0 || isExporting}
                   className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold border border-outline-variant/60 hover:bg-surface-variant/30 text-on-surface transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <FiFile size={15} /> Download CSV (;)
+                  <FiFile size={15} /> {isExporting ? "Menyiapkan..." : "Download CSV (;)"}
                 </button>
                 <button
                   type="button"
                   onClick={handleDownloadXlsx}
-                  disabled={applications.length === 0}
+                  disabled={applications.length === 0 || isExporting}
                   className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold bg-primary text-on-primary hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <FiDownload size={16} /> Download Excel (.xlsx)
+                  <FiDownload size={16} /> {isExporting ? "Menyiapkan..." : "Download Excel (.xlsx)"}
                 </button>
               </div>
             </div>

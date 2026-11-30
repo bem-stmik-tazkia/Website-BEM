@@ -226,11 +226,19 @@ function PrintPhotoCell({
   if (isPrivatePath) {
     return previewUrl ? (
       <div className="flex flex-col items-start gap-1">
-        <img
-          src={previewUrl}
-          alt={label}
-          className="w-20 h-20 object-cover rounded border border-slate-300 bg-slate-50"
-        />
+        <a
+          href={previewUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-block"
+          title="Buka foto (tautan sementara 5 menit)"
+        >
+          <img
+            src={previewUrl}
+            alt={label}
+            className="w-20 h-20 object-cover rounded border border-slate-300 bg-slate-50"
+          />
+        </a>
       </div>
     ) : (
       <span className="text-slate-400 italic text-[10px]">Foto privat</span>
@@ -910,6 +918,7 @@ export default function PendaftarClient({
               hasItems={hasItems}
               itemLabel={itemLabel}
               itemStats={itemStats}
+              signedUrls={signedUrls}
             />
           </div>
         </div>
@@ -1482,6 +1491,16 @@ export default function PendaftarClient({
 
                 {/* Modal Body: Seluruh Isian Form */}
                 <div className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-3.5">
+                  {isRejected && detailApp.rejection_reason && (
+                    <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1">
+                      <p className="font-bold uppercase tracking-wider text-[11px] text-rose-700">
+                        Alasan Penolakan
+                      </p>
+                      <p className="whitespace-pre-wrap break-words leading-relaxed">
+                        {detailApp.rejection_reason}
+                      </p>
+                    </div>
+                  )}
                   {detailFields.map((field, idx) => {
                     const answer = detailApp.responses?.[field.id];
                     const safeLink = getSafeHttpsUrl(answer);
@@ -1626,14 +1645,15 @@ export default function PendaftarClient({
                     {zoomPhoto.title}
                   </h3>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <a
                     href={zoomPhoto.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 whitespace-nowrap shrink-0"
                   >
-                    Buka Asli <FiExternalLink size={12} />
+                    <span>Buka Asli</span>
+                    <FiExternalLink size={12} className="shrink-0" />
                   </a>
                   <button
                     type="button"

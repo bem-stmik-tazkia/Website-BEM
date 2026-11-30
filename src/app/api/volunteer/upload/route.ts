@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServiceRoleClient } from "@/lib/auth";
+import { checkUserIsAdmin, getServiceRoleClient } from "@/lib/auth";
 import { createClient } from "@/utils/supabase/server";
 import { getClientIp, checkRateLimit, createRateLimitResponse } from "@/lib/rateLimit";
 import { isValidImageSignature } from "@/lib/imageValidation";
@@ -53,6 +53,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: getPublicApiMessage(locale, "loginRequired") },
         { status: 401, headers: ipRateLimitResult.headers }
+      );
+    }
+
+    if (await checkUserIsAdmin(supabaseAuth, authUser.id)) {
+      return NextResponse.json(
+        { error: getPublicApiMessage(locale, "adminCannotUpload") },
+        { status: 403, headers: ipRateLimitResult.headers }
       );
     }
 

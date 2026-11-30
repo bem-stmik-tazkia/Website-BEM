@@ -25,6 +25,8 @@ const API_MESSAGES: Record<PublicLocale, Record<string, string>> = {
   id: {
     applyRateLimit: "Terlalu banyak percobaan pendaftaran dari perangkat Anda. Silakan tunggu 10 menit.",
     loginRequired: "Silakan login menggunakan akun kamu terlebih dahulu untuk mendaftar.",
+    adminCannotApply: "Akun admin tidak dapat mendaftar sebagai peserta.",
+    adminCannotUpload: "Akun admin tidak dapat mengunggah berkas pendaftaran peserta.",
     alreadyApplied: "Akun kamu sudah terdaftar pada \"{target}\".",
     invalidJson: "Format request tidak valid (harus JSON)",
     invalidApplyData: "Data pendaftaran tidak valid",
@@ -80,6 +82,8 @@ const API_MESSAGES: Record<PublicLocale, Record<string, string>> = {
   en: {
     applyRateLimit: "Too many registration attempts from your device. Please wait 10 minutes.",
     loginRequired: "Please log in with your account first to register.",
+    adminCannotApply: "Admin accounts cannot submit participant registrations.",
+    adminCannotUpload: "Admin accounts cannot upload participant registration files.",
     alreadyApplied: "Your account is already registered for \"{target}\".",
     invalidJson: "Invalid request format (must be JSON)",
     invalidApplyData: "Invalid registration data",
@@ -135,6 +139,8 @@ const API_MESSAGES: Record<PublicLocale, Record<string, string>> = {
   ar: {
     applyRateLimit: "محاولات تسجيل كثيرة جدا من جهازك. يرجى الانتظار 10 دقائق.",
     loginRequired: "يرجى تسجيل الدخول بحسابك أولاً للتسجيل.",
+    adminCannotApply: "لا يمكن لحسابات المشرفين التسجيل كمشاركين.",
+    adminCannotUpload: "لا يمكن لحسابات المشرفين رفع ملفات تسجيل المشاركين.",
     alreadyApplied: "حسابك مسجل بالفعل في \"{target}\".",
     invalidJson: "تنسيق الطلب غير صالح (يجب أن يكون JSON)",
     invalidApplyData: "بيانات التسجيل غير صالحة",
@@ -190,6 +196,8 @@ const API_MESSAGES: Record<PublicLocale, Record<string, string>> = {
   fr: {
     applyRateLimit: "Trop de tentatives d'inscription depuis votre appareil. Veuillez patienter 10 minutes.",
     loginRequired: "Veuillez d'abord vous connecter avec votre compte pour vous inscrire.",
+    adminCannotApply: "Les comptes administrateur ne peuvent pas s'inscrire en tant que participants.",
+    adminCannotUpload: "Les comptes administrateur ne peuvent pas téléverser de fichiers d'inscription.",
     alreadyApplied: "Votre compte est déjà inscrit pour « {target} ».",
     invalidJson: "Format de requête invalide (doit être JSON)",
     invalidApplyData: "Données d'inscription invalides",
@@ -245,6 +253,8 @@ const API_MESSAGES: Record<PublicLocale, Record<string, string>> = {
   ja: {
     applyRateLimit: "お使いの端末からの登録試行が多すぎます。10分ほどお待ちください。",
     loginRequired: "登録するには、先にアカウントでログインしてください。",
+    adminCannotApply: "管理者アカウントでは参加者として登録できません。",
+    adminCannotUpload: "管理者アカウントでは参加者の登録ファイルをアップロードできません。",
     alreadyApplied: "このアカウントはすでに「{target}」に登録されています。",
     invalidJson: "リクエスト形式が無効です（JSON形式である必要があります）",
     invalidApplyData: "登録データが無効です",

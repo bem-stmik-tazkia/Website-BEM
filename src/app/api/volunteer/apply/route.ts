@@ -1,7 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { z } from "zod";
-import { getServiceRoleClient } from "@/lib/auth";
+import { checkUserIsAdmin, getServiceRoleClient } from "@/lib/auth";
 import { createClient } from "@/utils/supabase/server";
 import { getClientIp, checkRateLimit, createRateLimitResponse } from "@/lib/rateLimit";
 import { sendVolunteerAppliedNotification } from "@/lib/telegram";
@@ -78,6 +78,13 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: getPublicApiMessage(locale, "loginRequired") },
         { status: 401, headers: ipRateLimitResult.headers }
+      );
+    }
+
+    if (await checkUserIsAdmin(supabaseAuth, authUser.id)) {
+      return NextResponse.json(
+        { error: getPublicApiMessage(locale, "adminCannotApply") },
+        { status: 403, headers: ipRateLimitResult.headers }
       );
     }
 

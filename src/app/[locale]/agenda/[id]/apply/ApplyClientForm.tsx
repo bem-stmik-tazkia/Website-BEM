@@ -267,6 +267,7 @@ export default function ApplyClientForm({
   isQuotaFull = false,
   preselectedItemId,
   requiresLogin = false,
+  isAdminAccount = false,
   currentUser = null,
   existingAppliedItemIds = [],
   hasExistingAgendaApplication = false,
@@ -277,6 +278,7 @@ export default function ApplyClientForm({
   isQuotaFull?: boolean;
   preselectedItemId?: string;
   requiresLogin?: boolean;
+  isAdminAccount?: boolean;
   currentUser?: { id: string; email: string; fullName: string } | null;
   existingAppliedItemIds?: string[];
   hasExistingAgendaApplication?: boolean;
@@ -1133,6 +1135,34 @@ export default function ApplyClientForm({
               >
                 <FiLogIn size={16} /> {t("loginNowBtn")}
               </NativeLink>
+            </div>
+          ) : isAdminAccount ? (
+            <div className="bg-amber-50 border border-amber-200 p-6 md:p-8 rounded-2xl flex flex-col items-center text-center gap-4 text-amber-950">
+              <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                <FiAlertTriangle size={26} />
+              </div>
+              <div className="max-w-md space-y-1.5">
+                <h3 className="font-extrabold text-lg">
+                  {t("adminBlockedTitle")}
+                </h3>
+                <p className="text-xs sm:text-sm text-amber-900/85 leading-relaxed">
+                  {t("adminBlockedDesc")}
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 w-full sm:w-auto">
+                <Link
+                  href={`/agenda/${agenda.id}`}
+                  className="inline-flex items-center justify-center gap-2 bg-primary text-white font-bold px-5 py-2.5 rounded-xl hover:bg-primary/90 transition-colors text-xs sm:text-sm"
+                >
+                  {t("backToDetail")}
+                </Link>
+                <NativeLink
+                  href="/admin/kegiatan"
+                  className="inline-flex items-center justify-center bg-white border border-amber-300 text-amber-900 font-bold px-5 py-2.5 rounded-xl hover:bg-amber-100/60 transition-colors text-xs sm:text-sm"
+                >
+                  {t("openAdminPortal")}
+                </NativeLink>
+              </div>
             </div>
           ) : (!hasItems && hasExistingAgendaApplication) || (hasItems && !allowMultiple && appliedItemSet.size > 0) ? (
             <div className="bg-emerald-50 text-emerald-800 p-5 sm:p-6 rounded-2xl border border-emerald-200 flex flex-col items-center text-center gap-2">

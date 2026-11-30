@@ -703,11 +703,13 @@ export async function deleteVolunteerApplication(
 }
 
 /**
- * Generates short-lived signed URLs (5 minutes) for private registration proof files.
+ * Generates signed URLs for private registration proof files.
+ * Default expiry is 5 minutes (300s) for UI previews; exports can pass up to 7 days (604800s).
  * Restricted strictly to verified admins.
  */
 export async function getRegistrationSignedUrls(
-  paths: string[]
+  paths: string[],
+  expiresInSeconds = 300
 ): Promise<Record<string, string>> {
   await requireAdmin();
   const uniquePaths = Array.from(
@@ -715,22 +717,31 @@ export async function getRegistrationSignedUrls(
   );
   if (uniquePaths.length === 0) return {};
 
+  const safeExpiresIn = Math.min(
+    604800,
+    Math.max(60, Number.isFinite(expiresInSeconds) ? Math.floor(expiresInSeconds) : 300)
+  );
   const service = getServiceRoleClient();
-  const { data, error } = await service.storage
-    .from("registration_private")
-    .createSignedUrls(uniquePaths, 300);
-
-  if (error || !data) {
-    console.warn("[getRegistrationSignedUrls] Failed to sign URLs:", error?.message);
-    return {};
-  }
-
   const result: Record<string, string> = {};
-  for (const item of data) {
-    if (item.path && item.signedUrl) {
-      result[item.path] = item.signedUrl;
+
+  for (let i = 0; i < uniquePaths.length; i += 100) {
+    const batch = uniquePaths.slice(i, i + 100);
+    const { data, error } = await service.storage
+      .from("registration_private")
+      .createSignedUrls(batch, safeExpiresIn);
+
+    if (error || !data) {
+      console.warn("[getRegistrationSignedUrls] Failed to sign URLs:", error?.message);
+      continue;
+    }
+
+    for (const item of data) {
+      if (item.path && item.signedUrl) {
+        result[item.path] = item.signedUrl;
+      }
     }
   }
+
   return result;
 }
 

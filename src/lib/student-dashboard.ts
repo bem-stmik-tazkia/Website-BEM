@@ -10,6 +10,7 @@ export interface StudentRegistrationRecord {
   item_id: string | null;
   item_name: string | null;
   status: ApplicationStatus;
+  rejection_reason?: string | null;
   applicant_email: string | null;
   created_at: string;
   agenda: {
@@ -94,7 +95,7 @@ export async function getStudentDashboardData(): Promise<{
     const [appsRes, articlesRes, certsRes] = await Promise.all([
       service
         .from("volunteer_applications")
-        .select("id, agenda_id, item_id, item_name, status, applicant_email, created_at")
+        .select("id, agenda_id, item_id, item_name, status, rejection_reason, applicant_email, created_at")
         .eq("user_id", user.id)
         .order("created_at", { ascending: false }),
       supabase
@@ -143,6 +144,7 @@ export async function getStudentDashboardData(): Promise<{
             : row.status === "pending"
               ? "pending"
               : "accepted",
+        rejection_reason: row.rejection_reason || null,
         applicant_email: row.applicant_email || null,
         created_at: row.created_at,
         agenda: agendaMap.get(row.agenda_id) || null,
