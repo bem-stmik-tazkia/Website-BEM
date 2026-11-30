@@ -1,8 +1,10 @@
 import type { AgendaItem, AgendaKegiatan, DynamicFormField } from "../types/agenda";
 import {
+  getSafeHttpsUrl,
   isOwnRegistrationStorageUrl,
   isRegistrationPrivatePath,
   parseDeadlineInstant,
+  parseRegistrationOpenInstant,
 } from "./registration-utils";
 import { getPublicApiMessage, type PublicLocale } from "./public-api-i18n";
 
@@ -31,6 +33,53 @@ export function isDeadlinePassedJakarta(
   const instant = parseDeadlineInstant(deadline);
   if (!instant) return false;
   return now.getTime() > instant.getTime();
+}
+
+/**
+ * Checks whether a registration opening timestamp (YYYY-MM-DD or ISO timestamp)
+ * has NOT yet been reached in Asia/Jakarta (WIB).
+ */
+export function isRegistrationNotYetOpenJakarta(
+  registrationOpenAt?: string | null,
+  now: Date = new Date()
+): boolean {
+  const instant = parseRegistrationOpenInstant(registrationOpenAt);
+  if (!instant) return false;
+  return now.getTime() < instant.getTime();
+}
+
+export type RegistrationWindowStatus = "not_open" | "open" | "closed";
+
+/**
+ * Determines whether registration is not yet open, currently open, or already closed.
+ */
+export function getRegistrationWindowStatus(params: {
+  registrationOpenAt?: string | null;
+  deadline?: string | null;
+  now?: Date;
+}): RegistrationWindowStatus {
+  const now = params.now ?? new Date();
+  if (isDeadlinePassedJakarta(params.deadline, now)) {
+    return "closed";
+  }
+  if (isRegistrationNotYetOpenJakarta(params.registrationOpenAt, now)) {
+    return "not_open";
+  }
+  return "open";
+}
+
+/**
+ * Validates that when both registration opening and closing timestamps are set,
+ * opening is strictly earlier than closing.
+ */
+export function isRegistrationWindowValid(
+  registrationOpenAt?: string | null,
+  deadline?: string | null
+): boolean {
+  const openInstant = parseRegistrationOpenInstant(registrationOpenAt);
+  const closeInstant = parseDeadlineInstant(deadline);
+  if (!openInstant || !closeInstant) return true;
+  return openInstant.getTime() < closeInstant.getTime();
 }
 
 export function isHostnameAllowed(hostname: string): boolean {
@@ -106,17 +155,81 @@ export function isAllowedDocumentUrl(
 }
 
 /**
- * Checks whether an agenda has at least one question in either its common form_schema
+ * Returns true if the form field requires/accepts an answer from registrants
+ * (i.e. excludes display-only admin blocks such as `info_image`).
+ */
+export function isAnswerableFormField(field?: DynamicFormField | null): boolean {
+  return Boolean(field && field.type !== "info_image");
+}
+
+const VALID_FIELD_TYPES = new Set([
+  "text",
+  "textarea",
+  "number",
+  "email",
+  "tel",
+  "select",
+  "file",
+  "image",
+  "info_image",
+]);
+
+/**
+ * Sanitizes admin-configured form fields before storing in Postgres JSONB:
+ * - Drops invalid/unknown field types and non-HTTPS embedded `image_url` values (blocks javascript:/data:/http:)
+ * - Forces `required: false` on display-only `info_image` blocks
+ * - Trims labels, placeholders, and select options
+ */
+export function sanitizeFormFields(fields?: DynamicFormField[] | null): DynamicFormField[] {
+  if (!Array.isArray(fields)) return [];
+  return fields
+    .filter(
+      (f) =>
+        f &&
+        typeof f.id === "string" &&
+        f.id.trim().length > 0 &&
+        typeof f.label === "string" &&
+        VALID_FIELD_TYPES.has(f.type)
+    )
+    .map((f) => {
+      const isInfoImage = f.type === "info_image";
+      const safeImage = getSafeHttpsUrl(f.image_url);
+      return {
+        ...f,
+        id: f.id.trim(),
+        label: isInfoImage ? f.label.trim() : f.label.trim() || "Pertanyaan",
+        required: isInfoImage ? false : Boolean(f.required),
+        placeholder: typeof f.placeholder === "string" ? f.placeholder.trim() : "",
+        ...(safeImage ? { image_url: safeImage.href } : { image_url: undefined }),
+        ...(f.type === "select"
+          ? {
+              options: Array.isArray(f.options)
+                ? f.options
+                    .filter((o): o is string => typeof o === "string")
+                    .map((o) => o.trim())
+                    .filter(Boolean)
+                : [],
+            }
+          : {}),
+      };
+    });
+}
+
+/**
+ * Checks whether an agenda has at least one answerable question in either its common form_schema
  * or in any sub-item's extra_fields.
  */
 export function hasAnyFormQuestions(
   formSchema?: DynamicFormField[] | null,
   items?: Array<{ extra_fields?: DynamicFormField[] | null }> | null
 ): boolean {
-  if (Array.isArray(formSchema) && formSchema.length > 0) return true;
+  if (Array.isArray(formSchema) && formSchema.some(isAnswerableFormField)) return true;
   if (
     Array.isArray(items) &&
-    items.some((it) => Array.isArray(it.extra_fields) && it.extra_fields.length > 0)
+    items.some(
+      (it) =>
+        Array.isArray(it.extra_fields) && it.extra_fields.some(isAnswerableFormField)
+    )
   ) {
     return true;
   }
@@ -329,7 +442,8 @@ export function validateRegistrationResponses(
   locale?: PublicLocale | string | null,
   context?: { agendaId?: string; userId?: string | null }
 ): { valid: true; extractedPortofolioUrl: string | null } | { valid: false; error: string } {
-  const formSchemaMap = new Map(formSchema.map((field) => [field.id, field]));
+  const answerableFields = formSchema.filter(isAnswerableFormField);
+  const formSchemaMap = new Map(answerableFields.map((field) => [field.id, field]));
 
   for (const submittedKey of Object.keys(responses)) {
     if (!formSchemaMap.has(submittedKey)) {
@@ -342,7 +456,7 @@ export function validateRegistrationResponses(
 
   let extractedPortofolioUrl: string | null = null;
 
-  for (const field of formSchema) {
+  for (const field of answerableFields) {
     const check = validateSingleFieldValue(
       field,
       responses[field.id],
@@ -387,9 +501,10 @@ export function validateMultiItemRegistrationResponses(params: {
   const context =
     agendaId !== undefined || userId !== undefined ? { agendaId, userId } : undefined;
 
-  const allowedKeys = new Set<string>(commonSchema.map((f) => f.id));
+  const answerableCommon = commonSchema.filter(isAnswerableFormField);
+  const allowedKeys = new Set<string>(answerableCommon.map((f) => f.id));
   for (const item of selectedItems) {
-    for (const ef of item.extra_fields || []) {
+    for (const ef of (item.extra_fields || []).filter(isAnswerableFormField)) {
       allowedKeys.add(ef.id);
     }
   }
@@ -407,7 +522,7 @@ export function validateMultiItemRegistrationResponses(params: {
   const commonValues: Record<string, string> = {};
   const mergedFieldsForSummary: Array<{ label: string; value: string }> = [];
 
-  for (const field of commonSchema) {
+  for (const field of answerableCommon) {
     const check = validateSingleFieldValue(
       field,
       responses[field.id],
@@ -429,7 +544,9 @@ export function validateMultiItemRegistrationResponses(params: {
 
   for (const item of selectedItems) {
     const itemResponses: Record<string, string> = { ...commonValues };
-    const extras = Array.isArray(item.extra_fields) ? item.extra_fields : [];
+    const extras = Array.isArray(item.extra_fields)
+      ? item.extra_fields.filter(isAnswerableFormField)
+      : [];
 
     for (const ef of extras) {
       const check = validateSingleFieldValue(

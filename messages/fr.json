@@ -360,7 +360,8 @@
     "positionsBadge": "Postes",
     "filledBadge": "Pourvus",
     "closesInDays": "Ferme dans {days} j",
-    "deadlineShort": "Échéance :"
+    "deadlineShort": "Échéance :",
+    "openRegShort": "Ouverture :"
   },
   "VisiMisi": {
     "title": "Vision & Mission",
@@ -557,7 +558,9 @@
     "rulebook": "Voir le règlement",
     "applyThisPosition": "Postuler à ce poste",
     "registerThisCompetition": "S’inscrire au concours",
-    "deadline": "Date limite d'inscription :"
+    "deadline": "Date limite d'inscription :",
+    "regNotOpenYet": "Inscriptions pas encore ouvertes",
+    "opensAt": "Ouverture des inscriptions :"
   },
   "UserNotification": {
     "title": "Notifications d'Oeuvre",
@@ -1007,7 +1010,11 @@
     "pendingStatusNotice": "Votre inscription sera enregistrée avec le statut En attente de validation.",
     "statusPendingBadge": "Statut : En attente (Pending)",
     "successPendingHint": "Votre inscription est actuellement en attente de validation. Vous pouvez suivre la décision du comité depuis votre tableau de bord étudiant.",
-    "viewStatusDashboard": "Suivre sur le tableau de bord"
+    "viewStatusDashboard": "Suivre sur le tableau de bord",
+    "regNotOpen": "Inscriptions pas encore ouvertes",
+    "notOpenMsg": "Désolé, les inscriptions pour cet événement ne sont pas encore ouvertes.",
+    "opensAtLabel": "Ouverture :",
+    "cannotSubmitNotOpen": "Le formulaire ne peut être soumis qu'à partir de l'ouverture des inscriptions."
   },
   "NewsDetail": {
     "share": "Partager",

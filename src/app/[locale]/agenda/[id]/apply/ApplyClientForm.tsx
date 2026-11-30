@@ -26,7 +26,7 @@ import {
   FiGrid,
 } from "react-icons/fi";
 import { AgendaItem, AgendaKegiatan, DynamicFormField } from "@/types/agenda";
-import { hasAnyFormQuestions } from "@/lib/registration-validation";
+import { hasAnyFormQuestions, isAnswerableFormField } from "@/lib/registration-validation";
 import { formatDeadlineWib } from "@/utils/dateFormatter";
 import { useToast } from "@/components/ui/Toast";
 import SafeLottie from "@/components/ui/SafeLottie";
@@ -263,6 +263,7 @@ function PublicImageField({
 export default function ApplyClientForm({
   agenda,
   isClosed,
+  isNotYetOpen = false,
   isQuotaFull = false,
   preselectedItemId,
   requiresLogin = false,
@@ -272,6 +273,7 @@ export default function ApplyClientForm({
 }: {
   agenda: AgendaKegiatan;
   isClosed: boolean;
+  isNotYetOpen?: boolean;
   isQuotaFull?: boolean;
   preselectedItemId?: string;
   requiresLogin?: boolean;
@@ -335,19 +337,48 @@ export default function ApplyClientForm({
   const fields = agenda.form_schema || [];
   const selectedItems = items.filter((it) => selectedItemIds.includes(it.id));
   const activeExtraFields = selectedItems.flatMap((it) => it.extra_fields || []);
-  const allActiveFields = [...fields, ...activeExtraFields];
+  const allActiveFields = [...fields, ...activeExtraFields].filter(isAnswerableFormField);
   const hasAnyItemExtraFields = items.some((it) => (it.extra_fields || []).length > 0);
+  const hasAnyItemDetails = items.some(
+    (it) =>
+      Boolean(it.description?.trim()) ||
+      Boolean(it.rulebook_url?.trim()) ||
+      (it.extra_fields || []).length > 0
+  );
   const hasConfiguredQuestions = hasAnyFormQuestions(fields, items);
+
+  const fieldNumberMap = React.useMemo(() => {
+    const map: Record<string, number> = {};
+    let num = 0;
+    for (const f of fields) {
+      if (isAnswerableFormField(f)) {
+        num += 1;
+        map[f.id] = num;
+      }
+    }
+    for (const item of selectedItems) {
+      for (const ef of item.extra_fields || []) {
+        if (isAnswerableFormField(ef)) {
+          num += 1;
+          map[ef.id] = num;
+        }
+      }
+    }
+    return map;
+  }, [fields, selectedItems]);
+
   const selectedItemSections = selectedItems.reduce<
-    Array<{ item: AgendaItem; extra: DynamicFormField[]; startNum: number }>
+    Array<{ item: AgendaItem; extra: DynamicFormField[]; questionCount: number }>
   >((acc, item) => {
     const extra = item.extra_fields || [];
-    if (extra.length === 0) return acc;
-    const prevEnd =
-      acc.length > 0
-        ? acc[acc.length - 1].startNum + acc[acc.length - 1].extra.length
-        : fields.length;
-    acc.push({ item, extra, startNum: prevEnd });
+    const hasDesc = Boolean(item.description?.trim());
+    const hasRulebook = Boolean(getSafeHttpsUrl(item.rulebook_url));
+    if (extra.length === 0 && !hasDesc && !hasRulebook) return acc;
+    acc.push({
+      item,
+      extra,
+      questionCount: extra.filter(isAnswerableFormField).length,
+    });
     return acc;
   }, []);
 
@@ -607,8 +638,16 @@ export default function ApplyClientForm({
             newInvalidFields[field.id] = t("errPhone");
             if (!firstInvalidId) firstInvalidId = field.id;
           }
-        } else if (field.type === "file" || field.type === "image") {
+        } else if (field.type === "file") {
           if (!value.startsWith("https://")) {
+            newInvalidFields[field.id] = t("errDocHttps");
+            if (!firstInvalidId) firstInvalidId = field.id;
+          } else if (value.length > 500) {
+            newInvalidFields[field.id] = t("errDocMaxLength");
+            if (!firstInvalidId) firstInvalidId = field.id;
+          }
+        } else if (field.type === "image") {
+          if (!isRegistrationPrivatePath(value) && !value.startsWith("https://")) {
             newInvalidFields[field.id] = t("errDocHttps");
             if (!firstInvalidId) firstInvalidId = field.id;
           } else if (value.length > 500) {
@@ -708,9 +747,50 @@ export default function ApplyClientForm({
     }
   };
 
-  const renderFormField = (field: DynamicFormField, displayNumber: number) => {
+  const renderFormField = (field: DynamicFormField) => {
+    if (field.type === "info_image") {
+      const safeInfoImg = getSafeHttpsUrl(field.image_url);
+      return (
+        <div
+          key={field.id}
+          id={`field-wrapper-${field.id}`}
+          className="p-4 sm:p-5 rounded-2xl border border-outline-variant/30 bg-surface-variant/15 space-y-3"
+        >
+          {field.label && (
+            <h4 className="text-sm font-bold text-on-surface break-words">
+              {field.label}
+            </h4>
+          )}
+          {safeInfoImg && (
+            <div className="rounded-xl overflow-hidden border border-outline-variant/30 bg-background p-2 flex justify-center">
+              <a
+                href={safeInfoImg.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block max-w-full"
+                title={field.label || "Klik untuk memperbesar gambar"}
+              >
+                <img
+                  src={safeInfoImg.href}
+                  alt={field.label || "Informasi gambar"}
+                  className="max-h-[420px] w-auto max-w-full object-contain rounded-lg"
+                />
+              </a>
+            </div>
+          )}
+          {field.placeholder && (
+            <p className="text-xs sm:text-sm text-on-surface-variant leading-relaxed break-words">
+              {field.placeholder}
+            </p>
+          )}
+        </div>
+      );
+    }
+
+    const displayNumber = fieldNumberMap[field.id] ?? 0;
     const errorMsg = invalidFields[field.id];
     const isInvalid = !!errorMsg;
+    const safeAttachedImg = getSafeHttpsUrl(field.image_url);
     return (
       <div
         key={field.id}
@@ -735,6 +815,24 @@ export default function ApplyClientForm({
             </span>
           )}
         </label>
+
+        {safeAttachedImg && (
+          <div className="rounded-xl overflow-hidden border border-outline-variant/30 bg-surface-variant/10 p-2 flex justify-center">
+            <a
+              href={safeAttachedImg.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block max-w-full"
+              title={field.label || "Klik untuk memperbesar gambar"}
+            >
+              <img
+                src={safeAttachedImg.href}
+                alt={field.label || "Foto pendukung pertanyaan"}
+                className="max-h-[360px] w-auto max-w-full object-contain rounded-lg"
+              />
+            </a>
+          </div>
+        )}
 
         {["text", "number", "email"].includes(field.type) && (
           <input
@@ -967,19 +1065,41 @@ export default function ApplyClientForm({
             {displayTitle}
           </h1>
           <p className="text-white/80 text-xs sm:text-sm">
-            {isClosed
+            {isNotYetOpen
+              ? t("notOpenMsg")
+              : isClosed
               ? t("closedMsg")
               : isQuotaFull
               ? t("fullMsg")
-              : agenda.deadline
-              ? `${t("deadlineMsg")}: ${formatDeadlineWib(agenda.deadline, locale)}`
+              : agenda.registration_open_at || agenda.deadline
+              ? [
+                  agenda.registration_open_at
+                    ? `${t("opensAtLabel")} ${formatDeadlineWib(agenda.registration_open_at, locale)}`
+                    : null,
+                  agenda.deadline
+                    ? `${t("deadlineMsg")}: ${formatDeadlineWib(agenda.deadline, locale)}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" • ")
               : t("fillBelow")}
           </p>
         </div>
 
         {/* BODY */}
         <div className="p-4 sm:p-6 md:p-8">
-          {isClosed || isQuotaFull ? (
+          {isNotYetOpen ? (
+            <div className="bg-amber-50 text-amber-800 p-6 rounded-xl border border-amber-200 flex flex-col items-center text-center">
+              <FiClock size={32} className="mb-3" />
+              <h3 className="font-bold text-lg mb-1">{t("regNotOpen")}</h3>
+              <p className="text-sm opacity-90">
+                {t("cannotSubmitNotOpen")}
+                {agenda.registration_open_at
+                  ? ` (${t("opensAtLabel")} ${formatDeadlineWib(agenda.registration_open_at, locale)})`
+                  : ""}
+              </p>
+            </div>
+          ) : isClosed || isQuotaFull ? (
             <div className="bg-red-50 text-red-600 p-6 rounded-xl border border-red-200 flex flex-col items-center text-center">
               <FiAlertCircle size={32} className="mb-3" />
               <h3 className="font-bold text-lg mb-1">
@@ -1038,20 +1158,20 @@ export default function ApplyClientForm({
           ) : (
             <form onSubmit={handleSubmit} className="space-y-6" noValidate>
               {currentUser && (
-                <div className="p-3 sm:p-3.5 rounded-xl bg-primary/5 border border-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs overflow-hidden">
-                  <div className="flex items-start sm:items-center gap-2 text-on-surface min-w-0 w-full sm:w-auto">
+                <div className="p-3 sm:p-4 rounded-xl bg-primary/5 border border-primary/20 flex flex-col gap-2 text-xs">
+                  <div className="flex items-start sm:items-center gap-2 text-on-surface min-w-0">
                     <FiUser size={14} className="text-primary shrink-0 mt-0.5 sm:mt-0" />
-                    <span className="min-w-0 flex-1 break-words leading-relaxed">
+                    <span className="min-w-0 break-words leading-relaxed">
                       {t("loggedInAs")}:{" "}
                       <strong className="font-bold break-all">
                         {currentUser.email || currentUser.fullName}
                       </strong>
                     </span>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-full font-semibold w-full sm:w-fit max-w-full leading-snug shrink-0">
-                    <FiClock size={12} className="shrink-0" />
+                  <div className="inline-flex items-start sm:items-center gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg font-semibold w-fit max-w-full leading-snug">
+                    <FiClock size={12} className="shrink-0 mt-0.5 sm:mt-0" />
                     <span>{t("pendingStatusNotice")}</span>
-                  </span>
+                  </div>
                 </div>
               )}
               {/* PILIHAN POSISI / CABANG LOMBA */}
@@ -1127,7 +1247,7 @@ export default function ApplyClientForm({
                                 <p className="font-bold text-sm text-on-surface leading-snug break-words">
                                   {item.name}
                                 </p>
-                                {agenda.type === "event" && (
+                                {(agenda.type === "event" || agenda.type === "lomba") && (
                                   <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-on-surface-variant mt-0.5">
                                     {item.participant_type === "tim" ? (
                                       <>
@@ -1161,12 +1281,6 @@ export default function ApplyClientForm({
                                 : t("openBadge")}
                             </span>
                           </div>
-
-                          {item.description && (
-                            <p className="text-[11px] text-on-surface-variant leading-relaxed line-clamp-2">
-                              {item.description}
-                            </p>
-                          )}
 
                           <div className="w-full space-y-1 pt-1">
                             <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-on-surface-variant">
@@ -1221,17 +1335,17 @@ export default function ApplyClientForm({
                           </h3>
                         </div>
                       )}
-                      {fields.map((field, idx) => renderFormField(field, idx + 1))}
+                      {fields.map((field) => renderFormField(field))}
                     </div>
                   )}
 
-                  {hasItems && hasAnyItemExtraFields && selectedItems.length === 0 && (
+                  {hasItems && hasAnyItemDetails && selectedItems.length === 0 && (
                     <div className="p-4 rounded-xl bg-surface-variant/20 border border-dashed border-outline-variant/50 text-xs text-on-surface-variant text-center">
                       {isVolunteer ? t("selectItemPromptVol") : t("selectItemPromptComp")}
                     </div>
                   )}
 
-                  {selectedItemSections.map(({ item, extra, startNum }) => (
+                  {selectedItemSections.map(({ item, extra, questionCount }) => (
                     <div
                       key={item.id}
                       className="p-4 sm:p-5 rounded-2xl border border-primary/25 bg-primary/[0.03] space-y-4"
@@ -1239,19 +1353,46 @@ export default function ApplyClientForm({
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-primary/15">
                         <div className="min-w-0">
                           <p className="text-[11px] font-extrabold uppercase tracking-wider text-primary">
-                            {isVolunteer ? t("specialQuestionsVol") : t("specialQuestionsComp")}
+                            {extra.length > 0
+                              ? isVolunteer
+                                ? t("specialQuestionsVol")
+                                : t("specialQuestionsComp")
+                              : isVolunteer
+                              ? "Detail Posisi Dipilih"
+                              : "Ketentuan Cabang Lomba"}
                           </p>
                           <h3 className="text-base font-extrabold text-on-surface break-words">
                             {item.name}
                           </h3>
                         </div>
-                        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-primary/10 text-primary shrink-0">
-                          {t("questionsCount", { count: extra.length })}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {(() => {
+                            const safeRulebook = getSafeHttpsUrl(item.rulebook_url);
+                            if (!safeRulebook) return null;
+                            return (
+                              <a
+                                href={safeRulebook.href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-secondary/15 text-secondary hover:bg-secondary/25 transition-colors"
+                              >
+                                <FiExternalLink size={11} /> Juknis
+                              </a>
+                            );
+                          })()}
+                          {questionCount > 0 && (
+                            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-primary/10 text-primary">
+                              {t("questionsCount", { count: questionCount })}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      {extra.map((field, eIdx) =>
-                        renderFormField(field, startNum + eIdx + 1)
+                      {item.description?.trim() && (
+                        <div className="p-3.5 rounded-xl bg-surface border border-outline-variant/40 text-xs sm:text-sm text-on-surface-variant leading-relaxed whitespace-pre-line">
+                          {item.description}
+                        </div>
                       )}
+                      {extra.map((field) => renderFormField(field))}
                     </div>
                   ))}
                 </>
@@ -1306,16 +1447,16 @@ export default function ApplyClientForm({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.92, y: 10 }}
               transition={{ duration: 0.2, ease: "easeOut" }}
-              className="w-full max-w-sm bg-surface border border-outline-variant/30 rounded-3xl shadow-2xl p-6 sm:p-7 relative overflow-hidden text-center"
+              className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-surface border border-outline-variant/30 rounded-2xl sm:rounded-3xl shadow-2xl p-5 sm:p-7 relative text-center"
             >
-              <div className="relative mx-auto w-16 h-16 mb-4 flex items-center justify-center">
+              <div className="relative mx-auto w-14 h-14 sm:w-16 sm:h-16 mb-4 flex items-center justify-center">
                 <span className="absolute inset-0 rounded-2xl bg-amber-500/15 animate-ping opacity-30" />
-                <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-amber-500/20 to-amber-500/10 text-amber-500 border border-amber-500/30 flex items-center justify-center shadow-inner">
-                  <FiAlertTriangle size={30} className="drop-shadow-sm" />
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-tr from-amber-500/20 to-amber-500/10 text-amber-500 border border-amber-500/30 flex items-center justify-center shadow-inner">
+                  <FiAlertTriangle size={28} className="drop-shadow-sm" />
                 </div>
               </div>
 
-              <h3 className="font-black text-lg text-on-surface tracking-tight">
+              <h3 className="font-black text-base sm:text-lg text-on-surface tracking-tight">
                 {t("leaveModalTitle")}
               </h3>
 
@@ -1323,21 +1464,21 @@ export default function ApplyClientForm({
                 {t("leaveModalDesc")}
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 mt-6">
+              <div className="flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3 mt-6">
                 <button
                   onClick={handleStayOnForm}
                   type="button"
-                  className="py-2.5 px-4 rounded-xl border border-outline-variant/40 hover:bg-surface-variant/30 text-on-surface text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                  className="flex-1 py-3 px-4 rounded-xl border border-outline-variant/40 hover:bg-surface-variant/30 text-on-surface text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-xs"
                 >
-                  <FiEdit3 size={15} />
+                  <FiEdit3 size={15} className="shrink-0" />
                   <span>{t("leaveModalStay")}</span>
                 </button>
                 <button
                   onClick={handleConfirmLeave}
                   type="button"
-                  className="py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs sm:text-sm font-bold transition-all shadow-md shadow-rose-600/20 flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs sm:text-sm font-bold transition-all shadow-md shadow-rose-600/20 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
                 >
-                  <FiLogOut size={15} />
+                  <FiLogOut size={15} className="shrink-0" />
                   <span>{t("leaveModalConfirm")}</span>
                 </button>
               </div>

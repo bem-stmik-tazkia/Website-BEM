@@ -11,11 +11,19 @@ import { enrichAgendasWithItemsAndCounts } from "@/lib/agenda-items-server";
 import {
   buildBaseAgendaSlug,
   formatAgendaSaveErrorMessage,
+  getSafeHttpsUrl,
+  isMissingColumnError,
   isOwnRegistrationStorageUrl,
   isRegistrationPrivatePath,
+  parseDeadlineInstant,
   parsePositiveQuota,
+  parseRegistrationOpenInstant,
 } from "@/lib/registration-utils";
-import { hasAnyFormQuestions } from "@/lib/registration-validation";
+import {
+  hasAnyFormQuestions,
+  isRegistrationWindowValid,
+  sanitizeFormFields,
+} from "@/lib/registration-validation";
 import type { SupabaseServerClient } from "@/lib/auth";
 import { DEFAULT_POSTERS, isDefaultPosterPath } from "@/lib/default-posters";
 
@@ -27,19 +35,6 @@ function getAdminWriteClient(fallbackClient: SupabaseServerClient) {
   } catch {
     return fallbackClient;
   }
-}
-
-function isMissingColumnError(error: { code?: string; message?: string } | null | undefined, colName: string): boolean {
-  if (!error) return false;
-  const msg = (error.message || "").toLowerCase();
-  return (
-    msg.includes(colName.toLowerCase()) &&
-    (error.code === "PGRST204" ||
-      error.code === "42703" ||
-      msg.includes("schema cache") ||
-      msg.includes("does not exist") ||
-      msg.includes("column"))
-  );
 }
 
 async function resolveUniqueAgendaSlug(
@@ -144,24 +139,6 @@ export async function getKegiatanById(idOrSlug: string) {
   return enriched;
 }
 
-function sanitizeExtraFields(fields?: DynamicFormField[]): DynamicFormField[] {
-  if (!Array.isArray(fields)) return [];
-  return fields
-    .filter((f) => f && typeof f.id === "string" && typeof f.label === "string")
-    .map((f) => ({
-      ...f,
-      label: f.label.trim() || "Pertanyaan",
-      placeholder: f.placeholder?.trim() || "",
-      ...(f.type === "select"
-        ? {
-            options: Array.isArray(f.options)
-              ? f.options.map((o) => o.trim()).filter(Boolean)
-              : [],
-          }
-        : {}),
-    }));
-}
-
 async function syncAgendaItems(
   agendaId: string,
   incomingItems: AgendaItemInput[],
@@ -176,8 +153,8 @@ async function syncAgendaItems(
       description: item.description?.trim() || null,
       quota: parsePositiveQuota(item.quota),
       participant_type: item.participant_type === "tim" ? "tim" : "individu",
-      rulebook_url: item.rulebook_url?.trim() || null,
-      extra_fields: sanitizeExtraFields(item.extra_fields),
+      rulebook_url: getSafeHttpsUrl(item.rulebook_url)?.href || null,
+      extra_fields: sanitizeFormFields(item.extra_fields),
       sort_order: idx,
     }))
     .filter((item) => item.name.length > 0);
@@ -291,6 +268,31 @@ export async function saveKegiatan(
   try {
     const { supabase } = await requireAdmin();
 
+    if (data.registration_open_at && !parseRegistrationOpenInstant(data.registration_open_at)) {
+      return {
+        ok: false,
+        error: "Format waktu buka pendaftaran tidak valid.",
+      };
+    }
+
+    if (data.deadline && !parseDeadlineInstant(data.deadline)) {
+      return {
+        ok: false,
+        error: "Format waktu penutupan pendaftaran tidak valid.",
+      };
+    }
+
+    if (
+      data.registration_open_at &&
+      data.deadline &&
+      !isRegistrationWindowValid(data.registration_open_at, data.deadline)
+    ) {
+      return {
+        ok: false,
+        error: "Waktu buka pendaftaran harus lebih awal dari waktu penutupan pendaftaran.",
+      };
+    }
+
     const baseSlug = buildBaseAgendaSlug(data.title, data.id ? data.slug : undefined);
     const resolvedSlug = data.id
       ? baseSlug
@@ -322,13 +324,14 @@ export async function saveKegiatan(
       description: data.description || "",
       category: data.category || "",
       time_range: data.time_range || "",
+      registration_open_at: data.registration_open_at || null,
       deadline: data.deadline || null,
       is_urgent: Boolean(data.is_urgent),
       is_published: Boolean(data.is_published),
       gallery: Array.isArray(data.gallery) ? data.gallery.filter(Boolean) : [],
       video_url: data.video_url || null,
       online_link: data.online_link || null,
-      form_schema: Array.isArray(data.form_schema) ? data.form_schema : [],
+      form_schema: Array.isArray(data.form_schema) ? sanitizeFormFields(data.form_schema) : [],
       speakers: Array.isArray(data.speakers) ? data.speakers : [],
       max_participants: hasSubItems
         ? null
@@ -356,10 +359,29 @@ export async function saveKegiatan(
         .select()
         .single();
 
-      if (error && isMissingColumnError(error, "allow_multiple_items")) {
+      if (error && isMissingColumnError(error, "registration_open_at") && !data.registration_open_at) {
+        const { registration_open_at: _omitOpenAt, ...legacyPayload } = fullPayload;
         const retry = await supabase
           .from("agendas")
-          .update({ ...basePayload, require_login: true })
+          .update(legacyPayload)
+          .eq("id", data.id)
+          .select()
+          .single();
+        updated = retry.data;
+        error = retry.error;
+      }
+
+      if (error && isMissingColumnError(error, "allow_multiple_items")) {
+        const retryPayload =
+          data.registration_open_at
+            ? { ...basePayload, require_login: true }
+            : (() => {
+                const { registration_open_at: _omitOpenAt, ...rest } = basePayload;
+                return { ...rest, require_login: true };
+              })();
+        const retry = await supabase
+          .from("agendas")
+          .update(retryPayload)
           .eq("id", data.id)
           .select()
           .single();
@@ -388,10 +410,28 @@ export async function saveKegiatan(
         error = retrySlug.error;
       }
 
-      if (error && isMissingColumnError(error, "allow_multiple_items")) {
+      if (error && isMissingColumnError(error, "registration_open_at") && !data.registration_open_at) {
+        const { registration_open_at: _omitOpenAt, ...legacyPayload } = fullPayload;
         const retry = await supabase
           .from("agendas")
-          .insert([{ ...basePayload, require_login: true, slug: targetSlug }])
+          .insert([{ ...legacyPayload, slug: targetSlug }])
+          .select()
+          .single();
+        inserted = retry.data;
+        error = retry.error;
+      }
+
+      if (error && isMissingColumnError(error, "allow_multiple_items")) {
+        const retryPayload =
+          data.registration_open_at
+            ? { ...basePayload, require_login: true, slug: targetSlug }
+            : (() => {
+                const { registration_open_at: _omitOpenAt, ...rest } = basePayload;
+                return { ...rest, require_login: true, slug: targetSlug };
+              })();
+        const retry = await supabase
+          .from("agendas")
+          .insert([retryPayload])
           .select()
           .single();
         inserted = retry.data;

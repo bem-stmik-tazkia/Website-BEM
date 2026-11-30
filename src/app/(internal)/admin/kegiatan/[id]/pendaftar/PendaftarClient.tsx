@@ -53,8 +53,9 @@ function buildDisplayFields(
   items: AgendaItem[],
   filterItemId: string
 ): DisplayFormField[] {
-  const result: DisplayFormField[] = [...commonFields];
-  const seenIds = new Set(commonFields.map((f) => f.id));
+  const answerableCommon = commonFields.filter((f) => f.type !== "info_image");
+  const result: DisplayFormField[] = [...answerableCommon];
+  const seenIds = new Set(answerableCommon.map((f) => f.id));
 
   const targetItems =
     filterItemId === "all"
@@ -63,7 +64,7 @@ function buildDisplayFields(
 
   for (const item of targetItems) {
     for (const extra of item.extra_fields || []) {
-      if (!seenIds.has(extra.id)) {
+      if (extra.type !== "info_image" && !seenIds.has(extra.id)) {
         seenIds.add(extra.id);
         result.push({
           ...extra,
@@ -1409,12 +1410,14 @@ export default function PendaftarClient({
             ? items.find((it) => it.id === detailApp.item_id)
             : null;
           const detailFields: DisplayFormField[] = [
-            ...fields,
-            ...(matchedItem?.extra_fields || []).map((ef) => ({
-              ...ef,
-              itemId: matchedItem?.id,
-              itemTag: matchedItem?.name,
-            })),
+            ...fields.filter((f) => f.type !== "info_image"),
+            ...(matchedItem?.extra_fields || [])
+              .filter((ef) => ef.type !== "info_image")
+              .map((ef) => ({
+                ...ef,
+                itemId: matchedItem?.id,
+                itemTag: matchedItem?.name,
+              })),
           ];
           const isRejected = detailApp.status === "rejected";
           const isPending = detailApp.status === "pending";

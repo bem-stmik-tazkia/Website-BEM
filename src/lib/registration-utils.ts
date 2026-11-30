@@ -151,6 +151,22 @@ export function parsePositiveQuota(rawQuota: unknown): number | null {
   return Math.floor(parsed);
 }
 
+export function isMissingColumnError(
+  error: { code?: string; message?: string } | null | undefined,
+  colName: string
+): boolean {
+  if (!error) return false;
+  const msg = (error.message || "").toLowerCase();
+  return (
+    msg.includes(colName.toLowerCase()) &&
+    (error.code === "PGRST204" ||
+      error.code === "42703" ||
+      msg.includes("schema cache") ||
+      msg.includes("does not exist") ||
+      msg.includes("column"))
+  );
+}
+
 /**
  * Formats server/database save errors into clear Indonesian messages safe to return
  * to admin clients (avoiding redacted Next.js production Server Component errors).
@@ -183,6 +199,10 @@ export function formatAgendaSaveErrorMessage(err: unknown): string {
     return "Kolom allow_multiple_items belum tersedia di database. Jalankan migrasi SQL 20261125131500_multi_item_agenda_and_status.sql di Supabase SQL Editor.";
   }
 
+  if (lower.includes("registration_open_at")) {
+    return "Kolom registration_open_at belum tersedia di database. Jalankan migrasi SQL 20261130090000_add_registration_open_at.sql di Supabase SQL Editor.";
+  }
+
   if (code === "23505" || lower.includes("duplicate key")) {
     return "Slug atau judul kegiatan bentrok dengan data yang sudah ada. Silakan coba simpan kembali.";
   }
@@ -190,18 +210,17 @@ export function formatAgendaSaveErrorMessage(err: unknown): string {
   return raw.trim() || "Terjadi kesalahan saat menyimpan data ke database.";
 }
 
-/**
- * Parses a registration deadline string into an exact closing Date instant.
- * Legacy date-only values ("YYYY-MM-DD") default to 23:59:59 WIB (+07:00).
- * Local datetime strings without offset ("YYYY-MM-DDTHH:mm") are treated as WIB (+07:00).
- */
-export function parseDeadlineInstant(deadline?: string | null): Date | null {
-  if (!deadline || typeof deadline !== "string") return null;
-  const trimmed = deadline.trim();
+function parseWibInstant(
+  value?: string | null,
+  defaultBoundary: "start" | "end" = "end"
+): Date | null {
+  if (!value || typeof value !== "string") return null;
+  const trimmed = value.trim();
   if (!trimmed) return null;
 
+  const defaultTime = defaultBoundary === "start" ? "00:00:00" : "23:59:59";
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    const parsed = new Date(`${trimmed}T23:59:59+07:00`);
+    const parsed = new Date(`${trimmed}T${defaultTime}+07:00`);
     return Number.isNaN(parsed.getTime()) ? null : parsed;
   }
 
@@ -216,22 +235,22 @@ export function parseDeadlineInstant(deadline?: string | null): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-/**
- * Splits a deadline (YYYY-MM-DD or ISO timestamp) into Asia/Jakarta date (YYYY-MM-DD)
- * and time (HH:mm) parts for form inputs.
- */
-export function splitDeadlineWib(deadline?: string | null): { date: string; time: string } {
-  if (!deadline || typeof deadline !== "string" || !deadline.trim()) {
-    return { date: "", time: "23:59" };
+function splitWibDateTime(
+  value?: string | null,
+  defaultBoundary: "start" | "end" = "end"
+): { date: string; time: string } {
+  const defaultTime = defaultBoundary === "start" ? "00:00" : "23:59";
+  if (!value || typeof value !== "string" || !value.trim()) {
+    return { date: "", time: defaultTime };
   }
-  const trimmed = deadline.trim();
+  const trimmed = value.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    return { date: trimmed, time: "23:59" };
+    return { date: trimmed, time: defaultTime };
   }
 
-  const instant = parseDeadlineInstant(trimmed);
+  const instant = parseWibInstant(trimmed, defaultBoundary);
   if (!instant) {
-    return { date: trimmed.split("T")[0] || "", time: "23:59" };
+    return { date: trimmed.split("T")[0] || "", time: defaultTime };
   }
 
   const datePart = new Intl.DateTimeFormat("en-CA", {
@@ -252,6 +271,53 @@ export function splitDeadlineWib(deadline?: string | null): { date: string; time
   return { date: datePart, time: normalizedTime };
 }
 
+function combineWibDateTime(
+  dateStr?: string | null,
+  timeStr?: string | null,
+  defaultTime: "00:00" | "23:59" = "23:59"
+): string | null {
+  const cleanDate = (dateStr || "").trim().split("T")[0];
+  if (!cleanDate || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    return null;
+  }
+  const cleanTime = (timeStr || "").trim();
+  const validTime = /^([01]\d|2[0-3]):([0-5]\d)$/.test(cleanTime) ? cleanTime : defaultTime;
+  const sec = validTime === "23:59" ? "59" : "00";
+  return `${cleanDate}T${validTime}:${sec}+07:00`;
+}
+
+/**
+ * Parses a registration deadline string into an exact closing Date instant.
+ * Legacy date-only values ("YYYY-MM-DD") default to 23:59:59 WIB (+07:00).
+ * Local datetime strings without offset ("YYYY-MM-DDTHH:mm") are treated as WIB (+07:00).
+ */
+export function parseDeadlineInstant(deadline?: string | null): Date | null {
+  return parseWibInstant(deadline, "end");
+}
+
+/**
+ * Parses a registration opening string into an exact opening Date instant.
+ * Date-only values ("YYYY-MM-DD") default to 00:00:00 WIB (+07:00).
+ */
+export function parseRegistrationOpenInstant(openAt?: string | null): Date | null {
+  return parseWibInstant(openAt, "start");
+}
+
+/**
+ * Splits a deadline (YYYY-MM-DD or ISO timestamp) into Asia/Jakarta date (YYYY-MM-DD)
+ * and time (HH:mm) parts for form inputs.
+ */
+export function splitDeadlineWib(deadline?: string | null): { date: string; time: string } {
+  return splitWibDateTime(deadline, "end");
+}
+
+/**
+ * Splits a registration opening timestamp into Asia/Jakarta date (YYYY-MM-DD) and time (HH:mm).
+ */
+export function splitRegistrationOpenWib(openAt?: string | null): { date: string; time: string } {
+  return splitWibDateTime(openAt, "start");
+}
+
 /**
  * Combines a calendar date (YYYY-MM-DD) and closing time (HH:mm) in Asia/Jakarta (+07:00)
  * into an ISO-8601 timestamp string for storage.
@@ -260,12 +326,16 @@ export function combineDeadlineWib(
   dateStr?: string | null,
   timeStr?: string | null
 ): string | null {
-  const cleanDate = (dateStr || "").trim().split("T")[0];
-  if (!cleanDate || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
-    return null;
-  }
-  const cleanTime = (timeStr || "").trim();
-  const validTime = /^([01]\d|2[0-3]):([0-5]\d)$/.test(cleanTime) ? cleanTime : "23:59";
-  const sec = validTime === "23:59" ? "59" : "00";
-  return `${cleanDate}T${validTime}:${sec}+07:00`;
+  return combineWibDateTime(dateStr, timeStr, "23:59");
+}
+
+/**
+ * Combines a calendar date (YYYY-MM-DD) and opening time (HH:mm) in Asia/Jakarta (+07:00)
+ * into an ISO-8601 timestamp string for storage.
+ */
+export function combineRegistrationOpenWib(
+  dateStr?: string | null,
+  timeStr?: string | null
+): string | null {
+  return combineWibDateTime(dateStr, timeStr, "00:00");
 }

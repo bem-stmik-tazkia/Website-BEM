@@ -4,15 +4,19 @@ import { isValidImageSignature } from "../src/lib/imageValidation";
 import {
   buildBaseAgendaSlug,
   combineDeadlineWib,
+  combineRegistrationOpenWib,
   extractGoogleDriveFileId,
   formatAgendaSaveErrorMessage,
   getRegistrationImagePreviewUrl,
   getSafeHttpsUrl,
+  isMissingColumnError,
   isOwnRegistrationStorageUrl,
   isRegistrationPrivatePath,
   parseDeadlineInstant,
   parsePositiveQuota,
+  parseRegistrationOpenInstant,
   splitDeadlineWib,
+  splitRegistrationOpenWib,
 } from "../src/lib/registration-utils";
 import {
   DEFAULT_POSTERS,
@@ -23,15 +27,21 @@ import {
 } from "../src/lib/default-posters";
 import {
   aggregateAgendaItemsAndCounts,
+  getRegistrationWindowStatus,
   hasAnyFormQuestions,
   hasAnyImageField,
   isAllowedDocumentUrl,
+  isAnswerableFormField,
   isDeadlinePassedJakarta,
   isHostnameAllowed,
+  isRegistrationNotYetOpenJakarta,
+  isRegistrationWindowValid,
+  sanitizeFormFields,
   validateItemSelection,
   validateMultiItemRegistrationResponses,
   validateRegistrationResponses,
 } from "../src/lib/registration-validation";
+import { getPublicApiMessage } from "../src/lib/public-api-i18n";
 import type { AgendaItem, AgendaKegiatan, DynamicFormField } from "../src/types/agenda";
 
 // -----------------------------------------------------------------------------
@@ -703,5 +713,248 @@ test("validateRegistrationResponses enforces private image path ownership per ag
       userId: null,
     }).valid,
     false
+  );
+});
+
+test("registration opening helpers parse, split, combine, and evaluate window status in WIB", () => {
+  const combinedOpen = combineRegistrationOpenWib("2026-12-01", "08:00");
+  assert.equal(combinedOpen, "2026-12-01T08:00:00+07:00");
+  assert.deepEqual(splitRegistrationOpenWib(combinedOpen), {
+    date: "2026-12-01",
+    time: "08:00",
+  });
+  assert.deepEqual(splitRegistrationOpenWib(null), {
+    date: "",
+    time: "00:00",
+  });
+  assert.equal(
+    parseRegistrationOpenInstant("2026-12-01")?.toISOString(),
+    "2026-11-30T17:00:00.000Z"
+  );
+
+  const openAt = "2026-12-01T08:00:00+07:00"; // 01:00:00Z
+  const closeAt = "2026-12-10T23:59:59+07:00"; // 16:59:59Z
+
+  const beforeOpen = new Date("2026-12-01T00:59:00.000Z"); // 07:59 WIB
+  const duringOpen = new Date("2026-12-05T05:00:00.000Z"); // 12:00 WIB
+  const afterClose = new Date("2026-12-10T17:00:05.000Z"); // Dec 11 00:00:05 WIB
+
+  assert.equal(isRegistrationNotYetOpenJakarta(openAt, beforeOpen), true);
+  assert.equal(isRegistrationNotYetOpenJakarta(openAt, duringOpen), false);
+  assert.equal(isRegistrationNotYetOpenJakarta(null, beforeOpen), false);
+
+  assert.equal(
+    getRegistrationWindowStatus({ registrationOpenAt: openAt, deadline: closeAt, now: beforeOpen }),
+    "not_open"
+  );
+  assert.equal(
+    getRegistrationWindowStatus({ registrationOpenAt: openAt, deadline: closeAt, now: duringOpen }),
+    "open"
+  );
+  assert.equal(
+    getRegistrationWindowStatus({ registrationOpenAt: openAt, deadline: closeAt, now: afterClose }),
+    "closed"
+  );
+
+  assert.equal(isRegistrationWindowValid(openAt, closeAt), true);
+  assert.equal(isRegistrationWindowValid(closeAt, openAt), false);
+  assert.equal(isRegistrationWindowValid(openAt, openAt), false);
+  assert.equal(isRegistrationWindowValid(openAt, null), true);
+  assert.equal(isRegistrationWindowValid(null, closeAt), true);
+
+  const missingColMsg = formatAgendaSaveErrorMessage({
+    code: "PGRST204",
+    message: "Could not find the 'registration_open_at' column of 'agendas' in the schema cache",
+  });
+  assert.match(missingColMsg, /20261130090000_add_registration_open_at\.sql/);
+});
+
+test("info_image display blocks and questions with attached image_url validate cleanly", () => {
+  const infoBlock: DynamicFormField = {
+    id: "info_qris",
+    type: "info_image",
+    label: "Scan QRIS Pembayaran",
+    required: false,
+    image_url: "https://example.com/qris.png",
+    placeholder: "Pastikan nominal sesuai cabang lomba",
+  };
+  const questionWithPhoto: DynamicFormField = {
+    id: "q_catatan",
+    type: "textarea",
+    label: "Jelaskan karya berdasarkan gambar contoh di atas",
+    required: true,
+    image_url: "https://example.com/contoh.png",
+  };
+
+  assert.equal(isAnswerableFormField(infoBlock), false);
+  assert.equal(isAnswerableFormField(questionWithPhoto), true);
+
+  // Only info_image does not count as an answerable registration form
+  assert.equal(hasAnyFormQuestions([infoBlock], []), false);
+  assert.equal(hasAnyFormQuestions([infoBlock, questionWithPhoto], []), true);
+
+  // Single-form validation skips info_image and validates answerable fields with image_url
+  assert.equal(
+    validateRegistrationResponses([infoBlock, questionWithPhoto], {
+      [questionWithPhoto.id]: "Penjelasan karya saya",
+    }).valid,
+    true
+  );
+  // Submitting an unexpected key for info_image is still rejected
+  assert.equal(
+    validateRegistrationResponses([infoBlock, questionWithPhoto], {
+      [infoBlock.id]: "should-not-accept-answer",
+      [questionWithPhoto.id]: "Penjelasan karya saya",
+    }).valid,
+    false
+  );
+
+  // Multi-item validation skips info_image in both common schema and extra_fields
+  const multiRes = validateMultiItemRegistrationResponses({
+    commonSchema: [infoBlock, questionWithPhoto],
+    selectedItems: [
+      {
+        id: "item-1",
+        name: "Poster",
+        extra_fields: [
+          {
+            id: "extra_info",
+            type: "info_image",
+            label: "Panduan Ukuran",
+            required: false,
+            image_url: "https://example.com/guide.png",
+          },
+          {
+            id: "extra_doc",
+            type: "file",
+            label: "Link Karya",
+            required: true,
+            image_url: "https://example.com/contoh-link.png",
+          },
+        ],
+      },
+    ],
+    responses: {
+      [questionWithPhoto.id]: "Konsep desain poster",
+      extra_doc: "https://drive.google.com/file/d/abc123/view",
+    },
+  });
+  assert.equal(multiRes.valid, true);
+  if (multiRes.valid) {
+    assert.deepEqual(multiRes.responsesByItem["item-1"], {
+      [questionWithPhoto.id]: "Konsep desain poster",
+      extra_doc: "https://drive.google.com/file/d/abc123/view",
+    });
+  }
+});
+
+test("sanitizeFormFields strips unsafe image URLs, forces info_image optional, and drops invalid field types", () => {
+  const sanitized = sanitizeFormFields([
+    {
+      id: " info_1 ",
+      type: "info_image",
+      label: "  QRIS Pembayaran  ",
+      required: true, // tampered payload attempting required=true on info_image
+      image_url: "javascript:alert(1)",
+      placeholder: "  Catatan QRIS  ",
+    },
+    {
+      id: "q_data_uri",
+      type: "text",
+      label: " ",
+      required: true,
+      image_url: "data:image/svg+xml,<svg onload=alert(1)>",
+    },
+    {
+      id: "q_http",
+      type: "textarea",
+      label: "Deskripsi",
+      required: false,
+      image_url: "http://insecure.example.com/img.png",
+    },
+    {
+      id: "q_valid_img",
+      type: "select",
+      label: "Pilih Cabang",
+      required: true,
+      image_url: "https://cdn.example.com/qris.png",
+      options: ["  Basket  ", "", "  Futsal  "],
+    },
+    {
+      id: "q_bad_type",
+      type: "script" as DynamicFormField["type"],
+      label: "Malicious",
+      required: false,
+    },
+  ]);
+
+  assert.equal(sanitized.length, 4);
+
+  assert.equal(sanitized[0].id, "info_1");
+  assert.equal(sanitized[0].label, "QRIS Pembayaran");
+  assert.equal(sanitized[0].required, false);
+  assert.equal(sanitized[0].image_url, undefined);
+  assert.equal(sanitized[0].placeholder, "Catatan QRIS");
+
+  assert.equal(sanitized[1].label, "Pertanyaan");
+  assert.equal(sanitized[1].image_url, undefined);
+
+  assert.equal(sanitized[2].image_url, undefined);
+
+  assert.equal(sanitized[3].image_url, "https://cdn.example.com/qris.png");
+  assert.deepEqual(sanitized[3].options, ["Basket", "Futsal"]);
+});
+
+test("hasAnyImageField ignores info_image blocks so upload endpoint stays restricted to image questions", () => {
+  const infoOnly: DynamicFormField = {
+    id: "info_poster",
+    type: "info_image",
+    label: "Poster",
+    required: false,
+    image_url: "https://cdn.example.com/poster.png",
+  };
+  const userUploadField: DynamicFormField = {
+    id: "upload_ktm",
+    type: "image",
+    label: "Upload KTM",
+    required: true,
+  };
+
+  assert.equal(hasAnyImageField([infoOnly], []), false);
+  assert.equal(hasAnyImageField([], [{ extra_fields: [infoOnly] }]), false);
+  assert.equal(hasAnyImageField([infoOnly, userUploadField], []), true);
+});
+
+test("isMissingColumnError and registrationNotOpenYet i18n messages handle DB fallback and all locales", () => {
+  assert.equal(
+    isMissingColumnError(
+      { code: "PGRST204", message: "Could not find the 'registration_open_at' column in schema cache" },
+      "registration_open_at"
+    ),
+    true
+  );
+  assert.equal(
+    isMissingColumnError(
+      { code: "42703", message: 'column agendas.registration_open_at does not exist' },
+      "registration_open_at"
+    ),
+    true
+  );
+  assert.equal(
+    isMissingColumnError({ code: "23505", message: "duplicate key value" }, "registration_open_at"),
+    false
+  );
+
+  for (const loc of ["id", "en", "ar", "fr", "ja"]) {
+    const msg = getPublicApiMessage(loc, "registrationNotOpenYet");
+    assert.ok(msg && msg !== "registrationNotOpenYet", `Missing translation for ${loc}`);
+  }
+
+  // rulebook_url XSS guard
+  assert.equal(getSafeHttpsUrl("javascript:alert(document.cookie)"), null);
+  assert.equal(getSafeHttpsUrl("data:text/html,<script>alert(1)</script>"), null);
+  assert.equal(
+    getSafeHttpsUrl("https://drive.google.com/file/d/rulebook123/view")?.href,
+    "https://drive.google.com/file/d/rulebook123/view"
   );
 });

@@ -171,7 +171,9 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
 
   // Kumpulan semua agenda & volunteer yang dipublikasikan (termasuk yang sudah lewat)
   const allPublishedAgendas = useMemo(() => {
-    return translatedData.filter(item => item.type === 'event' && item.is_published);
+    return translatedData.filter(
+      (item) => (item.type === "event" || item.type === "lomba") && item.is_published
+    );
   }, [translatedData]);
 
   const allPublishedVolunteers = useMemo(() => {
@@ -310,7 +312,7 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
   };
 
   return (
-    <div className="relative flex flex-col min-h-screen bg-background pt-24 pb-20 font-sans overflow-x-hidden w-full">
+    <div className="relative flex flex-col min-h-screen bg-background pt-24 pb-28 lg:pb-20 font-sans overflow-x-hidden w-full">
       <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[350px] bg-primary/5 rounded-full blur-3xl -z-10 pointer-events-none"></div>
 
       <div className="px-container-padding-mobile md:px-container-padding-desktop max-w-7xl mx-auto w-full pt-8">
@@ -544,10 +546,10 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
                       >
                         {/* Image */}
                         {(() => {
-                          const eventPoster = getKegiatanPosterUrl(agenda.image_url, "event");
+                          const eventPoster = getKegiatanPosterUrl(agenda.image_url, agenda.type);
                           const isDefault = isDefaultPosterPath(eventPoster);
                           return (
-                            <div className={`h-44 md:h-48 overflow-hidden relative shrink-0 ${isDefault ? getDefaultPosterBgClass("event") : "bg-surface-variant"}`}>
+                            <div className={`h-44 md:h-48 overflow-hidden relative shrink-0 ${isDefault ? getDefaultPosterBgClass(agenda.type) : "bg-surface-variant"}`}>
                               <Image
                                 src={eventPoster}
                                 alt={agenda.title}
@@ -601,6 +603,12 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
                             <span className="flex items-center gap-2">
                               <FiMapPin size={13} className="text-primary shrink-0" /> {agenda.location}
                             </span>
+                            {agenda.registration_open_at && (
+                              <span className="flex items-center gap-2 text-emerald-700 font-semibold">
+                                <FiClock size={13} className="shrink-0" />
+                                {t("openRegShort")} {formatDeadlineWib(agenda.registration_open_at, locale)}
+                              </span>
+                            )}
                             {agenda.deadline && (
                               <span className="flex items-center gap-2 text-amber-700 font-semibold">
                                 <FiClock size={13} className="shrink-0" />
@@ -665,7 +673,7 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
 
             {/* Pagination Controls */}
             {totalPages > 1 && (
-              <div className="flex justify-center items-center gap-2 mt-4">
+              <div className="flex flex-wrap justify-center items-center gap-2 mt-4">
                 <button
                   onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
                   disabled={currentPage === 1}
@@ -713,7 +721,7 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
             </div>
 
             {/* Right Column: Calendar */}
-            <div className="w-full lg:w-1/3 sticky top-24">
+            <div className="w-full lg:w-1/3 lg:sticky lg:top-24">
               <AgendaCalendarView agendas={allPublishedAgendas} />
             </div>
           </div>
@@ -871,7 +879,7 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
             </div>
 
             {/* Right Column: Calendar */}
-            <div className="w-full lg:w-1/3 sticky top-24">
+            <div className="w-full lg:w-1/3 lg:sticky lg:top-24">
               <AgendaCalendarView agendas={volunteerOpportunitiesWithDate} isVolunteer />
             </div>
           </div>

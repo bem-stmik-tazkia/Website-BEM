@@ -34,8 +34,13 @@ import { SiWhatsapp } from "react-icons/si";
 import { useToast } from "@/components/ui/Toast";
 import UserAvatar from "@/components/ui/UserAvatar";
 import { AgendaKegiatan } from "@/types/agenda";
-import { hasAnyFormQuestions, isDeadlinePassedJakarta } from "@/lib/registration-validation";
+import {
+  hasAnyFormQuestions,
+  isDeadlinePassedJakarta,
+  isRegistrationNotYetOpenJakarta,
+} from "@/lib/registration-validation";
 import { formatDateToIndo, formatDateLocalized, formatDeadlineWib } from "@/utils/dateFormatter";
+import { getSafeHttpsUrl } from "@/lib/registration-utils";
 import { translateContent } from "@/utils/translate";
 import {
   dedupeCategoryLabel,
@@ -301,6 +306,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
   const hasItems = items.length > 0;
   const hasRegistration = hasAnyFormQuestions(agenda.form_schema, items);
 
+  const isNotYetOpen = isRegistrationNotYetOpenJakarta(agenda.registration_open_at);
   const isDeadlinePassed = isDeadlinePassedJakarta(agenda.deadline);
 
   const maxQuota = agenda.max_participants;
@@ -524,10 +530,10 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
   };
 
   return (
-    <div className="bg-[#f8f9fc] min-h-screen pt-32 pb-20 font-sans">
+    <div className="bg-[#f8f9fc] min-h-screen pt-24 sm:pt-28 md:pt-32 pb-28 lg:pb-20 font-sans overflow-x-hidden">
       
       {/* ── BACK BUTTON & TOP ACTIONS ───────────────────────────────── */}
-      <section className="max-w-6xl mx-auto px-4 sm:px-5 md:px-8 mb-4 md:mb-6 flex items-center justify-between gap-4">
+      <section className="max-w-6xl mx-auto px-4 sm:px-5 md:px-8 mb-4 md:mb-6 flex items-center justify-between gap-3">
         <Link 
           href="/agenda" 
           onClick={handleBack}
@@ -596,7 +602,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                     className="w-full h-full object-cover"
                   />
                 </div>
-                <div className="lg:col-span-6 p-5 sm:p-7 md:p-9 flex flex-col justify-center bg-gradient-to-br from-[#0F2458] to-[#16337A] text-white">
+                <div className="lg:col-span-6 p-4 sm:p-7 md:p-9 flex flex-col justify-center bg-gradient-to-br from-[#0F2458] to-[#16337A] text-white min-w-0">
                   <div className="flex flex-wrap items-center gap-2 mb-3">
                     {categoryLabel && (
                       <span className="inline-block bg-white/15 backdrop-blur-sm border border-white/25 text-white text-[10px] md:text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
@@ -609,25 +615,28 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                       </span>
                     )}
                   </div>
-                  <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold mb-4 leading-tight">
+                  <h1 className="text-lg sm:text-2xl md:text-3xl font-extrabold mb-3 sm:mb-4 leading-tight break-words">
                     {agenda.title}
                   </h1>
                   <div className="flex flex-col gap-2 text-xs md:text-sm text-white/90 font-medium">
-                    <span className="flex items-center gap-2">
-                      <FiCalendar className="text-[var(--color-secondary)] shrink-0" size={16} />
-                      {renderDateText()}
+                    <span className="flex items-start sm:items-center gap-2 min-w-0">
+                      <FiCalendar className="text-[var(--color-secondary)] shrink-0 mt-0.5 sm:mt-0" size={16} />
+                      <span className="min-w-0 break-words">{renderDateText()}</span>
                     </span>
                     {agenda.time_range && agenda.time_range !== "-" && (
-                      <span className="flex items-center gap-2">
-                        <FiClock className="text-[var(--color-secondary)] shrink-0" size={16} />
-                        {locale === "en"
-                          ? agenda.time_range.replace(/selesai/gi, "End").replace(/s\/d/gi, "to")
-                          : agenda.time_range}
+                      <span className="flex items-start sm:items-center gap-2 min-w-0">
+                        <FiClock className="text-[var(--color-secondary)] shrink-0 mt-0.5 sm:mt-0" size={16} />
+                        <span className="min-w-0 break-words">
+                          {locale === "en"
+                            ? agenda.time_range.replace(/selesai/gi, "End").replace(/s\/d/gi, "to")
+                            : agenda.time_range}
+                        </span>
                       </span>
                     )}
                     {agenda.location && agenda.location !== "-" && (
-                      <span className="flex items-center gap-2">
-                        <FiMapPin className="text-[var(--color-secondary)] shrink-0" size={16} /> {agenda.location}
+                      <span className="flex items-start sm:items-center gap-2 min-w-0">
+                        <FiMapPin className="text-[var(--color-secondary)] shrink-0 mt-0.5 sm:mt-0" size={16} />
+                        <span className="min-w-0 break-words">{agenda.location}</span>
                       </span>
                     )}
                   </div>
@@ -639,7 +648,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
           return (
             <motion.div
               initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }}
-              className="relative w-full aspect-[4/3] sm:aspect-[16/9] md:aspect-[21/8] min-h-[260px] sm:min-h-0 rounded-2xl md:rounded-3xl overflow-hidden shadow-lg border border-outline-variant/20 flex flex-col justify-end bg-surface-variant"
+              className="relative w-full aspect-[4/3] sm:aspect-[16/9] md:aspect-[21/8] min-h-[290px] sm:min-h-0 rounded-2xl md:rounded-3xl overflow-hidden shadow-lg border border-outline-variant/20 flex flex-col justify-end bg-surface-variant"
             >
               {/* Background Image Carousel */}
               <AnimatePresence mode="popLayout">
@@ -699,21 +708,26 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
           );
         })()}
 
-        {/* ── LIVE BUTTON & ONLINE LINK (For Events) ───────────────────── */}
-        {agenda.type === 'event' && !isFinished && !isManualDokumentasi && (
+        {/* ── LIVE BUTTON & ONLINE LINK (For Events & Lomba) ───────────────────── */}
+        {(agenda.type === 'event' || agenda.type === 'lomba') && !isFinished && !isManualDokumentasi && (
           <motion.div 
             initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.3 }}
-            className={`mt-4 md:mt-6 p-4 md:p-6 rounded-2xl shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4 border ${isLive ? 'bg-gradient-to-r from-red-500 to-red-600 border-red-400' : 'bg-surface border-outline-variant/30'}`}
+            className={`mt-4 md:mt-6 p-4 sm:p-5 md:p-6 rounded-2xl shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 border ${isLive ? 'bg-gradient-to-r from-red-500 to-red-600 border-red-400' : 'bg-surface border-outline-variant/30'}`}
           >
-            <div className={`flex items-center gap-3 md:gap-4 w-full sm:w-auto ${isLive ? 'text-white' : 'text-on-surface'}`}>
-              <div className={`w-10 h-10 md:w-12 md:h-12 rounded-full flex items-center justify-center shrink-0 ${isLive ? 'bg-surface/20 animate-pulse' : 'bg-primary/10 text-primary'}`}>
-                {isLive || (!hasRegistration && agenda.online_link) ? <FiVideo size={20} /> : <FiClipboard size={20} />}
-              </div>
-              <div>
-                <h3 className="font-bold text-base md:text-lg">
+            <div className={`flex flex-col sm:flex-row sm:items-center gap-3 md:gap-4 w-full sm:w-auto min-w-0 ${isLive ? 'text-white' : 'text-on-surface'}`}>
+              <div className="flex items-center gap-3 sm:contents">
+                <div className={`w-10 h-10 md:w-12 md:h-12 rounded-full flex items-center justify-center shrink-0 ${isLive ? 'bg-surface/20 animate-pulse' : 'bg-primary/10 text-primary'}`}>
+                  {isLive || (!hasRegistration && agenda.online_link) ? <FiVideo size={20} /> : <FiClipboard size={20} />}
+                </div>
+                <h3 className="font-bold text-base md:text-lg sm:hidden leading-snug">
                   {isLive ? t("eventOngoing") : hasRegistration ? t("ticketRegistration") : t("attendanceInfo")}
                 </h3>
-                <p className={`text-xs md:text-sm ${isLive ? 'text-red-100' : 'text-on-surface-variant'}`}>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <h3 className="hidden sm:block font-bold text-base md:text-lg">
+                  {isLive ? t("eventOngoing") : hasRegistration ? t("ticketRegistration") : t("attendanceInfo")}
+                </h3>
+                <p className={`text-xs md:text-sm leading-relaxed ${isLive ? 'text-red-100' : 'text-on-surface-variant'}`}>
                   {hasRegistration 
                     ? t("descTicket")
                     : agenda.online_link 
@@ -721,8 +735,10 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                       : t("descPublic")}
                 </p>
                 {hasRegistration && (
-                   <p className={`text-xs mt-1 font-bold ${isQuotaFull || isDeadlinePassed ? 'text-red-500' : isLive ? 'text-white' : 'text-primary'}`}>
-                     {isDeadlinePassed
+                   <p className={`text-xs pt-0.5 font-bold ${isQuotaFull || isDeadlinePassed ? 'text-red-500' : isNotYetOpen ? 'text-amber-600' : isLive ? 'text-white' : 'text-primary'}`}>
+                     {isNotYetOpen
+                       ? t("regNotOpenYet")
+                       : isDeadlinePassed
                        ? t("regClosed")
                        : hasItems
                        ? `${items.length} ${t("competitionsCount")} • ${
@@ -735,35 +751,42 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                        : effectiveMaxQuota !== null && effectiveMaxQuota !== undefined 
                          ? (isQuotaFull ? t("quotaFull") : `${t("remainingQuota")}: ${remainingQuota} ${t("of")} ${effectiveMaxQuota}`)
                          : t("unlimitedQuota")}
-                     {!hasItems && ` (${t("totalRegistrants")}: ${effectiveParticipantCount})`}
+                     {!hasItems && !isNotYetOpen && !isDeadlinePassed && ` (${t("totalRegistrants")}: ${effectiveParticipantCount})`}
                    </p>
                 )}
+                {hasRegistration && agenda.registration_open_at && (
+                  <p className={`text-xs font-medium flex flex-wrap items-center gap-x-1.5 ${isLive ? 'text-red-100' : 'text-on-surface-variant'}`}>
+                    <span>{t("opensAt")}</span>
+                    <strong className={`whitespace-nowrap ${isLive ? 'text-white' : 'text-on-surface'}`}>{formatDeadlineWib(agenda.registration_open_at, locale)}</strong>
+                  </p>
+                )}
                 {hasRegistration && agenda.deadline && (
-                  <p className={`text-xs mt-0.5 font-medium ${isLive ? 'text-red-100' : 'text-on-surface-variant'}`}>
-                    {t("deadline")} <strong className={isLive ? 'text-white' : 'text-on-surface'}>{formatDeadlineWib(agenda.deadline, locale)}</strong>
+                  <p className={`text-xs font-medium flex flex-wrap items-center gap-x-1.5 ${isLive ? 'text-red-100' : 'text-on-surface-variant'}`}>
+                    <span>{t("deadline")}</span>
+                    <strong className={`whitespace-nowrap ${isLive ? 'text-white' : 'text-on-surface'}`}>{formatDeadlineWib(agenda.deadline, locale)}</strong>
                   </p>
                 )}
               </div>
             </div>
             
-            <div className="flex flex-col sm:flex-row w-full sm:w-auto gap-3">
+            <div className="flex flex-col sm:flex-row w-full sm:w-auto shrink-0 gap-3">
               {agenda.online_link && (
                 <a 
                   href={agenda.online_link} 
                   target="_blank" 
                   rel="noreferrer"
-                  className={`w-full sm:w-auto px-6 py-3 font-extrabold rounded-xl shadow-md transition-all text-center flex items-center justify-center gap-2 text-sm ${isLive ? 'bg-surface text-red-600 hover:bg-red-50 hover:scale-105' : 'bg-secondary text-white hover:bg-secondary/90'}`}
+                  className={`w-full sm:w-auto px-6 py-3 font-extrabold rounded-xl shadow-md transition-all text-center flex items-center justify-center gap-2 text-sm whitespace-nowrap ${isLive ? 'bg-surface text-red-600 hover:bg-red-50 hover:scale-105' : 'bg-secondary text-white hover:bg-secondary/90'}`}
                 >
                   {isLive ? t("enterLive") : t("onlineLink")} <FiExternalLink size={16} />
                 </a>
               )}
               {hasRegistration && (
                 <Link 
-                  href={isQuotaFull || isDeadlinePassed ? '#' : `/agenda/${agenda.id}/apply`}
-                  className={`w-full sm:w-auto px-6 py-3 font-extrabold rounded-xl shadow-md transition-all text-center flex items-center justify-center gap-2 text-sm ${isQuotaFull || isDeadlinePassed ? 'bg-surface-variant text-on-surface-variant cursor-not-allowed' : 'bg-primary text-white hover:bg-primary/90 hover:scale-105'}`}
-                  onClick={(e) => (isQuotaFull || isDeadlinePassed) && e.preventDefault()}
+                  href={isQuotaFull || isDeadlinePassed || isNotYetOpen ? '#' : `/agenda/${agenda.id}/apply`}
+                  className={`w-full sm:w-auto px-6 py-3 font-extrabold rounded-xl shadow-md transition-all text-center flex items-center justify-center gap-2 text-sm whitespace-nowrap ${isQuotaFull || isDeadlinePassed || isNotYetOpen ? 'bg-surface-variant text-on-surface-variant cursor-not-allowed' : 'bg-primary text-white hover:bg-primary/90 hover:scale-105'}`}
+                  onClick={(e) => (isQuotaFull || isDeadlinePassed || isNotYetOpen) && e.preventDefault()}
                 >
-                  {isDeadlinePassed ? t("regClosed") : isQuotaFull ? t("quotaFull") : t("registerNow")}
+                  {isNotYetOpen ? t("regNotOpenYet") : isDeadlinePassed ? t("regClosed") : isQuotaFull ? t("quotaFull") : t("registerNow")}
                 </Link>
               )}
             </div>
@@ -774,20 +797,25 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
         {agenda.type === 'volunteer' && (
           <motion.div 
             initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.3 }}
-            className={`mt-4 md:mt-6 p-4 md:p-6 rounded-2xl shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4 border bg-gradient-to-r from-emerald-500 to-emerald-600 border-emerald-400 text-white`}
+            className={`mt-4 md:mt-6 p-4 sm:p-5 md:p-6 rounded-2xl shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 border bg-gradient-to-r from-emerald-500 to-emerald-600 border-emerald-400 text-white`}
           >
-            <div className={`flex items-center gap-3 md:gap-4 w-full sm:w-auto`}>
-              <div className={`w-10 h-10 md:w-12 md:h-12 rounded-full flex items-center justify-center shrink-0 bg-surface/20 animate-pulse`}>
-                <FiExternalLink size={20} />
-              </div>
-              <div>
-                <h3 className="font-bold text-base md:text-lg">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3 md:gap-4 w-full sm:w-auto min-w-0">
+              <div className="flex items-center gap-3 sm:contents">
+                <div className={`w-10 h-10 md:w-12 md:h-12 rounded-full flex items-center justify-center shrink-0 bg-surface/20 animate-pulse`}>
+                  <FiExternalLink size={20} />
+                </div>
+                <h3 className="font-bold text-base md:text-lg sm:hidden leading-snug">
                   {isDeadlinePassed ? t("regClosed") : t("oprecOpen")}
                 </h3>
-                <p className={`text-xs md:text-sm text-emerald-100`}>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <h3 className="hidden sm:block font-bold text-base md:text-lg">
+                  {isDeadlinePassed ? t("regClosed") : t("oprecOpen")}
+                </h3>
+                <p className={`text-xs md:text-sm text-emerald-100 leading-relaxed`}>
                   {isDeadlinePassed ? t("oprecClosedDesc") : t("oprecDesc")}
                 </p>
-                <p className="text-xs mt-1 font-bold text-emerald-100">
+                <p className="text-xs pt-0.5 font-bold text-emerald-100">
                   {hasItems
                     ? `${items.length} ${t("positionsCount")} • ${
                         effectiveMaxQuota !== null && effectiveMaxQuota !== undefined
@@ -802,8 +830,9 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                   {!hasItems && ` (${t("totalRegistrants")}: ${effectiveParticipantCount})`}
                 </p>
                 {agenda.deadline && (
-                  <p className="text-xs mt-0.5 text-emerald-100">
-                    {t("deadline")} <strong className="text-white">{formatDeadlineWib(agenda.deadline, locale)}</strong>
+                  <p className="text-xs text-emerald-100 flex flex-wrap items-center gap-x-1.5">
+                    <span>{t("deadline")}</span>
+                    <strong className="text-white whitespace-nowrap">{formatDeadlineWib(agenda.deadline, locale)}</strong>
                   </p>
                 )}
               </div>
@@ -811,7 +840,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
             
             <Link 
               href={isQuotaFull || isDeadlinePassed ? '#' : `/agenda/${agenda.id}/apply`}
-              className={`w-full sm:w-auto px-6 py-3 font-extrabold rounded-xl shadow-md transition-all text-center flex items-center justify-center gap-2 text-sm ${isQuotaFull || isDeadlinePassed ? 'bg-white/30 text-white cursor-not-allowed' : 'bg-surface text-emerald-700 hover:bg-emerald-50 hover:scale-105'}`}
+              className={`w-full sm:w-auto shrink-0 px-6 py-3 font-extrabold rounded-xl shadow-md transition-all text-center flex items-center justify-center gap-2 text-sm whitespace-nowrap ${isQuotaFull || isDeadlinePassed ? 'bg-white/30 text-white cursor-not-allowed' : 'bg-surface text-emerald-700 hover:bg-emerald-50 hover:scale-105'}`}
               onClick={(e) => (isQuotaFull || isDeadlinePassed) && e.preventDefault()}
             >
               {isDeadlinePassed ? t("regClosed") : isQuotaFull ? t("quotaFull") : t("registerNow")}
@@ -825,15 +854,15 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.35 }}
-            className="mt-6 bg-surface rounded-2xl md:rounded-3xl p-5 md:p-7 border border-outline-variant/30 shadow-sm space-y-5"
+            className="mt-6 bg-surface rounded-2xl md:rounded-3xl p-4 sm:p-5 md:p-7 border border-outline-variant/30 shadow-sm space-y-5"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h3 className="text-lg md:text-xl font-extrabold text-on-surface flex items-center gap-2">
-                  <FiLayers className="text-primary" />
-                  {agenda.type === "volunteer" ? t("positionsTitle") : t("competitionsTitle")}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg md:text-xl font-extrabold text-on-surface flex items-center gap-2">
+                  <FiLayers className="text-primary shrink-0" />
+                  <span>{agenda.type === "volunteer" ? t("positionsTitle") : t("competitionsTitle")}</span>
                 </h3>
-                <p className="text-xs md:text-sm text-on-surface-variant mt-0.5">
+                <p className="text-xs md:text-sm text-on-surface-variant mt-0.5 leading-relaxed">
                   {agenda.type === "volunteer"
                     ? t("positionsSubtitle")
                     : agenda.allow_multiple_items !== false && items.length > 1
@@ -841,10 +870,10 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                     : t("competitionsSingleSubtitle")}
                 </p>
               </div>
-              {(agenda.type === "event" || agenda.type === "lomba") && agenda.allow_multiple_items !== false && items.length > 1 && !isDeadlinePassed && !isQuotaFull && (
+              {(agenda.type === "event" || agenda.type === "lomba") && agenda.allow_multiple_items !== false && items.length > 1 && !isNotYetOpen && !isDeadlinePassed && !isQuotaFull && (
                 <Link
                   href={`/agenda/${agenda.id}/apply`}
-                  className="shrink-0 inline-flex items-center gap-1.5 text-xs font-bold bg-primary/10 text-primary hover:bg-primary hover:text-white px-4 py-2 rounded-xl transition-colors"
+                  className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-1.5 text-xs font-bold bg-primary/10 text-primary hover:bg-primary hover:text-white px-4 py-2.5 sm:py-2 rounded-xl transition-colors whitespace-nowrap"
                 >
                   {t("registerMultiple")} <FiArrowRight size={14} />
                 </Link>
@@ -861,7 +890,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                   hasQuota && item.quota! > 0
                     ? Math.min(100, Math.round((filled / item.quota!) * 100))
                     : 0;
-                const disabled = isItemFull || isDeadlinePassed;
+                const disabled = isItemFull || isDeadlinePassed || isNotYetOpen;
 
                 return (
                   <div
@@ -874,13 +903,15 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                   >
                     <div className="space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
-                        <h4 className="font-extrabold text-base text-on-surface leading-snug">
+                        <h4 className="font-extrabold text-base text-on-surface leading-snug min-w-0 break-words">
                           {item.name}
                         </h4>
                         <span
                           className={`shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase ${
                             isItemFull
                               ? "bg-rose-100 text-rose-700"
+                              : isNotYetOpen
+                              ? "bg-amber-100 text-amber-800"
                               : isDeadlinePassed
                               ? "bg-surface-variant text-on-surface-variant"
                               : "bg-emerald-100 text-emerald-700"
@@ -888,6 +919,8 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                         >
                           {isItemFull
                             ? t("quotaFull")
+                            : isNotYetOpen
+                            ? t("regNotOpenYet")
                             : isDeadlinePassed
                             ? t("regClosed")
                             : hasQuota
@@ -909,23 +942,21 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                               </>
                             )}
                           </span>
-                          {item.rulebook_url && (
-                            <a
-                              href={item.rulebook_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[11px] font-bold text-secondary hover:underline"
-                            >
-                              <FiExternalLink size={11} /> {t("rulebook")}
-                            </a>
-                          )}
+                          {(() => {
+                            const safeRulebook = getSafeHttpsUrl(item.rulebook_url);
+                            if (!safeRulebook) return null;
+                            return (
+                              <a
+                                href={safeRulebook.href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-secondary hover:underline"
+                              >
+                                <FiExternalLink size={11} /> {t("rulebook")}
+                              </a>
+                            );
+                          })()}
                         </div>
-                      )}
-
-                      {item.description && (
-                        <p className="text-xs text-on-surface-variant leading-relaxed">
-                          {item.description}
-                        </p>
                       )}
                     </div>
 
@@ -985,6 +1016,8 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                       >
                         {isItemFull
                           ? t("quotaFull")
+                          : isNotYetOpen
+                          ? t("regNotOpenYet")
                           : isDeadlinePassed
                           ? t("regClosed")
                           : agenda.type === "volunteer"
@@ -1066,9 +1099,9 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
           {validGallery.length > 0 && (
             <div className="bg-surface rounded-2xl md:rounded-3xl p-5 md:p-8 border border-outline-variant/30 shadow-sm">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 md:mb-6">
-                <h3 className="text-lg md:text-xl font-bold text-on-background flex items-center gap-2">
-                  <FiImage className="text-primary" size={20} /> {t("activityDocumentation")}
-                  <span className="text-sm font-normal text-on-surface-variant ml-2">{validGallery.length} {t("photos")}</span>
+                <h3 className="text-lg md:text-xl font-bold text-on-background flex flex-wrap items-center gap-2">
+                  <FiImage className="text-primary shrink-0" size={20} /> {t("activityDocumentation")}
+                  <span className="text-sm font-normal text-on-surface-variant ml-0 sm:ml-2">{validGallery.length} {t("photos")}</span>
                 </h3>
 
                 <div className="flex items-center gap-2">
@@ -1170,14 +1203,14 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                 href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`${t("shareText", { title: agenda.title })}\n${shareUrl}`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#25D366] text-white rounded-xl font-bold shadow-md hover:-translate-y-0.5 hover:shadow-lg hover:bg-[#20ba59] transition-all duration-300 shrink-0 cursor-pointer active:scale-95 text-sm"
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#25D366] text-white rounded-xl font-bold shadow-md hover:-translate-y-0.5 hover:shadow-lg hover:bg-[#20ba59] transition-all duration-300 shrink-0 cursor-pointer active:scale-95 text-sm whitespace-nowrap"
               >
                 <SiWhatsapp size={18} /> WhatsApp
               </a>
               <button
                 type="button"
                 onClick={handleShare}
-                className="inline-flex items-center justify-center gap-2 px-5 py-3 bg-[var(--color-primary)] text-white rounded-xl font-bold shadow-md hover:-translate-y-0.5 hover:shadow-lg hover:bg-blue-800 transition-all duration-300 shrink-0 cursor-pointer active:scale-95 text-sm"
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-3 bg-[var(--color-primary)] text-white rounded-xl font-bold shadow-md hover:-translate-y-0.5 hover:shadow-lg hover:bg-blue-800 transition-all duration-300 shrink-0 cursor-pointer active:scale-95 text-sm whitespace-nowrap"
               >
                 <FiShare2 size={18} /> {t("shareNow")}
               </button>

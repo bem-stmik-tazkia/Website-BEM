@@ -3,7 +3,12 @@ import { getServiceRoleClient } from "@/lib/auth";
 import { createClient } from "@/utils/supabase/server";
 import { getClientIp, checkRateLimit, createRateLimitResponse } from "@/lib/rateLimit";
 import { isValidImageSignature } from "@/lib/imageValidation";
-import { hasAnyImageField, isDeadlinePassedJakarta } from "@/lib/registration-validation";
+import {
+  hasAnyImageField,
+  isDeadlinePassedJakarta,
+  isRegistrationNotYetOpenJakarta,
+} from "@/lib/registration-validation";
+import { isMissingColumnError } from "@/lib/registration-utils";
 import type { DynamicFormField } from "@/types/agenda";
 import { getLocaleFromRequest, getPublicApiMessage } from "@/lib/public-api-i18n";
 
@@ -93,11 +98,21 @@ export async function POST(request: NextRequest) {
     }
 
     const serviceClient = getServiceRoleClient();
-    const { data: agenda, error: agendaErr } = await serviceClient
+    let { data: agenda, error: agendaErr } = await serviceClient
       .from("agendas")
-      .select("id, type, is_published, deadline, form_schema, require_login")
+      .select("id, type, is_published, registration_open_at, deadline, form_schema, require_login")
       .eq("id", agendaId)
       .maybeSingle();
+
+    if (agendaErr && isMissingColumnError(agendaErr, "registration_open_at")) {
+      const legacy = await serviceClient
+        .from("agendas")
+        .select("id, type, is_published, deadline, form_schema, require_login")
+        .eq("id", agendaId)
+        .maybeSingle();
+      agenda = legacy.data ? { ...legacy.data, registration_open_at: null } : null;
+      agendaErr = legacy.error;
+    }
 
     if (agendaErr) {
       console.error("[volunteer/upload] Error reading agenda:", agendaErr.message);
@@ -111,6 +126,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: getPublicApiMessage(locale, "photoAgendaUnavailable") },
         { status: 403, headers: rateLimitResult.headers }
+      );
+    }
+
+    if (isRegistrationNotYetOpenJakarta(agenda.registration_open_at)) {
+      return NextResponse.json(
+        { error: getPublicApiMessage(locale, "registrationNotOpenYet") },
+        { status: 400, headers: rateLimitResult.headers }
       );
     }
 

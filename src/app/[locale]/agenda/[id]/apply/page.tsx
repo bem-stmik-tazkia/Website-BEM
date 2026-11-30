@@ -1,7 +1,11 @@
 import React from "react";
 import { notFound } from "next/navigation";
 import { getKegiatanById, getVolunteerParticipantCount } from "@/app/(internal)/admin/kegiatan/actions";
-import { hasAnyFormQuestions, isDeadlinePassedJakarta } from "@/lib/registration-validation";
+import {
+  hasAnyFormQuestions,
+  isDeadlinePassedJakarta,
+  isRegistrationNotYetOpenJakarta,
+} from "@/lib/registration-validation";
 import { createClient } from "@/utils/supabase/server";
 import { getServiceRoleClient } from "@/lib/auth";
 import ApplyClientForm from "./ApplyClientForm";
@@ -57,6 +61,7 @@ export default async function ApplyPage({
       ? items.every((it) => typeof it.quota === "number" && (it.filled_count || 0) >= it.quota)
       : maxQuota !== null && maxQuota !== undefined && participantCount >= maxQuota;
 
+  const isNotYetOpen = isRegistrationNotYetOpenJakarta(agenda.registration_open_at);
   const isClosed = isDeadlinePassedJakarta(agenda.deadline);
   const requiresLogin = true;
 
@@ -103,10 +108,11 @@ export default async function ApplyPage({
   }
 
   return (
-    <div className="bg-[#f8f9fc] min-h-screen pt-32 pb-20 font-sans">
+    <div className="bg-[#f8f9fc] min-h-screen pt-24 sm:pt-28 md:pt-32 pb-20 font-sans">
       <ApplyClientForm
         agenda={agenda}
         isClosed={isClosed}
+        isNotYetOpen={isNotYetOpen}
         isQuotaFull={isQuotaFull}
         preselectedItemId={preselectedItemId}
         requiresLogin={requiresLogin}

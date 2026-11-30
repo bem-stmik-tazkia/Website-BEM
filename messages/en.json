@@ -378,7 +378,8 @@
     "positionsBadge": "Positions",
     "filledBadge": "Filled",
     "closesInDays": "Closes in {days} Days",
-    "deadlineShort": "Deadline:"
+    "deadlineShort": "Deadline:",
+    "openRegShort": "Opens:"
   },
   "VisiMisi": {
     "title": "Vision & Mission",
@@ -575,7 +576,9 @@
     "rulebook": "View Rulebook",
     "applyThisPosition": "Apply Position",
     "registerThisCompetition": "Join Competition",
-    "deadline": "Registration Deadline:"
+    "deadline": "Registration Deadline:",
+    "regNotOpenYet": "Registration Not Open Yet",
+    "opensAt": "Registration Opens:"
   },
   "Dashboard": {
     "navProfile": "Profile",
@@ -1007,7 +1010,11 @@
     "pendingStatusNotice": "Your registration will be recorded as Pending Review and verified by the committee.",
     "statusPendingBadge": "Status: Pending Review",
     "successPendingHint": "Your registration is currently Pending Review. You can track the committee's decision (Accepted / Declined) anytime in your Student Dashboard.",
-    "viewStatusDashboard": "Check Status in Dashboard"
+    "viewStatusDashboard": "Check Status in Dashboard",
+    "regNotOpen": "Registration Not Open Yet",
+    "notOpenMsg": "Sorry, registration for this event is not open yet.",
+    "opensAtLabel": "Opens:",
+    "cannotSubmitNotOpen": "The registration form can only be filled out once registration opens."
   },
   "NewsDetail": {
     "share": "Share",

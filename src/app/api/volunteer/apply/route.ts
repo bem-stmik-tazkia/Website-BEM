@@ -9,10 +9,12 @@ import {
   hasAnyFormQuestions,
   isDeadlinePassedJakarta,
   isHostnameAllowed,
+  isRegistrationNotYetOpenJakarta,
   validateItemSelection,
   validateMultiItemRegistrationResponses,
   validateRegistrationResponses,
 } from "@/lib/registration-validation";
+import { isMissingColumnError } from "@/lib/registration-utils";
 import type { DynamicFormField } from "@/types/agenda";
 import { getLocaleFromRequest, getPublicApiMessage } from "@/lib/public-api-i18n";
 
@@ -145,11 +147,21 @@ export async function POST(req: Request) {
     // 4. Ambil Definisi Form, Sub-Item, & Status Agenda dari Database Server
     const supabaseAdmin = getServiceRoleClient();
 
-    const { data: agenda, error: agendaError } = await supabaseAdmin
+    let { data: agenda, error: agendaError } = await supabaseAdmin
       .from("agendas")
-      .select("id, title, slug, is_published, deadline, form_schema, type, max_participants, allow_multiple_items, require_login")
+      .select("id, title, slug, is_published, registration_open_at, deadline, form_schema, type, max_participants, allow_multiple_items, require_login")
       .eq("id", agendaId)
       .maybeSingle();
+
+    if (agendaError && isMissingColumnError(agendaError, "registration_open_at")) {
+      const legacy = await supabaseAdmin
+        .from("agendas")
+        .select("id, title, slug, is_published, deadline, form_schema, type, max_participants, allow_multiple_items, require_login")
+        .eq("id", agendaId)
+        .maybeSingle();
+      agenda = legacy.data ? { ...legacy.data, registration_open_at: null } : null;
+      agendaError = legacy.error;
+    }
 
     if (agendaError) {
       console.error("[volunteer/apply] Error reading agenda:", agendaError.message);
@@ -202,6 +214,13 @@ export async function POST(req: Request) {
     if (!hasAnyFormQuestions(formSchema, items)) {
       return NextResponse.json(
         { error: getPublicApiMessage(locale, "noRegistrationForm") },
+        { status: 400, headers: rateLimitResult.headers }
+      );
+    }
+
+    if (isRegistrationNotYetOpenJakarta(agenda.registration_open_at)) {
+      return NextResponse.json(
+        { error: getPublicApiMessage(locale, "registrationNotOpenYet") },
         { status: 400, headers: rateLimitResult.headers }
       );
     }
@@ -311,6 +330,12 @@ export async function POST(req: Request) {
         return NextResponse.json(
           { error: getPublicApiMessage(locale, "quotaFull", { target: fullTarget }) },
           { status: 409, headers: rateLimitResult.headers }
+        );
+      }
+      if (msg.includes("REGISTRATION_NOT_OPEN")) {
+        return NextResponse.json(
+          { error: getPublicApiMessage(locale, "registrationNotOpenYet") },
+          { status: 400, headers: rateLimitResult.headers }
         );
       }
       if (msg.includes("DEADLINE_PASSED")) {

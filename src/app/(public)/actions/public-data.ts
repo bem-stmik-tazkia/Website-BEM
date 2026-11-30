@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { unstable_cache } from "next/cache";
 import { enrichAgendasWithItemsAndCounts } from "@/lib/agenda-items-server";
+import { isMissingColumnError } from "@/lib/registration-utils";
 import { AgendaKegiatan } from "@/types/agenda";
 
 function createPublicClient() {
@@ -43,13 +44,25 @@ export const getCachedBerita = unstable_cache(
 export const getCachedAgenda = unstable_cache(
   async () => {
     const supabase = createPublicClient();
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("agendas")
       .select(
-        "id, title, slug, description, category, date, end_date, time_range, location, type, is_urgent, is_published, created_at, image_url, deadline, gallery, video_url, max_participants, allow_multiple_items"
+        "id, title, slug, description, category, date, end_date, time_range, location, type, is_urgent, is_published, created_at, image_url, registration_open_at, deadline, gallery, video_url, max_participants, allow_multiple_items"
       )
       .eq("is_published", true)
       .order("created_at", { ascending: false });
+
+    if (error && isMissingColumnError(error, "registration_open_at")) {
+      const legacy = await supabase
+        .from("agendas")
+        .select(
+          "id, title, slug, description, category, date, end_date, time_range, location, type, is_urgent, is_published, created_at, image_url, deadline, gallery, video_url, max_participants, allow_multiple_items"
+        )
+        .eq("is_published", true)
+        .order("created_at", { ascending: false });
+      data = legacy.data as typeof data;
+      error = legacy.error;
+    }
 
     if (error) {
       console.error("Error fetching cached agendas:", error);

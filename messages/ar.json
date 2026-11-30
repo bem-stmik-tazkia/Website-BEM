@@ -360,7 +360,8 @@
     "positionsBadge": "وظائف",
     "filledBadge": "تم شغلها",
     "closesInDays": "يغلق خلال {days} أيام",
-    "deadlineShort": "الموعد النهائي:"
+    "deadlineShort": "الموعد النهائي:",
+    "openRegShort": "يفتح التسجيل:"
   },
   "VisiMisi": {
     "title": "الرؤية والرسالة",
@@ -557,7 +558,9 @@
     "rulebook": "عرض الدليل",
     "applyThisPosition": "التقديم لهذه الوظيفة",
     "registerThisCompetition": "التسجيل في المسابقة",
-    "deadline": "آخر موعد للتسجيل:"
+    "deadline": "آخر موعد للتسجيل:",
+    "regNotOpenYet": "التسجيل لم يفتح بعد",
+    "opensAt": "يبدأ التسجيل:"
   },
   "UserNotification": {
     "title": "إشعارات الأعمال",
@@ -1007,7 +1010,11 @@
     "pendingStatusNotice": "سيتم تسجيل طلبك بحالة قيد المراجعة (Pending) وسيتم التحقق منه من قبل اللجنة.",
     "statusPendingBadge": "الحالة: قيد المراجعة (Pending)",
     "successPendingHint": "طلبك مسجل حالياً بحالة قيد المراجعة. يمكنك متابعة نتيجة القبول أو الرفض من اللجنة عبر لوحة الطالب.",
-    "viewStatusDashboard": "تحقق من الحالة في لوحة الطالب"
+    "viewStatusDashboard": "تحقق من الحالة في لوحة الطالب",
+    "regNotOpen": "التسجيل لم يفتح بعد",
+    "notOpenMsg": "عذراً، لم يفتح التسجيل لهذه الفعالية بعد.",
+    "opensAtLabel": "يفتح:",
+    "cannotSubmitNotOpen": "يمكن تعبئة نموذج التسجيل فقط بعد بدء موعد فتح التسجيل."
   },
   "NewsDetail": {
     "share": "مشاركة",

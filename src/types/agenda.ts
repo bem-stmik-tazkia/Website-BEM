@@ -6,7 +6,8 @@ export type DynamicFieldType =
   | "tel"
   | "select"
   | "file"
-  | "image";
+  | "image"
+  | "info_image";
 
 export interface DynamicFormField {
   id: string;
@@ -15,6 +16,7 @@ export interface DynamicFormField {
   required: boolean;
   placeholder?: string;
   options?: string[]; // Used when type === 'select'
+  image_url?: string; // Optional photo embedded by admin (standalone info or question attachment)
 }
 
 export interface AgendaItem {
@@ -59,6 +61,7 @@ export interface AgendaKegiatan {
   created_at: string;
   category: string | null; // e.g., "Kaderisasi", "TEKNOLOGI & WEB"
   time_range: string | null; // e.g., "08:00 - 15:00 WIB"
+  registration_open_at?: string | null; // registration opening timestamp (WIB)
   deadline: string | null; // for volunteer or registration cutoff
   is_urgent: boolean; // for volunteer
   is_published: boolean; // Live / Draft

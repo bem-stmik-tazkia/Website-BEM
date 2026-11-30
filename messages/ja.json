@@ -360,7 +360,8 @@
     "positionsBadge": "ポジション",
     "filledBadge": "応募済",
     "closesInDays": "あと{days}日で締切",
-    "deadlineShort": "締切:"
+    "deadlineShort": "締切:",
+    "openRegShort": "受付開始:"
   },
   "VisiMisi": {
     "title": "ビジョン＆ミッション",
@@ -557,7 +558,9 @@
     "rulebook": "要項を見る",
     "applyThisPosition": "このポジションに応募",
     "registerThisCompetition": "この部門に応募",
-    "deadline": "応募締切:"
+    "deadline": "応募締切:",
+    "regNotOpenYet": "受付開始前",
+    "opensAt": "登録開始:"
   },
   "UserNotification": {
     "title": "作品通知",
@@ -1007,7 +1010,11 @@
     "pendingStatusNotice": "応募は「審査待ち（Pending）」として登録され、運営委員会によって確認されます。",
     "statusPendingBadge": "ステータス：審査待ち（Pending）",
     "successPendingHint": "現在のお申し込み状況は「審査待ち」です。運営委員会による承認・結果の確認は学生ダッシュボードからいつでも行えます。",
-    "viewStatusDashboard": "ダッシュボードで状況を確認"
+    "viewStatusDashboard": "ダッシュボードで状況を確認",
+    "regNotOpen": "受付開始前",
+    "notOpenMsg": "申し訳ありませんが、このイベントの登録はまだ開始されていません。",
+    "opensAtLabel": "開始:",
+    "cannotSubmitNotOpen": "登録受付の開始時刻になってからフォームに入力できます。"
   },
   "NewsDetail": {
     "share": "シェア",

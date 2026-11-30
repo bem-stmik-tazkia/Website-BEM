@@ -7,7 +7,11 @@ import { revalidatePath } from "next/cache";
 import DeleteButton from "./DeleteButton";
 import BroadcastKegiatanButton from "./BroadcastKegiatanButton";
 import { formatDateToIndo, formatDeadlineWib } from "@/utils/dateFormatter";
-import { hasAnyFormQuestions, isDeadlinePassedJakarta } from "@/lib/registration-validation";
+import {
+  getRegistrationWindowStatus,
+  hasAnyFormQuestions,
+  isDeadlinePassedJakarta,
+} from "@/lib/registration-validation";
 import {
   getDefaultPosterBgClass,
   getKegiatanPosterUrl,
@@ -278,10 +282,19 @@ export default async function KegiatanAdminPage({
                         <div className="text-xs text-on-surface-variant">
                           <p className="font-medium text-on-surface">{formatDateToIndo(item.date)}</p>
                           <p>{item.time_range}</p>
-                          {item.deadline && (
-                            <p className="text-[11px] font-semibold text-amber-700 mt-0.5">
-                              Tutup daftar: {formatDeadlineWib(item.deadline)}
-                            </p>
+                          {(item.registration_open_at || item.deadline) && (
+                            <div className="mt-1 space-y-0.5">
+                              {item.registration_open_at && (
+                                <p className="text-[11px] font-semibold text-emerald-700">
+                                  Buka daftar: {formatDeadlineWib(item.registration_open_at)}
+                                </p>
+                              )}
+                              {item.deadline && (
+                                <p className="text-[11px] font-semibold text-amber-700">
+                                  Tutup daftar: {formatDeadlineWib(item.deadline)}
+                                </p>
+                              )}
+                            </div>
                           )}
                         </div>
                       ) : (
@@ -303,6 +316,31 @@ export default async function KegiatanAdminPage({
                           </span>
                         )}
                         <span className="text-[10px] text-on-surface-variant font-bold">{getEventStatus(item)}</span>
+                        {(item.type === 'lomba' || (item.type === 'event' && hasAnyFormQuestions(item.form_schema, item.items))) &&
+                          (item.registration_open_at || item.deadline || item.type === 'lomba') &&
+                          (() => {
+                            const regStatus = getRegistrationWindowStatus({
+                              registrationOpenAt: item.registration_open_at,
+                              deadline: item.deadline,
+                            });
+                            return (
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                  regStatus === 'not_open'
+                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                    : regStatus === 'closed'
+                                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                }`}
+                              >
+                                {regStatus === 'not_open'
+                                  ? 'Belum Buka Daftar'
+                                  : regStatus === 'closed'
+                                  ? 'Pendaftaran Tutup'
+                                  : 'Pendaftaran Buka'}
+                              </span>
+                            );
+                          })()}
                       </div>
                     </td>
                     <td className="p-4 text-right">

@@ -12,10 +12,17 @@ import { useToast } from "@/components/ui/Toast";
 import FormBuilder from "./FormBuilder";
 import { createClient } from "@/utils/supabase/client";
 import { compressImage } from "@/lib/imageCompression";
-import { combineDeadlineWib, splitDeadlineWib } from "@/lib/registration-utils";
+import {
+  combineDeadlineWib,
+  combineRegistrationOpenWib,
+  splitDeadlineWib,
+  splitRegistrationOpenWib,
+} from "@/lib/registration-utils";
+import { isAnswerableFormField, isRegistrationWindowValid } from "@/lib/registration-validation";
 import { formatDeadlineWib } from "@/utils/dateFormatter";
 import { DEFAULT_POSTERS, getDefaultPosterBgClass, getDefaultPosterPath, isDefaultPosterPath } from "@/lib/default-posters";
 
+const OPEN_TIME_PRESETS = ["00:00", "08:00", "09:00", "12:00"] as const;
 const DEADLINE_TIME_PRESETS = ["17:00", "21:00", "23:59"] as const;
 
 function parseTimeRangeParts(raw?: string | null): { start: string; end: string } {
@@ -28,30 +35,38 @@ function parseTimeRangeParts(raw?: string | null): { start: string; end: string 
   };
 }
 
-function DeadlineDateTimeField({
+function WibDateTimeField({
+  mode = "close",
   value,
   onChange,
   hasError = false,
   optional = false,
+  minDate,
 }: {
+  mode?: "open" | "close";
   value?: string | null;
   onChange: (nextValue: string) => void;
   hasError?: boolean;
   optional?: boolean;
+  minDate?: string;
 }) {
-  const { date, time } = splitDeadlineWib(value);
+  const isOpenMode = mode === "open";
+  const defaultTime = isOpenMode ? "00:00" : "23:59";
+  const presets = isOpenMode ? OPEN_TIME_PRESETS : DEADLINE_TIME_PRESETS;
+  const { date, time } = isOpenMode ? splitRegistrationOpenWib(value) : splitDeadlineWib(value);
+  const combineFn = isOpenMode ? combineRegistrationOpenWib : combineDeadlineWib;
 
   const handleDateChange = (nextDate: string) => {
     if (!nextDate) {
       onChange("");
       return;
     }
-    onChange(combineDeadlineWib(nextDate, time || "23:59") || "");
+    onChange(combineFn(nextDate, time || defaultTime) || "");
   };
 
   const handleTimeChange = (nextTime: string) => {
     if (!date) return;
-    onChange(combineDeadlineWib(date, nextTime || "23:59") || "");
+    onChange(combineFn(date, nextTime || defaultTime) || "");
   };
 
   return (
@@ -59,11 +74,13 @@ function DeadlineDateTimeField({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
           <span className="text-[11px] font-bold text-on-surface-variant block">
-            Tanggal Tutup {!optional && <span className="text-red-500">*</span>}
+            {isOpenMode ? "Tanggal Buka" : "Tanggal Tutup"}{" "}
+            {!optional && <span className="text-red-500">*</span>}
           </span>
           <input
             type="date"
             value={date}
+            min={minDate}
             onChange={(e) => handleDateChange(e.target.value)}
             className={`w-full bg-background border ${
               hasError ? "border-red-500 bg-red-50" : "border-outline-variant/50"
@@ -72,7 +89,7 @@ function DeadlineDateTimeField({
         </div>
         <div className="space-y-1">
           <span className="text-[11px] font-bold text-on-surface-variant block">
-            Sampai Jam (WIB)
+            {isOpenMode ? "Mulai Jam (WIB)" : "Sampai Jam (WIB)"}
           </span>
           <input
             type="time"
@@ -86,11 +103,11 @@ function DeadlineDateTimeField({
 
       {date && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-primary font-semibold">
-            Ditutup otomatis: {formatDeadlineWib(value)}
+          <span className={`font-semibold ${isOpenMode ? "text-emerald-700" : "text-primary"}`}>
+            {isOpenMode ? "Dibuka otomatis:" : "Ditutup otomatis:"} {formatDeadlineWib(value)}
           </span>
-          <div className="flex items-center gap-1.5">
-            {DEADLINE_TIME_PRESETS.map((preset) => (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {presets.map((preset) => (
               <button
                 key={preset}
                 type="button"
@@ -104,6 +121,15 @@ function DeadlineDateTimeField({
                 {preset} WIB
               </button>
             ))}
+            {optional && (
+              <button
+                type="button"
+                onClick={() => onChange("")}
+                className="px-2 py-0.5 rounded-lg text-[11px] font-bold text-red-600 border border-red-200 bg-red-50 hover:bg-red-100 transition-colors"
+              >
+                Kosongkan
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -129,6 +155,7 @@ export default function KegiatanFormPage() {
     date: "",
     end_date: "",
     time_range: "",
+    registration_open_at: "",
     deadline: "",
     location: "",
     image_url: typeParam === 'lomba' ? DEFAULT_POSTERS.lomba : "",
@@ -213,6 +240,10 @@ export default function KegiatanFormPage() {
         if (data) {
           if (data.date) data.date = data.date.split('T')[0];
           if (data.end_date) data.end_date = data.end_date.split('T')[0];
+          if (data.registration_open_at) {
+            const { date: openDate, time: openTime } = splitRegistrationOpenWib(data.registration_open_at);
+            data.registration_open_at = combineRegistrationOpenWib(openDate, openTime) || "";
+          }
           if (data.deadline) {
             const { date: dlDate, time: dlTime } = splitDeadlineWib(data.deadline);
             data.deadline = combineDeadlineWib(dlDate, dlTime) || "";
@@ -420,6 +451,17 @@ export default function KegiatanFormPage() {
       formData.type === 'lomba' ||
       (formData.type === 'event' && requiresRegistration);
 
+    if (
+      registrationActive &&
+      (formData.type === 'lomba' || formData.type === 'event') &&
+      formData.registration_open_at &&
+      formData.deadline &&
+      !isRegistrationWindowValid(formData.registration_open_at, formData.deadline)
+    ) {
+      newErrors.registration_open_at =
+        "Waktu buka pendaftaran harus lebih awal dari waktu penutupan pendaftaran.";
+    }
+
     if (registrationActive && formData.items && formData.items.length > 0) {
       formData.items.forEach((item, idx) => {
         if (!item.name?.trim()) {
@@ -435,26 +477,38 @@ export default function KegiatanFormPage() {
     }
 
     const itemsList = formData.items || [];
-    const hasMainSchema = Boolean(formData.form_schema && formData.form_schema.length > 0);
+    const hasMainSchema = Boolean(
+      formData.form_schema && formData.form_schema.some(isAnswerableFormField)
+    );
     const allItemsHaveExtra =
       itemsList.length > 0 &&
-      itemsList.every((it) => Array.isArray(it.extra_fields) && it.extra_fields.length > 0);
+      itemsList.every(
+        (it) => Array.isArray(it.extra_fields) && it.extra_fields.some(isAnswerableFormField)
+      );
 
     if (registrationActive && !hasMainSchema && !allItemsHaveExtra) {
       newErrors.form_schema =
-        "Tambahkan minimal 1 pertanyaan di Form Utama, atau isi Pertanyaan Khusus pada setiap cabang lomba/posisi.";
+        "Tambahkan minimal 1 pertanyaan yang dapat diisi di Form Utama, atau isi Pertanyaan Khusus pada setiap cabang lomba/posisi.";
     } else if (registrationActive) {
       const allFields = [
         ...(formData.form_schema || []),
         ...itemsList.flatMap((it) => it.extra_fields || []),
       ];
-      const hasInvalidSelect = allFields.some(
-        (f) =>
-          f.type === "select" &&
-          (!Array.isArray(f.options) || f.options.filter((o) => o.trim()).length === 0)
+      const hasEmptyInfoImage = allFields.some(
+        (f) => f.type === "info_image" && !f.image_url?.trim()
       );
-      if (hasInvalidSelect) {
-        newErrors.form_schema = "Pertanyaan bertipe Pilihan (Dropdown) wajib memiliki minimal 1 opsi.";
+      if (hasEmptyInfoImage) {
+        newErrors.form_schema =
+          "Blok 'Sisipkan Foto' wajib memiliki gambar yang diunggah.";
+      } else {
+        const hasInvalidSelect = allFields.some(
+          (f) =>
+            f.type === "select" &&
+            (!Array.isArray(f.options) || f.options.filter((o) => o.trim()).length === 0)
+        );
+        if (hasInvalidSelect) {
+          newErrors.form_schema = "Pertanyaan bertipe Pilihan (Dropdown) wajib memiliki minimal 1 opsi.";
+        }
       }
     }
 
@@ -511,7 +565,14 @@ export default function KegiatanFormPage() {
 
     // Jika Wajib Pendaftaran dinonaktifkan pada Event, hapus form_schema, kuota, dan cabang lomba
     if (dataToSave.type === 'event' && !requiresRegistration) {
-      dataToSave = { ...dataToSave, form_schema: [], max_participants: null, items: [], deadline: null };
+      dataToSave = {
+        ...dataToSave,
+        form_schema: [],
+        max_participants: null,
+        items: [],
+        registration_open_at: null,
+        deadline: null,
+      };
     }
     
     // Filter pembicara yang kosong
@@ -662,16 +723,16 @@ export default function KegiatanFormPage() {
             ) : formData.type === "lomba" ? (
               <ol className="list-decimal list-inside space-y-0.5 text-orange-900/90">
                 <li>
-                  Isi <strong>Judul Lomba</strong>, <strong>Tanggal</strong>, <strong>Jam</strong>, dan <strong>Lokasi</strong> (<strong>Poster</strong> opsional — otomatis pakai poster animasi lomba jika kosong).
+                  Isi <strong>Judul Lomba</strong>, <strong>Tanggal Pelaksanaan</strong>, <strong>Jam</strong>, dan <strong>Lokasi</strong> (<strong>Poster</strong> opsional — otomatis pakai poster animasi lomba jika kosong).
                 </li>
                 <li>
-                  Tambahkan <strong>Cabang Lomba</strong> (beserta tipe individu/tim, link juknis, dan pertanyaan khusus per cabang jika ada).
+                  Atur <strong>Jadwal Buka &amp; Penutupan Pendaftaran (WIB)</strong> di bagian Detail Ekstra, lalu tambahkan <strong>Cabang Lomba</strong> (individu/tim, link juknis, &amp; pertanyaan khusus).
                 </li>
                 <li>
                   Atur pertanyaan umum di <strong>Form Builder</strong> (misal klik <strong>Template Form Lomba / Event</strong>).
                 </li>
                 <li>
-                  Aktifkan toggle <strong>Live (Ditampilkan)</strong> agar lomba tampil di website &amp; bisa didaftari.
+                  Aktifkan toggle <strong>Live (Ditampilkan)</strong> agar lomba tampil di website &amp; bisa didaftari sesuai jadwal.
                 </li>
               </ol>
             ) : (
@@ -809,10 +870,10 @@ export default function KegiatanFormPage() {
             <div className={!isDokumentasi ? "lg:col-span-4 space-y-2" : "space-y-2"}>
               <label className="text-sm font-bold text-on-surface block">Status Publikasi</label>
               <div className="flex flex-col gap-3 p-3.5 rounded-xl border border-outline-variant/40 bg-background">
-                <label className="relative inline-flex items-center cursor-pointer">
+                <label className="flex items-center gap-3 cursor-pointer">
                   <input type="checkbox" name="is_published" checked={formData.is_published || false} onChange={handleChange} className="sr-only peer" />
-                  <div className="w-11 h-6 bg-surface-variant/50 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                  <span className="ml-3 text-sm font-bold text-on-surface">
+                  <div className="relative shrink-0 w-11 h-6 bg-surface-variant/50 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-primary/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+                  <span className="text-sm font-bold text-on-surface leading-snug">
                     {formData.is_published ? "Live (Tampil di Website)" : "Draft (Belum Ditampilkan)"}
                   </span>
                 </label>
@@ -823,10 +884,10 @@ export default function KegiatanFormPage() {
                 )}
                 
                 {formData.is_published && (
-                  <label className="relative inline-flex items-center cursor-pointer">
+                  <label className="flex items-center gap-3 cursor-pointer">
                     <input type="checkbox" checked={sendDiscord} onChange={(e) => setSendDiscord(e.target.checked)} className="sr-only peer" />
-                    <div className="w-11 h-6 bg-surface-variant/50 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-500/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
-                    <span className="ml-3 text-sm font-bold text-on-surface">
+                    <div className="relative shrink-0 w-11 h-6 bg-surface-variant/50 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-500/20 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                    <span className="text-sm font-bold text-on-surface leading-snug">
                       {id ? "Siarkan Ulang ke Discord (#Pengumuman)" : "Siarkan ke Discord (#Pengumuman)"}
                     </span>
                   </label>
@@ -1169,7 +1230,8 @@ export default function KegiatanFormPage() {
                   <label className="text-sm font-bold text-on-surface">
                     Deadline Pendaftaran &amp; Jam Tutup (WIB) <span className="text-red-500">*</span>
                   </label>
-                  <DeadlineDateTimeField
+                  <WibDateTimeField
+                    mode="close"
                     value={formData.deadline}
                     hasError={Boolean(formErrors.deadline)}
                     onChange={(nextVal) => {
@@ -1256,24 +1318,72 @@ export default function KegiatanFormPage() {
                       </div>
                     </div>
 
-                    {/* Deadline opsional khusus Event / Lomba */}
+                    {/* Jadwal Buka & Penutupan Pendaftaran khusus Event / Lomba */}
                     {(formData.type === 'event' || formData.type === 'lomba') && (
-                      <div id="field-deadline-event" className="space-y-2 pb-4 border-b border-outline-variant/20">
-                        <label className="text-sm font-bold text-on-surface">
-                          Batas Pendaftaran &amp; Jam Tutup (WIB) <span className="font-normal text-on-surface-variant text-xs">(Opsional)</span>
-                        </label>
-                        <div className="max-w-xl">
-                          <DeadlineDateTimeField
-                            optional
-                            value={formData.deadline}
-                            onChange={(nextVal) =>
-                              setFormData((prev) => ({ ...prev, deadline: nextVal }))
-                            }
-                          />
+                      <div id="field-registration-window" className="space-y-4 pb-5 border-b border-outline-variant/20">
+                        <div>
+                          <label className="text-sm font-bold text-on-surface block">
+                            Jadwal Pendaftaran (Buka &amp; Penutupan) <span className="font-normal text-on-surface-variant text-xs">(Opsional)</span>
+                          </label>
+                          <p className="text-xs text-on-surface-variant mt-0.5">
+                            Atur kapan pendaftaran mulai dibuka dan ditutup (WIB). Kosongkan tanggal buka jika pendaftaran langsung dibuka saat dipublikasikan, dan kosongkan tanggal tutup jika dibuka hingga hari pelaksanaan.
+                          </p>
                         </div>
-                        <p className="text-xs text-on-surface-variant">
-                          Pendaftaran lomba/event otomatis ditutup melewati tanggal dan jam tutup di atas (WIB). Kosongkan jika dibuka hingga hari pelaksanaan.
-                        </p>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                          <div id="field-registration_open_at" className="p-4 rounded-2xl border border-emerald-200/80 bg-emerald-50/40 space-y-2">
+                            <label className="text-sm font-bold text-emerald-900 block">
+                              Buka Pendaftaran &amp; Jam Buka (WIB) <span className="font-normal text-emerald-800/70 text-xs">(Opsional)</span>
+                            </label>
+                            <WibDateTimeField
+                              mode="open"
+                              optional
+                              value={formData.registration_open_at}
+                              hasError={Boolean(formErrors.registration_open_at)}
+                              onChange={(nextVal) => {
+                                setFormData((prev) => ({ ...prev, registration_open_at: nextVal }));
+                                if (formErrors.registration_open_at || formErrors.deadline) {
+                                  setFormErrors((prev) => {
+                                    const next = { ...prev };
+                                    delete next.registration_open_at;
+                                    delete next.deadline;
+                                    return next;
+                                  });
+                                }
+                              }}
+                            />
+                            {formErrors.registration_open_at && (
+                              <p className="text-xs text-red-500 mt-1">{formErrors.registration_open_at}</p>
+                            )}
+                          </div>
+
+                          <div id="field-deadline" className="p-4 rounded-2xl border border-amber-200/80 bg-amber-50/40 space-y-2">
+                            <label className="text-sm font-bold text-amber-950 block">
+                              Penutupan Pendaftaran &amp; Jam Tutup (WIB) <span className="font-normal text-amber-900/70 text-xs">(Opsional)</span>
+                            </label>
+                            <WibDateTimeField
+                              mode="close"
+                              optional
+                              value={formData.deadline}
+                              minDate={splitRegistrationOpenWib(formData.registration_open_at).date || undefined}
+                              hasError={Boolean(formErrors.deadline)}
+                              onChange={(nextVal) => {
+                                setFormData((prev) => ({ ...prev, deadline: nextVal }));
+                                if (formErrors.deadline || formErrors.registration_open_at) {
+                                  setFormErrors((prev) => {
+                                    const next = { ...prev };
+                                    delete next.deadline;
+                                    delete next.registration_open_at;
+                                    return next;
+                                  });
+                                }
+                              }}
+                            />
+                            {formErrors.deadline && (
+                              <p className="text-xs text-red-500 mt-1">{formErrors.deadline}</p>
+                            )}
+                          </div>
+                        </div>
                       </div>
                     )}
 
@@ -1484,8 +1594,8 @@ export default function KegiatanFormPage() {
                                     <label className="text-xs font-bold text-on-surface">
                                       Deskripsi / Ketentuan Singkat <span className="font-normal text-on-surface-variant">(Opsional)</span>
                                     </label>
-                                    <input
-                                      type="text"
+                                    <textarea
+                                      rows={3}
                                       value={item.description || ""}
                                       onChange={(e) => {
                                         const arr = [...(formData.items || [])];
@@ -1494,10 +1604,10 @@ export default function KegiatanFormPage() {
                                       }}
                                       placeholder={
                                         formData.type === 'volunteer'
-                                          ? "Contoh: Menguasai Figma/Canva, siap koordinasi rutin"
-                                          : "Contoh: 1 Tim maks 3 orang, wajib melampirkan KTM"
+                                          ? "Contoh:\n- Menguasai Figma/Canva\n- Siap koordinasi rutin"
+                                          : "Contoh:\n- 1 Tim maks 3 orang\n- Wajib melampirkan KTM"
                                       }
-                                      className="w-full bg-background border border-outline-variant/50 rounded-xl px-3.5 py-2 text-xs focus:border-primary outline-none"
+                                      className="w-full bg-background border border-outline-variant/50 rounded-xl px-3.5 py-2.5 text-xs focus:border-primary outline-none resize-y min-h-[76px]"
                                     />
                                   </div>
 

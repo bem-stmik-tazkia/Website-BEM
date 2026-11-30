@@ -330,6 +330,7 @@ export interface DiscordKegiatanPayload {
   date?: string | null;
   end_date?: string | null;
   time_range?: string | null;
+  registration_open_at?: string | null;
   deadline?: string | null;
   location?: string | null;
   online_link?: string | null;
@@ -430,17 +431,26 @@ export async function sendDiscordKegiatanNotification(
     if (kegiatan.location && kegiatan.location !== "-") {
       fields.push({ name: "📍 Lokasi", value: truncateText(kegiatan.location, 150), inline: true });
     }
-    if (typeKey === "event" && kegiatan.hasRegistrationForm) {
+    if ((typeKey === "event" || typeKey === "lomba") && kegiatan.hasRegistrationForm) {
       fields.push({
         name: "🎟️ Pendaftaran",
         value: kegiatan.max_participants
-          ? `Wajib RSVP (Kuota ${kegiatan.max_participants})`
-          : "Wajib RSVP di Website",
+          ? `${typeKey === "lomba" ? "Daftar Lomba" : "Wajib RSVP"} (Kuota ${kegiatan.max_participants})`
+          : typeKey === "lomba"
+            ? "Pendaftaran Lomba di Website"
+            : "Wajib RSVP di Website",
         inline: true,
       });
+      if (kegiatan.registration_open_at) {
+        fields.push({
+          name: "🟢 Buka Pendaftaran",
+          value: formatWibDeadline(kegiatan.registration_open_at),
+          inline: true,
+        });
+      }
       if (kegiatan.deadline) {
         fields.push({
-          name: "⏳ Batas Pendaftaran",
+          name: "⏳ Penutupan Pendaftaran",
           value: formatWibDeadline(kegiatan.deadline),
           inline: true,
         });

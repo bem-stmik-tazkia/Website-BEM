@@ -360,7 +360,8 @@
     "positionsBadge": "Posisi",
     "filledBadge": "Terisi",
     "closesInDays": "Tutup dlm {days} Hari",
-    "deadlineShort": "Batas:"
+    "deadlineShort": "Batas:",
+    "openRegShort": "Buka Daftar:"
   },
   "VisiMisi": {
     "title": "Visi & Misi",
@@ -557,7 +558,9 @@
     "rulebook": "Lihat Juknis",
     "applyThisPosition": "Daftar Posisi Ini",
     "registerThisCompetition": "Daftar Lomba Ini",
-    "deadline": "Batas Pendaftaran:"
+    "deadline": "Batas Pendaftaran:",
+    "regNotOpenYet": "Pendaftaran Belum Dibuka",
+    "opensAt": "Buka Pendaftaran:"
   },
   "UserNotification": {
     "title": "Notifikasi Karya",
@@ -1007,7 +1010,11 @@
     "pendingStatusNotice": "Pendaftaran kamu akan masuk dengan status Menunggu Review (Pending) dan akan diverifikasi oleh panitia.",
     "statusPendingBadge": "Status: Menunggu Review (Pending)",
     "successPendingHint": "Status pendaftaranmu saat ini tercatat Menunggu Review (Pending). Kamu dapat memantau hasil seleksi panitia (Diterima / Ditolak) langsung dari Dashboard Mahasiswa.",
-    "viewStatusDashboard": "Cek Status di Dashboard"
+    "viewStatusDashboard": "Cek Status di Dashboard",
+    "regNotOpen": "Pendaftaran Belum Dibuka",
+    "notOpenMsg": "Mohon maaf, pendaftaran untuk kegiatan ini belum dibuka.",
+    "opensAtLabel": "Dibuka:",
+    "cannotSubmitNotOpen": "Formulir pendaftaran baru dapat diisi setelah waktu pembukaan pendaftaran dimulai."
   },
   "NewsDetail": {
     "share": "Bagikan",
