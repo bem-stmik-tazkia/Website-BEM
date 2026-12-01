@@ -1680,6 +1680,36 @@ export default function PendaftarClient({
                       </div>
                     );
                   })}
+
+                  {(() => {
+                    const knownDetailIds = new Set(detailFields.map((f) => f.id));
+                    const legacyEntries = Object.entries(detailApp.responses || {}).filter(
+                      ([k, v]) => !knownDetailIds.has(k) && String(v ?? "").trim().length > 0
+                    );
+                    if (legacyEntries.length === 0) return null;
+                    return legacyEntries.map(([legacyKey, legacyVal], legIdx) => {
+                      const formatted = formatRepeaterValueText(legacyVal);
+                      return (
+                        <div
+                          key={legacyKey}
+                          className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-1.5"
+                        >
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800 flex items-center gap-2">
+                            <span>
+                              Data Form Sebelumnya
+                              {legacyEntries.length > 1 ? ` #${legIdx + 1}` : ""}
+                            </span>
+                            <span className="text-[10px] normal-case font-semibold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">
+                              Pertanyaan Lama
+                            </span>
+                          </p>
+                          <p className="text-sm text-on-surface whitespace-pre-wrap break-words leading-relaxed">
+                            {formatted || String(legacyVal)}
+                          </p>
+                        </div>
+                      );
+                    });
+                  })()}
                 </div>
 
                 {/* Modal Footer: Aksi Cepat Terima / Tolak */}

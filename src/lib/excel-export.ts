@@ -8,6 +8,10 @@ export interface ExcelSheetInput {
   name: string;
   headers: string[];
   rows: Array<Array<string | number | boolean | null | undefined>>;
+  title?: string;
+  subtitle?: string;
+  headerTheme?: "navy" | "emerald" | "amber";
+  tabColor?: string; // 6-char hex without '#', e.g. "1B4086"
 }
 
 const textEncoder = new TextEncoder();
@@ -104,11 +108,68 @@ function estimateRowHeight(
   return Math.min(220, Math.max(22, maxVisualLines * 15 + 8));
 }
 
+function resolveDataCellStyle(
+  cellText: string,
+  headerText: string,
+  isZebra: boolean
+): number {
+  const normalizedVal = cellText.trim().toLowerCase();
+  const normalizedHeader = headerText.trim().toLowerCase();
+
+  // Status badge coloring
+  if (normalizedHeader === "status") {
+    if (normalizedVal === "diterima" || normalizedVal === "accepted") return 5;
+    if (normalizedVal === "menunggu" || normalizedVal === "pending") return 6;
+    if (normalizedVal === "ditolak" || normalizedVal === "rejected") return 7;
+  }
+
+  // Clickable-style URL coloring
+  if (cellText.startsWith("https://") || cellText.startsWith("http://")) {
+    return isZebra ? 13 : 12;
+  }
+
+  // Centered index / numeric count columns
+  if (
+    normalizedHeader === "no" ||
+    normalizedHeader === "anggota ke" ||
+    normalizedHeader === "kuota dibutuhkan" ||
+    normalizedHeader === "terisi aktif" ||
+    normalizedHeader === "sisa kuota" ||
+    normalizedHeader === "ditolak"
+  ) {
+    return isZebra ? 9 : 8;
+  }
+
+  return isZebra ? 2 : 0;
+}
+
+function getHeaderStyleIndex(theme?: "navy" | "emerald" | "amber"): number {
+  if (theme === "emerald") return 10;
+  if (theme === "amber") return 11;
+  return 1;
+}
+
+function getBannerTitleStyleIndex(theme?: "navy" | "emerald" | "amber"): number {
+  if (theme === "emerald") return 14;
+  if (theme === "amber") return 15;
+  return 3;
+}
+
+function getBannerSubtitleStyleIndex(theme?: "navy" | "emerald" | "amber"): number {
+  if (theme === "emerald") return 16;
+  if (theme === "amber") return 17;
+  return 4;
+}
+
 function buildWorksheetXml(sheet: ExcelSheetInput, sheetIndex: number): string {
   const colWidths = computeColumnWidths(sheet.headers, sheet.rows);
   const colCount = Math.max(1, sheet.headers.length);
   const lastCol = toColLetter(colCount);
-  const totalRows = sheet.rows.length + 1;
+
+  const hasTitle = Boolean(sheet.title && sheet.title.trim());
+  const hasSubtitle = hasTitle && Boolean(sheet.subtitle && sheet.subtitle.trim());
+  const headerRowNum = hasTitle ? (hasSubtitle ? 3 : 2) : 1;
+  const totalRows = sheet.rows.length + headerRowNum;
 
   const colsXml = colWidths
     .map(
@@ -117,26 +178,64 @@ function buildWorksheetXml(sheet: ExcelSheetInput, sheetIndex: number): string {
     )
     .join("");
 
+  const rowsXmlParts: string[] = [];
+  const mergeCells: string[] = [];
+
+  if (hasTitle) {
+    const titleStyle = getBannerTitleStyleIndex(sheet.headerTheme);
+    const titleCells = sheet.headers
+      .map((_, colIdx) => {
+        const ref = `${toColLetter(colIdx + 1)}1`;
+        if (colIdx === 0) {
+          return `<c r="${ref}" s="${titleStyle}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(sheet.title)}</t></is></c>`;
+        }
+        return `<c r="${ref}" s="${titleStyle}"/>`;
+      })
+      .join("");
+    rowsXmlParts.push(`<row r="1" ht="32" customHeight="1">${titleCells}</row>`);
+    if (colCount > 1) {
+      mergeCells.push(`<mergeCell ref="A1:${lastCol}1"/>`);
+    }
+  }
+
+  if (hasSubtitle) {
+    const subStyle = getBannerSubtitleStyleIndex(sheet.headerTheme);
+    const subCells = sheet.headers
+      .map((_, colIdx) => {
+        const ref = `${toColLetter(colIdx + 1)}2`;
+        if (colIdx === 0) {
+          return `<c r="${ref}" s="${subStyle}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(sheet.subtitle)}</t></is></c>`;
+        }
+        return `<c r="${ref}" s="${subStyle}"/>`;
+      })
+      .join("");
+    rowsXmlParts.push(`<row r="2" ht="22" customHeight="1">${subCells}</row>`);
+    if (colCount > 1) {
+      mergeCells.push(`<mergeCell ref="A2:${lastCol}2"/>`);
+    }
+  }
+
+  const headerStyleIdx = getHeaderStyleIndex(sheet.headerTheme);
   const headerCellsXml = sheet.headers
     .map((h, colIdx) => {
-      const ref = `${toColLetter(colIdx + 1)}1`;
-      return `<c r="${ref}" s="1" t="inlineStr"><is><t xml:space="preserve">${escapeXml(h)}</t></is></c>`;
+      const ref = `${toColLetter(colIdx + 1)}${headerRowNum}`;
+      return `<c r="${ref}" s="${headerStyleIdx}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(h)}</t></is></c>`;
     })
     .join("");
-
-  const rowsXmlParts: string[] = [
-    `<row r="1" ht="28" customHeight="1">${headerCellsXml}</row>`,
-  ];
+  rowsXmlParts.push(
+    `<row r="${headerRowNum}" ht="30" customHeight="1">${headerCellsXml}</row>`
+  );
 
   sheet.rows.forEach((row, rIdx) => {
-    const excelRow = rIdx + 2;
-    const styleIdx = rIdx % 2 === 0 ? 0 : 2;
+    const excelRow = rIdx + headerRowNum + 1;
+    const isZebra = rIdx % 2 === 1;
     const ht = estimateRowHeight(row, colWidths);
     const cellsXml = sheet.headers
-      .map((_, colIdx) => {
+      .map((headerText, colIdx) => {
         const ref = `${toColLetter(colIdx + 1)}${excelRow}`;
         const rawVal = row[colIdx];
         const cellText = rawVal === null || rawVal === undefined ? "" : String(rawVal);
+        const styleIdx = resolveDataCellStyle(cellText, headerText, isZebra);
         return `<c r="${ref}" s="${styleIdx}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(cellText)}</t></is></c>`;
       })
       .join("");
@@ -146,16 +245,26 @@ function buildWorksheetXml(sheet: ExcelSheetInput, sheetIndex: number): string {
   });
 
   const tabSelectedAttr = sheetIndex === 0 ? ' tabSelected="1"' : "";
+  const cleanTabColor = sheet.tabColor?.replace(/[^0-9A-Fa-f]/g, "").slice(0, 6);
+  const tabColorXml =
+    cleanTabColor && cleanTabColor.length === 6
+      ? `<tabColor rgb="FF${cleanTabColor.toUpperCase()}"/>`
+      : "";
+  const mergeXml =
+    mergeCells.length > 0
+      ? `<mergeCells count="${mergeCells.length}">${mergeCells.join("")}</mergeCells>`
+      : "";
 
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-    `<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>` +
-    `<sheetViews><sheetView${tabSelectedAttr} workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
+    `<sheetPr>${tabColorXml}<pageSetUpPr fitToPage="1"/></sheetPr>` +
+    `<sheetViews><sheetView${tabSelectedAttr} workbookViewId="0"><pane ySplit="${headerRowNum}" topLeftCell="A${headerRowNum + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
     `<sheetFormatPr defaultRowHeight="20"/>` +
     `<cols>${colsXml}</cols>` +
     `<sheetData>${rowsXmlParts.join("")}</sheetData>` +
-    `<autoFilter ref="A1:${lastCol}${totalRows}"/>` +
+    mergeXml +
+    `<autoFilter ref="A${headerRowNum}:${lastCol}${totalRows}"/>` +
     `<pageMargins left="0.5" right="0.5" top="0.7" bottom="0.7" header="0.3" footer="0.3"/>` +
     `<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>` +
     `</worksheet>`
@@ -166,31 +275,72 @@ function buildStylesXml(): string {
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-    `<fonts count="2">` +
-    `<font><sz val="11"/><color rgb="FF1E293B"/><name val="Calibri"/></font>` +
-    `<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>` +
+    `<fonts count="11">` +
+    `<font><sz val="11"/><color rgb="FF1E293B"/><name val="Calibri"/></font>` + // 0: body
+    `<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>` + // 1: header white bold
+    `<font><b/><sz val="13"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>` + // 2: banner title white bold
+    `<font><i/><sz val="10"/><color rgb="FF1E3A8A"/><name val="Calibri"/></font>` + // 3: subtitle navy italic
+    `<font><b/><sz val="10"/><color rgb="FF166534"/><name val="Calibri"/></font>` + // 4: status green bold
+    `<font><b/><sz val="10"/><color rgb="FF92400E"/><name val="Calibri"/></font>` + // 5: status amber bold
+    `<font><b/><sz val="10"/><color rgb="FF991B1B"/><name val="Calibri"/></font>` + // 6: status red bold
+    `<font><b/><sz val="11"/><color rgb="FF334155"/><name val="Calibri"/></font>` + // 7: index/number bold
+    `<font><u/><sz val="10"/><color rgb="FF1D4ED8"/><name val="Calibri"/></font>` + // 8: url blue underline
+    `<font><i/><sz val="10"/><color rgb="FF065F46"/><name val="Calibri"/></font>` + // 9: subtitle emerald italic
+    `<font><i/><sz val="10"/><color rgb="FF92400E"/><name val="Calibri"/></font>` + // 10: subtitle amber italic
     `</fonts>` +
-    `<fills count="4">` +
-    `<fill><patternFill patternType="none"/></fill>` +
-    `<fill><patternFill patternType="gray125"/></fill>` +
-    `<fill><patternFill patternType="solid"><fgColor rgb="FF1B4086"/><bgColor indexed="64"/></patternFill></fill>` +
-    `<fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/><bgColor indexed="64"/></patternFill></fill>` +
+    `<fills count="14">` +
+    `<fill><patternFill patternType="none"/></fill>` + // 0: none
+    `<fill><patternFill patternType="gray125"/></fill>` + // 1: gray125 (reserved by Excel)
+    `<fill><patternFill patternType="solid"><fgColor rgb="FF1B4086"/><bgColor indexed="64"/></patternFill></fill>` + // 2: navy header
+    `<fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/><bgColor indexed="64"/></patternFill></fill>` + // 3: zebra soft blue
+    `<fill><patternFill patternType="solid"><fgColor rgb="FF0F295C"/><bgColor indexed="64"/></patternFill></fill>` + // 4: deep navy title
+    `<fill><patternFill patternType="solid"><fgColor rgb="FFDBEAFE"/><bgColor indexed="64"/></patternFill></fill>` + // 5: light blue subtitle
+    `<fill><patternFill patternType="solid"><fgColor rgb="FFDCFCE7"/><bgColor indexed="64"/></patternFill></fill>` + // 6: emerald status bg
+    `<fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/><bgColor indexed="64"/></patternFill></fill>` + // 7: amber status bg
+    `<fill><patternFill patternType="solid"><fgColor rgb="FFFEE2E2"/><bgColor indexed="64"/></patternFill></fill>` + // 8: rose status bg
+    `<fill><patternFill patternType="solid"><fgColor rgb="FF047857"/><bgColor indexed="64"/></patternFill></fill>` + // 9: emerald header
+    `<fill><patternFill patternType="solid"><fgColor rgb="FFB45309"/><bgColor indexed="64"/></patternFill></fill>` + // 10: amber header
+    `<fill><patternFill patternType="solid"><fgColor rgb="FF064E3B"/><bgColor indexed="64"/></patternFill></fill>` + // 11: deep emerald title
+    `<fill><patternFill patternType="solid"><fgColor rgb="FF78350F"/><bgColor indexed="64"/></patternFill></fill>` + // 12: deep amber title
+    `<fill><patternFill patternType="solid"><fgColor rgb="FFD1FAE5"/><bgColor indexed="64"/></patternFill></fill>` + // 13: light emerald subtitle
     `</fills>` +
-    `<borders count="2">` +
-    `<border><left/><right/><top/><bottom/><diagonal/></border>` +
-    `<border>` +
+    `<borders count="3">` +
+    `<border><left/><right/><top/><bottom/><diagonal/></border>` + // 0: none
+    `<border>` + // 1: standard cell thin border
     `<left style="thin"><color rgb="FFCBD5E1"/></left>` +
     `<right style="thin"><color rgb="FFCBD5E1"/></right>` +
     `<top style="thin"><color rgb="FFCBD5E1"/></top>` +
     `<bottom style="thin"><color rgb="FFCBD5E1"/></bottom>` +
     `<diagonal/>` +
     `</border>` +
+    `<border>` + // 2: header border with warm accent bottom
+    `<left style="thin"><color rgb="FF94A3B8"/></left>` +
+    `<right style="thin"><color rgb="FF94A3B8"/></right>` +
+    `<top style="thin"><color rgb="FF94A3B8"/></top>` +
+    `<bottom style="medium"><color rgb="FFF59E0B"/></bottom>` +
+    `<diagonal/>` +
+    `</border>` +
     `</borders>` +
     `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>` +
-    `<cellXfs count="3">` +
-    `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>` +
-    `<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>` +
-    `<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>` +
+    `<cellXfs count="18">` +
+    `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>` + // 0: body white
+    `<xf numFmtId="0" fontId="1" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>` + // 1: header navy
+    `<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>` + // 2: body zebra
+    `<xf numFmtId="0" fontId="2" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 3: title navy
+    `<xf numFmtId="0" fontId="3" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 4: subtitle navy
+    `<xf numFmtId="0" fontId="4" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` + // 5: status accepted
+    `<xf numFmtId="0" fontId="5" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` + // 6: status pending
+    `<xf numFmtId="0" fontId="6" fillId="8" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` + // 7: status rejected
+    `<xf numFmtId="0" fontId="7" fillId="0" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>` + // 8: centered bold white
+    `<xf numFmtId="0" fontId="7" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf>` + // 9: centered bold zebra
+    `<xf numFmtId="0" fontId="1" fillId="9" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>` + // 10: header emerald
+    `<xf numFmtId="0" fontId="1" fillId="10" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>` + // 11: header amber
+    `<xf numFmtId="0" fontId="8" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>` + // 12: url white
+    `<xf numFmtId="0" fontId="8" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>` + // 13: url zebra
+    `<xf numFmtId="0" fontId="2" fillId="11" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 14: title emerald
+    `<xf numFmtId="0" fontId="2" fillId="12" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 15: title amber
+    `<xf numFmtId="0" fontId="9" fillId="13" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 16: subtitle emerald
+    `<xf numFmtId="0" fontId="10" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>` + // 17: subtitle amber
     `</cellXfs>` +
     `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>` +
     `<dxfs count="0"/>` +
