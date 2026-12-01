@@ -388,6 +388,8 @@ export default function ApplyClientForm({
   }, [isSuccess]);
   const [invalidFields, setInvalidFields] = useState<Record<string, string>>({});
   const [showLeaveModal, setShowLeaveModal] = useState(false);
+  const [showMultiConfirmModal, setShowMultiConfirmModal] = useState(false);
+  const multiConfirmAcceptedRef = useRef(false);
   const [pendingTargetUrl, setPendingTargetUrl] = useState<string | null>(null);
   const isLeavingRef = useRef(false);
   const { error: showErrorToast, success: showSuccessToast } = useToast();
@@ -512,6 +514,16 @@ export default function ApplyClientForm({
   );
 
   const selectedItems = translatedItems.filter((it) => selectedItemIds.includes(it.id));
+  const existingAppliedItemNames = React.useMemo(
+    () =>
+      translatedItems
+        .filter((it) => appliedItemSet.has(it.id))
+        .map((it) => it.name),
+    [translatedItems, appliedItemSet]
+  );
+  const isMultiCompetition =
+    !isVolunteer &&
+    (existingAppliedItemNames.length > 0 || selectedItems.length > 1);
   const activeExtraFields = selectedItems.flatMap((it) => it.extra_fields || []);
   const allActiveFields = [...fields, ...activeExtraFields].filter(isAnswerableFormField);
   const hasAnyItemExtraFields = translatedItems.some((it) => (it.extra_fields || []).length > 0);
@@ -962,6 +974,12 @@ export default function ApplyClientForm({
       showErrorToast(t("errCaptchaRequired"));
       return;
     }
+
+    if (isMultiCompetition && !multiConfirmAcceptedRef.current) {
+      setShowMultiConfirmModal(true);
+      return;
+    }
+    multiConfirmAcceptedRef.current = false;
 
     setIsSubmitting(true);
     setInvalidFields({});
@@ -2036,6 +2054,32 @@ export default function ApplyClientForm({
                       <FiAlertCircle size={14} /> {itemError}
                     </div>
                   )}
+
+                  {isMultiCompetition && (
+                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-start gap-2.5 text-xs leading-relaxed">
+                      <FiAlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        {existingAppliedItemNames.length > 0 ? (
+                          <p className="font-bold">
+                            {locale === "en"
+                              ? `You are already registered in another competition: ${existingAppliedItemNames.join(", ")}`
+                              : `Kamu sudah terdaftar di cabang lomba lain: ${existingAppliedItemNames.join(", ")}`}
+                          </p>
+                        ) : (
+                          <p className="font-bold">
+                            {locale === "en"
+                              ? `You selected ${selectedItems.length} competitions at once.`
+                              : `Kamu memilih ${selectedItems.length} cabang lomba sekaligus.`}
+                          </p>
+                        )}
+                        <p className="text-[11px] text-amber-900/90">
+                          {locale === "en"
+                            ? "Please make sure you can manage your time. Any schedule conflict between competitions is not the committee's responsibility."
+                            : "Yakin ingin ikut cabang lomba tambahan? Apabila terjadi bentrok jadwal pertandingan antar cabang lomba, hal tersebut di luar tanggung jawab panitia."}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2353,6 +2397,83 @@ export default function ApplyClientForm({
           )}
         </div>
       </div>
+
+      {/* Modal Konfirmasi Daftar Lebih dari 1 Cabang Lomba (Peringatan Bentrok Jadwal) */}
+      <AnimatePresence>
+        {showMultiConfirmModal && (
+          <div className="fixed inset-0 z-[115] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: 10 }}
+              transition={{ duration: 0.2, ease: "easeOut" }}
+              className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-surface border border-amber-300/70 rounded-2xl sm:rounded-3xl shadow-2xl p-5 sm:p-7 relative text-center"
+            >
+              <div className="relative mx-auto w-14 h-14 mb-4 flex items-center justify-center">
+                <div className="w-14 h-14 rounded-2xl bg-amber-100 text-amber-600 border border-amber-300 flex items-center justify-center">
+                  <FiAlertTriangle size={26} />
+                </div>
+              </div>
+
+              <h3 className="font-black text-base sm:text-lg text-on-surface tracking-tight">
+                {locale === "en"
+                  ? "Confirm Multiple Competition Registration"
+                  : "Yakin Ingin Ikut Lebih dari 1 Lomba?"}
+              </h3>
+
+              <div className="mt-3 text-left p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2">
+                {existingAppliedItemNames.length > 0 && (
+                  <div>
+                    <p className="font-bold text-[11px] uppercase tracking-wider text-amber-800">
+                      {locale === "en" ? "Already Registered:" : "Sudah Terdaftar Sebelumnya:"}
+                    </p>
+                    <p className="font-semibold mt-0.5">{existingAppliedItemNames.join(", ")}</p>
+                  </div>
+                )}
+                {selectedItems.length > 0 && (
+                  <div>
+                    <p className="font-bold text-[11px] uppercase tracking-wider text-amber-800">
+                      {locale === "en" ? "Registering Now:" : "Akan Didaftarkan Sekarang:"}
+                    </p>
+                    <p className="font-semibold mt-0.5">
+                      {selectedItems.map((it) => it.name).join(", ")}
+                    </p>
+                  </div>
+                )}
+                <p className="pt-1.5 border-t border-amber-200/80 leading-relaxed font-medium text-amber-900">
+                  {locale === "en"
+                    ? "Note: Any schedule clash between competitions is not the committee's responsibility. Please proceed only if you are ready to manage your schedule."
+                    : "Perhatian: Apabila terjadi bentrok jadwal pertandingan antar cabang lomba, hal tersebut tidak menjadi tanggung jawab panitia. Lanjutkan hanya jika kamu siap mengatur jadwalmu."}
+                </p>
+              </div>
+
+              <div className="flex flex-col-reverse sm:flex-row gap-2.5 mt-5">
+                <button
+                  type="button"
+                  onClick={() => setShowMultiConfirmModal(false)}
+                  className="flex-1 py-3 px-4 rounded-xl border border-outline-variant/50 hover:bg-surface-variant/30 text-on-surface text-xs sm:text-sm font-bold transition-all cursor-pointer"
+                >
+                  {locale === "en" ? "Review Again" : "Cek Lagi"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    multiConfirmAcceptedRef.current = true;
+                    setShowMultiConfirmModal(false);
+                    const fakeEvent = {
+                      preventDefault: () => {},
+                    } as React.FormEvent;
+                    void handleSubmit(fakeEvent);
+                  }}
+                  className="flex-1 py-3 px-4 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs sm:text-sm font-bold transition-all shadow-md cursor-pointer"
+                >
+                  {locale === "en" ? "Yes, I Understand & Submit" : "Ya, Paham & Kirim"}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Modal Konfirmasi Keluar Saat Mengisi Form */}
       <AnimatePresence>

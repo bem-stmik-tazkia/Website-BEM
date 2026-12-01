@@ -42,6 +42,102 @@ function parseTimeRangeParts(raw?: string | null): { start: string; end: string 
   };
 }
 
+function SlotTagListEditor({
+  label,
+  values,
+  onChange,
+  placeholder,
+  presetLabel,
+  presetValues,
+}: {
+  label: string;
+  values: string[];
+  onChange: (next: string[]) => void;
+  placeholder: string;
+  presetLabel: string;
+  presetValues: string[];
+}) {
+  const [draft, setDraft] = useState("");
+
+  const addFromDraft = () => {
+    const parts = draft
+      .split(",")
+      .map((s) => s.replace(/:/g, " ").replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+    if (parts.length === 0) return;
+    const seen = new Set(values.map((v) => v.toLowerCase()));
+    const next = [...values];
+    for (const p of parts) {
+      if (!seen.has(p.toLowerCase()) && next.length < 12) {
+        seen.add(p.toLowerCase());
+        next.push(p);
+      }
+    }
+    onChange(next);
+    setDraft("");
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-[11px] font-bold text-on-surface block">{label}</label>
+        <button
+          type="button"
+          onClick={() => onChange([...presetValues])}
+          className="text-[10px] font-bold text-primary bg-primary/10 hover:bg-primary/15 px-2 py-0.5 rounded-md transition-colors"
+        >
+          Preset: {presetLabel}
+        </button>
+      </div>
+
+      {values.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {values.map((val, vIdx) => (
+            <span
+              key={`${val}-${vIdx}`}
+              className="inline-flex items-center gap-1 text-xs font-bold bg-indigo-50 text-indigo-900 border border-indigo-200 px-2.5 py-1 rounded-lg"
+            >
+              <span>{val}</span>
+              <button
+                type="button"
+                onClick={() => onChange(values.filter((_, i) => i !== vIdx))}
+                className="text-indigo-500 hover:text-red-600 transition-colors ml-0.5 font-extrabold"
+                title={`Hapus ${val}`}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="flex items-center gap-1.5">
+        <input
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              addFromDraft();
+            }
+          }}
+          placeholder={placeholder}
+          className="flex-1 min-w-0 bg-background border border-outline-variant/50 rounded-lg px-3 py-1.5 text-xs focus:border-primary outline-none"
+        />
+        <button
+          type="button"
+          onClick={addFromDraft}
+          disabled={!draft.trim()}
+          className="shrink-0 inline-flex items-center gap-1 text-xs font-bold bg-primary text-white px-2.5 py-1.5 rounded-lg hover:bg-primary/90 disabled:opacity-40 transition-colors"
+        >
+          <FiPlus size={12} /> Tambah
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function WibDateTimeField({
   mode = "close",
   value,
@@ -1872,42 +1968,26 @@ export default function KegiatanFormPage() {
                                           )}
 
                                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                            <div className="space-y-1">
-                                              <label className="text-[11px] font-bold text-on-surface block">
-                                                Daftar Angkatan (pisahkan koma)
-                                              </label>
-                                              <input
-                                                type="text"
-                                                value={rules.angkatan_options.join(", ")}
-                                                onChange={(e) => {
-                                                  const list = e.target.value
-                                                    .split(",")
-                                                    .map((s) => s.trim())
-                                                    .filter(Boolean);
-                                                  updateRules({ ...rules, angkatan_options: list });
-                                                }}
-                                                placeholder="2023, 2024, 2025"
-                                                className="w-full bg-background border border-outline-variant/50 rounded-lg px-3 py-1.5 text-xs focus:border-primary outline-none"
-                                              />
-                                            </div>
-                                            <div className="space-y-1">
-                                              <label className="text-[11px] font-bold text-on-surface block">
-                                                Daftar Jurusan / Kelas (pisahkan koma)
-                                              </label>
-                                              <input
-                                                type="text"
-                                                value={rules.jurusan_options.join(", ")}
-                                                onChange={(e) => {
-                                                  const list = e.target.value
-                                                    .split(",")
-                                                    .map((s) => s.trim())
-                                                    .filter(Boolean);
-                                                  updateRules({ ...rules, jurusan_options: list });
-                                                }}
-                                                placeholder="TI, SI"
-                                                className="w-full bg-background border border-outline-variant/50 rounded-lg px-3 py-1.5 text-xs focus:border-primary outline-none"
-                                              />
-                                            </div>
+                                            <SlotTagListEditor
+                                              label="Daftar Angkatan"
+                                              values={rules.angkatan_options}
+                                              onChange={(list) =>
+                                                updateRules({ ...rules, angkatan_options: list })
+                                              }
+                                              placeholder="Ketik angkatan (cth: 2024) lalu Enter"
+                                              presetLabel="2023, 2024, 2025"
+                                              presetValues={["2023", "2024", "2025"]}
+                                            />
+                                            <SlotTagListEditor
+                                              label="Daftar Jurusan / Kelas"
+                                              values={rules.jurusan_options}
+                                              onChange={(list) =>
+                                                updateRules({ ...rules, jurusan_options: list })
+                                              }
+                                              placeholder="Ketik jurusan (cth: TI / SI) lalu Enter"
+                                              presetLabel="TI, SI"
+                                              presetValues={["TI", "SI"]}
+                                            />
                                           </div>
 
                                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
