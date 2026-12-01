@@ -1114,8 +1114,11 @@ test("resolveSlotAllocation enforces mandatory class slot first, extra slots, mi
     false
   );
 
-  // 7) Per-angkatan mixed team restriction
-  const restrictedMixed = { ...rules, mixed_allowed_angkatan: ["2023"] };
+  // 7) Per-angkatan mixed team restriction:
+  //    - 2023 allowed in mandatory slot
+  //    - 2024 blocked when no mandatory slot in 2024 is filled yet
+  //    - 2024 allowed in Slot Tambahan once at least 1 mandatory slot in 2024 is filled (leaving SI mandatory untouched)
+  const restrictedMixed = { ...rules, mixed_allowed_angkatan: ["2023"], max_extra_per_angkatan: 0 };
   assert.equal(
     resolveSlotAllocation({
       rules: restrictedMixed,
@@ -1137,5 +1140,16 @@ test("resolveSlotAllocation enforces mandatory class slot first, extra slots, mi
       jurusan: MIXED_JURUSAN_VALUE,
     }),
     { kind: "blocked", reason: "invalid" }
+  );
+  assert.deepEqual(
+    resolveSlotAllocation({
+      rules: restrictedMixed,
+      quota: 8,
+      counts: { "wajib:2024:TI": 1 },
+      totalActive: 1,
+      angkatan: "2024",
+      jurusan: MIXED_JURUSAN_VALUE,
+    }),
+    { kind: "tambahan", bucket: "tambahan:2024", angkatan: "2024", released: false }
   );
 });

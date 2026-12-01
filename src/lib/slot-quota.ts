@@ -59,8 +59,10 @@ export function normalizeSlotQuotaRules(raw: unknown): SlotQuotaRules | null {
       ? Math.max(1, Math.min(20, Math.floor(r.per_class_quota)))
       : 1;
   const maxExtra =
-    typeof r.max_extra_per_angkatan === "number" && Number.isFinite(r.max_extra_per_angkatan)
-      ? Math.max(0, Math.min(50, Math.floor(r.max_extra_per_angkatan)))
+    typeof r.max_extra_per_angkatan === "number" &&
+    Number.isFinite(r.max_extra_per_angkatan) &&
+    Math.floor(r.max_extra_per_angkatan) > 0
+      ? Math.min(50, Math.floor(r.max_extra_per_angkatan))
       : null;
   let releaseAt: string | null = null;
   if (typeof r.release_at === "string" && r.release_at.trim()) {
@@ -95,6 +97,26 @@ export function isMixedAllowedForAngkatan(
   if (list.length === 0) return true;
   if (!angkatan) return false;
   return list.includes(angkatan);
+}
+
+/**
+ * Mengembalikan true jika opsi "Campuran" boleh tampil/dipilih untuk `angkatan` ini:
+ * - Diperbolehkan untuk jatah wajib (isMixedAllowedForAngkatan), ATAU
+ * - allow_mixed aktif dan angkatan ini sudah mengisi minimal 1 jatah wajib (atau fase wajib dilepas),
+ *   sehingga bisa mendaftar tim campuran ke Slot Tambahan (Rebutan).
+ */
+export function isMixedOptionAvailable(
+  rules: SlotQuotaRules,
+  angkatan: string | null | undefined,
+  counts: Record<string, number>,
+  now: Date = new Date()
+): boolean {
+  if (!rules.allow_mixed || !angkatan) return false;
+  if (isMixedAllowedForAngkatan(rules, angkatan)) return true;
+  if (isSlotReleased(rules, now)) return true;
+  return rules.jurusan_options.some(
+    (j) => (counts[getWajibBucketKey(angkatan, j)] || 0) >= rules.per_class_quota
+  );
 }
 
 export function isSlotRulesActive(rules?: SlotQuotaRules | null): rules is SlotQuotaRules {
@@ -162,8 +184,13 @@ export function resolveSlotAllocation(params: {
   const now = params.now ?? new Date();
   const isMixed = jurusan === MIXED_JURUSAN_VALUE;
 
+  const mixedAllowedInWajib = isMixedAllowedForAngkatan(rules, angkatan);
   if (!rules.angkatan_options.includes(angkatan)) return { kind: "blocked", reason: "invalid" };
-  if (isMixed ? !isMixedAllowedForAngkatan(rules, angkatan) : !rules.jurusan_options.includes(jurusan)) {
+  if (
+    isMixed
+      ? !isMixedOptionAvailable(rules, angkatan, counts, now)
+      : !rules.jurusan_options.includes(jurusan)
+  ) {
     return { kind: "blocked", reason: "invalid" };
   }
   if (typeof quota === "number" && totalActive >= quota) {
@@ -171,11 +198,14 @@ export function resolveSlotAllocation(params: {
   }
 
   // 1) Jatah wajib kelas sendiri selalu didahulukan
-  const candidates = isMixed ? rules.jurusan_options : [jurusan];
-  for (const j of candidates) {
-    const key = getWajibBucketKey(angkatan, j);
-    if ((counts[key] || 0) < rules.per_class_quota) {
-      return { kind: "wajib", bucket: key, angkatan, jurusan: j };
+  //    (Jika Campuran tidak diizinkan mengisi jatah wajib angkatan ini, langsung masuk jalur Slot Tambahan)
+  if (!isMixed || mixedAllowedInWajib) {
+    const candidates = isMixed ? rules.jurusan_options : [jurusan];
+    for (const j of candidates) {
+      const key = getWajibBucketKey(angkatan, j);
+      if ((counts[key] || 0) < rules.per_class_quota) {
+        return { kind: "wajib", bucket: key, angkatan, jurusan: j };
+      }
     }
   }
 
@@ -191,10 +221,14 @@ export function resolveSlotAllocation(params: {
   }
 
   const tambahanKey = getTambahanBucketKey(angkatan);
+  const effectiveMaxExtra =
+    typeof rules.max_extra_per_angkatan === "number" && rules.max_extra_per_angkatan > 0
+      ? rules.max_extra_per_angkatan
+      : null;
   if (
     !released &&
-    rules.max_extra_per_angkatan !== null &&
-    (counts[tambahanKey] || 0) >= rules.max_extra_per_angkatan
+    effectiveMaxExtra !== null &&
+    (counts[tambahanKey] || 0) >= effectiveMaxExtra
   ) {
     return { kind: "blocked", reason: "angkatan_extra_limit", angkatan };
   }

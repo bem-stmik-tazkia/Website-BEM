@@ -52,7 +52,7 @@ import {
   SLOT_ANGKATAN_FIELD_ID,
   SLOT_JURUSAN_FIELD_ID,
   getWajibBucketKey,
-  isMixedAllowedForAngkatan,
+  isMixedOptionAvailable,
   isSlotRuleFieldId,
   isSlotRulesActive,
   resolveSlotAllocation,
@@ -2185,6 +2185,10 @@ export default function ApplyClientForm({
                               <div className="flex flex-wrap gap-2">
                                 {rules.angkatan_options.map((ang) => {
                                   const active = selectedAngkatan === ang;
+                                  const hasPrefix = /^(angkatan|batch)\b/i.test(ang.trim());
+                                  const displayAng = hasPrefix
+                                    ? ang
+                                    : t("slotBatchLabel", { batch: ang });
                                   return (
                                     <button
                                       key={ang}
@@ -2193,7 +2197,7 @@ export default function ApplyClientForm({
                                         handleChange(SLOT_ANGKATAN_FIELD_ID, ang);
                                         if (
                                           selectedJurusan === MIXED_JURUSAN_VALUE &&
-                                          !isMixedAllowedForAngkatan(rules, ang)
+                                          !isMixedOptionAvailable(rules, ang, counts)
                                         ) {
                                           handleChange(SLOT_JURUSAN_FIELD_ID, "");
                                         }
@@ -2204,7 +2208,7 @@ export default function ApplyClientForm({
                                           : "bg-background text-on-surface border-outline-variant/60 hover:border-primary/60"
                                       }`}
                                     >
-                                      {t("slotBatchLabel", { batch: ang })}
+                                      {displayAng}
                                     </button>
                                   );
                                 })}
@@ -2253,7 +2257,7 @@ export default function ApplyClientForm({
                                   );
                                 })}
 
-                                {isMixedAllowedForAngkatan(rules, selectedAngkatan) && (
+                                {isMixedOptionAvailable(rules, selectedAngkatan, counts) && (
                                   <button
                                     type="button"
                                     onClick={() =>

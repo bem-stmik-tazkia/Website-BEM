@@ -2032,21 +2032,23 @@ export default function KegiatanFormPage() {
                                               </label>
                                               <input
                                                 type="number"
-                                                min={0}
+                                                min={1}
                                                 max={20}
                                                 value={
-                                                  rules.max_extra_per_angkatan === null
+                                                  rules.max_extra_per_angkatan === null ||
+                                                  rules.max_extra_per_angkatan <= 0
                                                     ? ""
                                                     : rules.max_extra_per_angkatan
                                                 }
                                                 onChange={(e) => {
                                                   const v = e.target.value.trim();
+                                                  const parsed = parseInt(v, 10);
                                                   updateRules({
                                                     ...rules,
                                                     max_extra_per_angkatan:
-                                                      v === ""
+                                                      v === "" || !Number.isFinite(parsed) || parsed <= 0
                                                         ? null
-                                                        : Math.max(0, parseInt(v, 10) || 0),
+                                                        : parsed,
                                                   });
                                                 }}
                                                 placeholder="Bebas (rebutan)"
