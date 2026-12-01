@@ -1056,6 +1056,8 @@
     "slotBlockedExtraLocked": "Slot tambahan belum dibuka — menunggu seluruh jatah wajib kelas terisi atau dilepas panitia.",
     "slotBlockedAngkatanLimit": "Angkatan {batch} sudah mencapai batas maksimal tim tambahan ({max} tim).",
     "slotBlockedExtraFull": "Semua slot tambahan pada cabang ini sudah terisi penuh.",
+    "slotBlockedExtraPerJurusanOnly": "Slot tambahan pada cabang ini hanya untuk tim per jurusan (tidak boleh campuran).",
+    "slotBlockedExtraMixedOnly": "Slot tambahan pada cabang ini hanya untuk tim campuran antar jurusan.",
     "slotErrSelectBatchMajor": "Silakan pilih Angkatan & Jurusan tim kamu pada cabang {item}."
   },
   "NewsDetail": {

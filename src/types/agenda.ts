@@ -65,10 +65,15 @@ export interface SlotQuotaRules {
   /** after_own_class: tambahan terbuka begitu jatah wajib kelas sendiri penuh.
    *  after_all_classes: tambahan terbuka setelah SEMUA jatah wajib penuh / dilepas. */
   extra_mode: "after_own_class" | "after_all_classes";
+  /** Aturan jenis tim yang boleh masuk Slot Tambahan (Rebutan):
+   *  - "any": Bebas (Per Jurusan maupun Campuran) [default]
+   *  - "per_jurusan": Hanya tim per jurusan (TI / SI), tidak boleh Campuran
+   *  - "mixed_only": Hanya tim Campuran */
+  extra_team_mode?: "any" | "per_jurusan" | "mixed_only";
   max_extra_per_angkatan: number | null;
   allow_mixed: boolean;
-  /** Jika diisi (tidak kosong), hanya angkatan di daftar ini yang boleh memilih Campuran.
-   *  Jika kosong/undefined dan allow_mixed=true, semua angkatan boleh memilih Campuran. */
+  /** Jika diisi (tidak kosong), hanya angkatan di daftar ini yang boleh memilih Campuran di Jatah Wajib.
+   *  Jika kosong/undefined dan allow_mixed=true, semua angkatan boleh memilih Campuran di Jatah Wajib. */
   mixed_allowed_angkatan?: string[];
   /** Batas waktu fase wajib (ISO, WIB). Setelah lewat, jatah wajib yang kosong otomatis dilepas. */
   release_at: string | null;

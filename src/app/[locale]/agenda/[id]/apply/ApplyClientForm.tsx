@@ -830,9 +830,13 @@ export default function ApplyClientForm({
                     batch: angkatanVal,
                     max: item.quota_rules.max_extra_per_angkatan ?? 0,
                   })
-                : alloc.reason === "extra_full"
-                  ? t("slotBlockedExtraFull")
-                  : t("slotErrSelectBatchMajor", { item: item.name });
+                : alloc.reason === "extra_per_jurusan_only"
+                  ? t("slotBlockedExtraPerJurusanOnly")
+                  : alloc.reason === "extra_mixed_only"
+                    ? t("slotBlockedExtraMixedOnly")
+                    : alloc.reason === "extra_full"
+                      ? t("slotBlockedExtraFull")
+                      : t("slotErrSelectBatchMajor", { item: item.name });
         showErrorToast(errText);
         document
           .getElementById(`slot-rule-box-${item.id}`)
@@ -2330,7 +2334,11 @@ export default function ApplyClientForm({
                                                 batch: selectedAngkatan,
                                                 max: rules.max_extra_per_angkatan ?? 0,
                                               })
-                                            : t("slotBlockedExtraFull")}
+                                            : alloc.reason === "extra_per_jurusan_only"
+                                              ? t("slotBlockedExtraPerJurusanOnly")
+                                              : alloc.reason === "extra_mixed_only"
+                                                ? t("slotBlockedExtraMixedOnly")
+                                                : t("slotBlockedExtraFull")}
                                     </strong>
                                   </p>
                                 )}

@@ -1056,6 +1056,8 @@
     "slotBlockedExtraLocked": "Les places supplémentaires ne sont pas encore ouvertes.",
     "slotBlockedAngkatanLimit": "La promotion {batch} a atteint la limite maximale d’équipes supplémentaires ({max}).",
     "slotBlockedExtraFull": "Toutes les places supplémentaires sont complètes.",
+    "slotBlockedExtraPerJurusanOnly": "Les places supplémentaires sont réservées aux équipes d'une seule filière (équipes mixtes non autorisées).",
+    "slotBlockedExtraMixedOnly": "Les places supplémentaires sont réservées aux équipes mixtes entre filières.",
     "slotErrSelectBatchMajor": "Veuillez sélectionner la promotion et la filière pour {item}."
   },
   "NewsDetail": {

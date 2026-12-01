@@ -25,6 +25,7 @@ export const DEFAULT_SLOT_QUOTA_RULES: SlotQuotaRules = {
   jurusan_options: ["TI", "SI"],
   per_class_quota: 1,
   extra_mode: "after_own_class",
+  extra_team_mode: "any",
   max_extra_per_angkatan: 1,
   allow_mixed: true,
   release_at: null,
@@ -72,18 +73,33 @@ export function normalizeSlotQuotaRules(raw: unknown): SlotQuotaRules | null {
   const mixedAllowed = cleanOptionList(r.mixed_allowed_angkatan).filter((a) =>
     angkatan.includes(a)
   );
+  const extraTeamMode: "any" | "per_jurusan" | "mixed_only" =
+    r.extra_team_mode === "per_jurusan"
+      ? "per_jurusan"
+      : r.extra_team_mode === "mixed_only"
+        ? "mixed_only"
+        : "any";
   return {
     enabled: Boolean(r.enabled) && angkatan.length > 0 && jurusan.length > 0,
     angkatan_options: angkatan,
     jurusan_options: jurusan,
     per_class_quota: per,
     extra_mode: r.extra_mode === "after_all_classes" ? "after_all_classes" : "after_own_class",
+    extra_team_mode: extraTeamMode,
     max_extra_per_angkatan: maxExtra,
     allow_mixed: r.allow_mixed !== false,
     mixed_allowed_angkatan: mixedAllowed,
     release_at: releaseAt,
     released: Boolean(r.released),
   };
+}
+
+export function getExtraTeamMode(
+  rules: SlotQuotaRules
+): "any" | "per_jurusan" | "mixed_only" {
+  if (rules.extra_team_mode === "per_jurusan") return "per_jurusan";
+  if (rules.extra_team_mode === "mixed_only") return "mixed_only";
+  return "any";
 }
 
 export function isMixedAllowedForAngkatan(
@@ -102,8 +118,9 @@ export function isMixedAllowedForAngkatan(
 /**
  * Mengembalikan true jika opsi "Campuran" boleh tampil/dipilih untuk `angkatan` ini:
  * - Diperbolehkan untuk jatah wajib (isMixedAllowedForAngkatan), ATAU
- * - allow_mixed aktif dan angkatan ini sudah mengisi minimal 1 jatah wajib (atau fase wajib dilepas),
- *   sehingga bisa mendaftar tim campuran ke Slot Tambahan (Rebutan).
+ * - extra_team_mode memperbolehkan Campuran ("any" / "mixed_only") dan angkatan ini
+ *   sudah mengisi minimal 1 jatah wajib (atau fase wajib dilepas), sehingga bisa
+ *   mendaftar tim campuran ke Slot Tambahan (Rebutan).
  */
 export function isMixedOptionAvailable(
   rules: SlotQuotaRules,
@@ -111,8 +128,10 @@ export function isMixedOptionAvailable(
   counts: Record<string, number>,
   now: Date = new Date()
 ): boolean {
-  if (!rules.allow_mixed || !angkatan) return false;
+  if (!angkatan) return false;
   if (isMixedAllowedForAngkatan(rules, angkatan)) return true;
+  const extraTeamMode = getExtraTeamMode(rules);
+  if (extraTeamMode === "per_jurusan") return false;
   if (isSlotReleased(rules, now)) return true;
   return rules.jurusan_options.some(
     (j) => (counts[getWajibBucketKey(angkatan, j)] || 0) >= rules.per_class_quota
@@ -163,7 +182,9 @@ export type SlotAllocation =
         | "total_full"
         | "extra_locked_all"
         | "extra_full"
-        | "angkatan_extra_limit";
+        | "angkatan_extra_limit"
+        | "extra_per_jurusan_only"
+        | "extra_mixed_only";
       angkatan?: string;
     };
 
@@ -210,6 +231,14 @@ export function resolveSlotAllocation(params: {
   }
 
   // 2) Jatah wajib kelasnya penuh → Slot Tambahan
+  const extraTeamMode = getExtraTeamMode(rules);
+  if (isMixed && extraTeamMode === "per_jurusan") {
+    return { kind: "blocked", reason: "extra_per_jurusan_only", angkatan };
+  }
+  if (!isMixed && extraTeamMode === "mixed_only") {
+    return { kind: "blocked", reason: "extra_mixed_only", angkatan };
+  }
+
   const released = isSlotReleased(rules, now);
   if (rules.extra_mode === "after_all_classes" && !released) {
     const allFull = rules.angkatan_options.every((a) =>
@@ -278,7 +307,9 @@ export function buildSlotRuleFields(rules: SlotQuotaRules): DynamicFormField[] {
       placeholder: "Pilih jurusan tim kamu",
       options: [
         ...rules.jurusan_options,
-        ...(rules.allow_mixed ? [MIXED_JURUSAN_VALUE] : []),
+        ...(rules.allow_mixed || getExtraTeamMode(rules) !== "per_jurusan"
+          ? [MIXED_JURUSAN_VALUE]
+          : []),
       ],
     },
   ];

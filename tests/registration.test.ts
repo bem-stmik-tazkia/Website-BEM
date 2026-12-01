@@ -1152,4 +1152,43 @@ test("resolveSlotAllocation enforces mandatory class slot first, extra slots, mi
     }),
     { kind: "tambahan", bucket: "tambahan:2024", angkatan: "2024", released: false }
   );
+
+  // 8) extra_team_mode controls allowed team types in Slot Tambahan:
+  //    - per_jurusan: blocks Campuran in Slot Tambahan
+  const extraPerJurusan = { ...rules, extra_team_mode: "per_jurusan" as const };
+  assert.deepEqual(
+    resolveSlotAllocation({
+      rules: extraPerJurusan,
+      quota: 8,
+      counts: { "wajib:2024:TI": 1, "wajib:2024:SI": 1 },
+      totalActive: 2,
+      angkatan: "2024",
+      jurusan: MIXED_JURUSAN_VALUE,
+    }),
+    { kind: "blocked", reason: "extra_per_jurusan_only", angkatan: "2024" }
+  );
+  //    - mixed_only: blocks single-major in Slot Tambahan, allows Campuran
+  const extraMixedOnly = { ...rules, extra_team_mode: "mixed_only" as const };
+  assert.deepEqual(
+    resolveSlotAllocation({
+      rules: extraMixedOnly,
+      quota: 8,
+      counts: { "wajib:2024:TI": 1 },
+      totalActive: 1,
+      angkatan: "2024",
+      jurusan: "TI",
+    }),
+    { kind: "blocked", reason: "extra_mixed_only", angkatan: "2024" }
+  );
+  assert.equal(
+    resolveSlotAllocation({
+      rules: { ...extraMixedOnly, allow_mixed: false },
+      quota: 8,
+      counts: { "wajib:2024:TI": 1 },
+      totalActive: 1,
+      angkatan: "2024",
+      jurusan: MIXED_JURUSAN_VALUE,
+    }).kind,
+    "tambahan"
+  );
 });

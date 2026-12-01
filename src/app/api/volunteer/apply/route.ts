@@ -371,13 +371,21 @@ export async function POST(req: Request) {
                   ? locale === "en"
                     ? `Batch ${angkatanVal} has reached the maximum extra team limit (${rules.max_extra_per_angkatan}) for "${item.name}".`
                     : `Angkatan ${angkatanVal} sudah mencapai batas maksimal tim tambahan (${rules.max_extra_per_angkatan} tim) pada "${item.name}".`
-                  : alloc.reason === "extra_full"
+                  : alloc.reason === "extra_per_jurusan_only"
                     ? locale === "en"
-                      ? `All extra slots for "${item.name}" are full.`
-                      : `Semua slot tambahan untuk "${item.name}" sudah terisi penuh.`
-                    : locale === "en"
-                      ? `Invalid batch/major selection for "${item.name}".`
-                      : `Pilihan angkatan / jurusan pada "${item.name}" tidak valid.`;
+                      ? `Extra slots for "${item.name}" are only for single-major teams (mixed teams are not allowed).`
+                      : `Slot tambahan untuk "${item.name}" hanya untuk tim per jurusan (tidak boleh tim campuran).`
+                    : alloc.reason === "extra_mixed_only"
+                      ? locale === "en"
+                        ? `Extra slots for "${item.name}" are only for mixed-major teams.`
+                        : `Slot tambahan untuk "${item.name}" hanya untuk tim campuran antar jurusan.`
+                      : alloc.reason === "extra_full"
+                        ? locale === "en"
+                          ? `All extra slots for "${item.name}" are full.`
+                          : `Semua slot tambahan untuk "${item.name}" sudah terisi penuh.`
+                        : locale === "en"
+                          ? `Invalid batch/major selection for "${item.name}".`
+                          : `Pilihan angkatan / jurusan pada "${item.name}" tidak valid.`;
           return NextResponse.json(
             { error: msg },
             { status: alloc.reason === "invalid" ? 400 : 409, headers: rateLimitResult.headers }
@@ -434,6 +442,28 @@ export async function POST(req: Request) {
               locale === "en"
                 ? "Extra slots are not open yet while mandatory class slots remain open."
                 : "Slot tambahan belum dibuka (menunggu seluruh jatah wajib kelas terisi).",
+          },
+          { status: 409, headers: rateLimitResult.headers }
+        );
+      }
+      if (msg.includes("SLOT_EXTRA_PER_JURUSAN_ONLY")) {
+        return NextResponse.json(
+          {
+            error:
+              locale === "en"
+                ? "Extra slots for this competition are only for single-major teams."
+                : "Slot tambahan untuk cabang ini hanya untuk tim per jurusan (tidak boleh campuran).",
+          },
+          { status: 409, headers: rateLimitResult.headers }
+        );
+      }
+      if (msg.includes("SLOT_EXTRA_MIXED_ONLY")) {
+        return NextResponse.json(
+          {
+            error:
+              locale === "en"
+                ? "Extra slots for this competition are only for mixed-major teams."
+                : "Slot tambahan untuk cabang ini hanya untuk tim campuran antar jurusan.",
           },
           { status: 409, headers: rateLimitResult.headers }
         );

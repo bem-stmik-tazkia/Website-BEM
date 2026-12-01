@@ -2004,7 +2004,7 @@ export default function KegiatanFormPage() {
                                             />
                                           </div>
 
-                                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                                             <div className="space-y-1">
                                               <label className="text-[11px] font-bold text-on-surface block">
                                                 Jatah Wajib per Kelas
@@ -2080,6 +2080,43 @@ export default function KegiatanFormPage() {
                                                 </option>
                                               </select>
                                             </div>
+                                            <div className="space-y-1">
+                                              <label className="text-[11px] font-bold text-on-surface block">
+                                                Jenis Tim di Slot Tambahan
+                                              </label>
+                                              <select
+                                                value={rules.extra_team_mode || "any"}
+                                                onChange={(e) =>
+                                                  updateRules({
+                                                    ...rules,
+                                                    extra_team_mode:
+                                                      e.target.value === "per_jurusan"
+                                                        ? "per_jurusan"
+                                                        : e.target.value === "mixed_only"
+                                                          ? "mixed_only"
+                                                          : "any",
+                                                  })
+                                                }
+                                                className="w-full bg-background border border-outline-variant/50 rounded-lg px-2.5 py-1.5 text-xs focus:border-primary outline-none"
+                                              >
+                                                <option value="any">
+                                                  Bebas (Per Jurusan / Campuran)
+                                                </option>
+                                                <option value="per_jurusan">
+                                                  Hanya Per Jurusan (1 jurusan)
+                                                </option>
+                                                <option value="mixed_only">
+                                                  Hanya Tim Campuran
+                                                </option>
+                                              </select>
+                                              <p className="text-[10px] text-on-surface-variant leading-snug">
+                                                {(rules.extra_team_mode || "any") === "any"
+                                                  ? "Semua angkatan bebas pilih Per Jurusan atau Campuran saat ambil Slot Tambahan."
+                                                  : rules.extra_team_mode === "per_jurusan"
+                                                    ? "Slot Tambahan hanya untuk tim 1 jurusan (tidak boleh Campuran)."
+                                                    : "Slot Tambahan khusus tim Campuran antar jurusan."}
+                                              </p>
+                                            </div>
                                           </div>
 
                                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start pt-1">
@@ -2096,13 +2133,13 @@ export default function KegiatanFormPage() {
                                                   }
                                                   className="w-4 h-4 text-primary rounded"
                                                 />
-                                                Izinkan Tim Campuran antar jurusan (dalam 1 angkatan)
+                                                Izinkan Tim Campuran di Jatah Wajib (antar jurusan, 1 angkatan)
                                               </label>
 
                                               {rules.allow_mixed && rules.angkatan_options.length > 0 && (
                                                 <div className="pl-6 space-y-1.5">
                                                   <p className="text-[11px] font-bold text-on-surface-variant">
-                                                    Khusus Angkatan mana yang boleh Campuran?{" "}
+                                                    Khusus Angkatan mana yang boleh Campuran di Jatah Wajib?{" "}
                                                     <span className="font-normal">
                                                       (kosongkan = semua angkatan boleh)
                                                     </span>

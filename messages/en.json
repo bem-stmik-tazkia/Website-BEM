@@ -1056,6 +1056,8 @@
     "slotBlockedExtraLocked": "Extra slots are not open yet — waiting for all mandatory class slots to be filled or released.",
     "slotBlockedAngkatanLimit": "Batch {batch} has reached the maximum extra team limit ({max} teams).",
     "slotBlockedExtraFull": "All extra slots for this competition are full.",
+    "slotBlockedExtraPerJurusanOnly": "Extra slots for this competition are only for single-major teams (no mixed teams).",
+    "slotBlockedExtraMixedOnly": "Extra slots for this competition are only for mixed-major teams.",
     "slotErrSelectBatchMajor": "Please select your team’s Batch and Major for {item}."
   },
   "NewsDetail": {
