@@ -4,7 +4,11 @@ import React, { useMemo, useState } from "react";
 import { FiDownload, FiX, FiFileText, FiFile, FiExternalLink } from "react-icons/fi";
 import { DynamicFormField, VolunteerApplication } from "@/types/agenda";
 import { downloadCsvFile, downloadXlsxWorkbook } from "@/lib/excel-export";
-import { isRegistrationPrivatePath } from "@/lib/registration-utils";
+import {
+  formatRepeaterValueText,
+  getRepeaterSubFields,
+  isRegistrationPrivatePath,
+} from "@/lib/registration-utils";
 import { getRegistrationSignedUrls } from "../../actions";
 
 const formatDateWithTime = (dateStr: string) => {
@@ -100,7 +104,16 @@ export default function ExportPendaftarButton({
         const answer = app.responses?.[field.id];
         const notApplicable =
           !answer && Boolean(field.itemId) && app.item_id !== field.itemId;
-        baseCells.push(notApplicable ? "—" : String(answer || "-"));
+        if (notApplicable) {
+          baseCells.push("—");
+          return;
+        }
+        if (field.type === "repeater") {
+          const formatted = formatRepeaterValueText(answer, getRepeaterSubFields(field));
+          baseCells.push(formatted || "-");
+          return;
+        }
+        baseCells.push(String(answer || "-"));
       });
 
       return baseCells;

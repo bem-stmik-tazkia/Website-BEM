@@ -7,7 +7,15 @@ export type DynamicFieldType =
   | "select"
   | "file"
   | "image"
-  | "info_image";
+  | "info_image"
+  | "repeater";
+
+export interface RepeaterSubField {
+  key: string;
+  label: string;
+  placeholder?: string;
+  required?: boolean;
+}
 
 export interface DynamicFormField {
   id: string;
@@ -17,6 +25,10 @@ export interface DynamicFormField {
   placeholder?: string;
   options?: string[]; // Used when type === 'select'
   image_url?: string; // Optional photo embedded by admin (standalone info or question attachment)
+  sub_fields?: RepeaterSubField[]; // Used when type === 'repeater'
+  min_items?: number; // Minimum rows for repeater
+  max_items?: number; // Maximum rows for repeater
+  item_label?: string; // Row title prefix, e.g. "Anggota"
 }
 
 export interface AgendaItem {

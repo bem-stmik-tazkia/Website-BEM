@@ -24,6 +24,8 @@ import {
   FiLock,
   FiLogIn,
   FiGrid,
+  FiPlus,
+  FiTrash2,
 } from "react-icons/fi";
 import { AgendaItem, AgendaKegiatan, DynamicFormField } from "@/types/agenda";
 import { hasAnyFormQuestions, isAnswerableFormField } from "@/lib/registration-validation";
@@ -34,9 +36,13 @@ import { useTranslations, useLocale } from "next-intl";
 import { useTranslatedList } from "@/hooks/useTranslatedContent";
 import { compressImage } from "@/lib/imageCompression";
 import {
+  createEmptyRepeaterRow,
   getRegistrationImagePreviewUrl,
+  getRepeaterSubFields,
   getSafeHttpsUrl,
   isRegistrationPrivatePath,
+  isRepeaterRowEmpty,
+  parseRepeaterValue,
 } from "@/lib/registration-utils";
 
 function getRemainingCooldownMinutes(keys: string[], cooldownMinutes: number): number | null {
@@ -672,6 +678,57 @@ export default function ApplyClientForm({
     for (const field of allActiveFields) {
       const value = responses[field.id] || "";
 
+      if (field.type === "repeater") {
+        const subFields = getRepeaterSubFields(field);
+        const minItems = Math.max(field.required ? 1 : 0, field.min_items ?? (field.required ? 1 : 0));
+        const maxItems = Math.min(30, Math.max(minItems || 1, field.max_items ?? 10));
+        const itemLabel = field.item_label?.trim() || (locale === "en" ? "Member" : "Anggota");
+        const parsedRows = parseRepeaterValue(value) || [];
+        const nonEmptyRows = parsedRows.filter((r) => !isRepeaterRowEmpty(r));
+
+        if (field.required && nonEmptyRows.length === 0) {
+          newInvalidFields[field.id] = t("errRequired");
+          if (!firstInvalidId) firstInvalidId = field.id;
+          continue;
+        }
+        if (nonEmptyRows.length > 0 && nonEmptyRows.length < minItems) {
+          newInvalidFields[field.id] =
+            locale === "en"
+              ? `At least ${minItems} ${itemLabel.toLowerCase()} must be filled in.`
+              : `Minimal ${minItems} ${itemLabel.toLowerCase()} harus diisi.`;
+          if (!firstInvalidId) firstInvalidId = field.id;
+          continue;
+        }
+        if (nonEmptyRows.length > maxItems) {
+          newInvalidFields[field.id] =
+            locale === "en"
+              ? `Maximum ${maxItems} ${itemLabel.toLowerCase()} allowed.`
+              : `Maksimal ${maxItems} ${itemLabel.toLowerCase()}.`;
+          if (!firstInvalidId) firstInvalidId = field.id;
+          continue;
+        }
+        let rowError: string | null = null;
+        for (let i = 0; i < nonEmptyRows.length; i++) {
+          const row = nonEmptyRows[i];
+          for (const sf of subFields) {
+            const cell = (row[sf.key] || "").trim();
+            if (sf.required !== false && !cell) {
+              rowError =
+                locale === "en"
+                  ? `${itemLabel} #${i + 1}: "${sf.label}" is required.`
+                  : `${itemLabel} #${i + 1}: kolom "${sf.label}" wajib diisi.`;
+              break;
+            }
+          }
+          if (rowError) break;
+        }
+        if (rowError) {
+          newInvalidFields[field.id] = rowError;
+          if (!firstInvalidId) firstInvalidId = field.id;
+        }
+        continue;
+      }
+
       if (field.required && !value) {
         newInvalidFields[field.id] = t("errRequired");
         if (!firstInvalidId) firstInvalidId = field.id;
@@ -742,10 +799,16 @@ export default function ApplyClientForm({
     setInvalidFields({});
 
     try {
-      const activeFieldIds = new Set(allActiveFields.map((f) => f.id));
+      const activeFieldMap = new Map(allActiveFields.map((f) => [f.id, f]));
       const filteredResponses: Record<string, string> = {};
       for (const [key, val] of Object.entries(responses)) {
-        if (activeFieldIds.has(key)) {
+        const activeField = activeFieldMap.get(key);
+        if (!activeField) continue;
+        if (activeField.type === "repeater") {
+          const parsed = parseRepeaterValue(val) || [];
+          const cleaned = parsed.filter((r) => !isRepeaterRowEmpty(r));
+          filteredResponses[key] = cleaned.length > 0 ? JSON.stringify(cleaned) : "";
+        } else {
           filteredResponses[key] = val;
         }
       }
@@ -981,6 +1044,144 @@ export default function ApplyClientForm({
               ))}
           </select>
         )}
+
+        {field.type === "repeater" && (() => {
+          const subFields = getRepeaterSubFields(field);
+          const minItems = Math.max(field.required ? 1 : 0, field.min_items ?? (field.required ? 1 : 0));
+          const maxItems = Math.min(30, Math.max(minItems || 1, field.max_items ?? 10));
+          const initialCount = Math.max(1, minItems);
+          const itemLabel = field.item_label?.trim() || (locale === "en" ? "Member" : "Anggota");
+          const parsedRows = parseRepeaterValue(responses[field.id]);
+          const rows: Record<string, string>[] =
+            parsedRows && parsedRows.length > 0
+              ? parsedRows
+              : Array.from({ length: initialCount }, () => createEmptyRepeaterRow(subFields));
+
+          const commitRows = (nextRows: Record<string, string>[]) => {
+            const allEmpty = nextRows.every((r) => isRepeaterRowEmpty(r));
+            handleChange(field.id, allEmpty ? "" : JSON.stringify(nextRows));
+          };
+
+          const updateCell = (rowIndex: number, key: string, val: string) => {
+            const nextRows = rows.map((row, i) =>
+              i === rowIndex ? { ...row, [key]: val } : row
+            );
+            commitRows(nextRows);
+          };
+
+          const addRow = () => {
+            if (rows.length >= maxItems) return;
+            const nextRows = [...rows, createEmptyRepeaterRow(subFields)];
+            handleChange(field.id, JSON.stringify(nextRows));
+          };
+
+          const removeRow = (rowIndex: number) => {
+            if (rows.length <= Math.max(1, minItems)) return;
+            const nextRows = rows.filter((_, i) => i !== rowIndex);
+            commitRows(nextRows);
+          };
+
+          const gridColsClass =
+            subFields.length === 1
+              ? "grid-cols-1"
+              : subFields.length === 2
+                ? "grid-cols-1 sm:grid-cols-2"
+                : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3";
+
+          return (
+            <div className="space-y-3">
+              {field.placeholder && (
+                <p className="text-xs text-on-surface-variant leading-relaxed">
+                  {field.placeholder}
+                </p>
+              )}
+
+              <div className="space-y-2.5">
+                {rows.map((row, rowIdx) => (
+                  <div
+                    key={rowIdx}
+                    className={`p-3.5 sm:p-4 rounded-xl border bg-surface-variant/10 space-y-3 transition-colors ${
+                      isInvalid
+                        ? "border-red-300"
+                        : "border-outline-variant/40"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-primary">
+                        <span className="w-5 h-5 rounded-full bg-primary/10 text-primary flex items-center justify-center text-[11px]">
+                          {rowIdx + 1}
+                        </span>
+                        {itemLabel} {rowIdx + 1}
+                      </span>
+                      {rows.length > Math.max(1, minItems) && (
+                        <button
+                          type="button"
+                          onClick={() => removeRow(rowIdx)}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-red-600 hover:bg-red-50 px-2 py-1 rounded-lg transition-colors"
+                          title={locale === "en" ? `Remove ${itemLabel}` : `Hapus ${itemLabel}`}
+                        >
+                          <FiTrash2 size={13} />
+                          <span>{locale === "en" ? "Remove" : "Hapus"}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className={`grid ${gridColsClass} gap-2.5`}>
+                      {subFields.map((sf) => (
+                        <div key={sf.key} className="space-y-1">
+                          <label className="text-xs font-semibold text-on-surface-variant block">
+                            {sf.label}
+                            {sf.required !== false && (
+                              <span className="text-red-500 ml-0.5">*</span>
+                            )}
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={200}
+                            value={row[sf.key] || ""}
+                            onChange={(e) => updateCell(rowIdx, sf.key, e.target.value)}
+                            placeholder={sf.placeholder || sf.label}
+                            className="w-full bg-background border border-outline-variant/50 focus:border-primary rounded-xl px-3.5 py-2.5 text-sm outline-none transition-colors"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                {rows.length < maxItems ? (
+                  <button
+                    type="button"
+                    onClick={addRow}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-primary bg-primary/10 hover:bg-primary/15 px-3.5 py-2 rounded-xl transition-colors"
+                  >
+                    <FiPlus size={14} />
+                    <span>
+                      {locale === "en" ? `Add ${itemLabel}` : `Tambah ${itemLabel}`}
+                    </span>
+                  </button>
+                ) : (
+                  <span className="text-xs text-on-surface-variant">
+                    {locale === "en"
+                      ? `Maximum ${maxItems} ${itemLabel.toLowerCase()} reached.`
+                      : `Sudah mencapai batas maksimal (${maxItems} ${itemLabel.toLowerCase()}).`}
+                  </span>
+                )}
+
+                <span className="text-[11px] font-semibold text-on-surface-variant">
+                  {rows.length} / {maxItems}
+                  {minItems > 1
+                    ? locale === "en"
+                      ? ` (Min. ${minItems})`
+                      : ` (Min. ${minItems})`
+                    : ""}
+                </span>
+              </div>
+            </div>
+          );
+        })()}
 
         {field.type === "file" && (
           <div className="space-y-1.5">

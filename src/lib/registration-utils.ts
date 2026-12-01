@@ -1,3 +1,5 @@
+import type { DynamicFormField, RepeaterSubField } from "../types/agenda";
+
 /**
  * Shared helpers for safe URL validation and image thumbnail resolution
  * in agenda/volunteer registration forms and admin reports.
@@ -338,4 +340,102 @@ export function combineRegistrationOpenWib(
   timeStr?: string | null
 ): string | null {
   return combineWibDateTime(dateStr, timeStr, "00:00");
+}
+
+export const DEFAULT_REPEATER_SUB_FIELDS: RepeaterSubField[] = [
+  { key: "nama", label: "Nama Lengkap", placeholder: "Contoh: Ahmad Fauzi", required: true },
+  { key: "jurusan", label: "Jurusan / Prodi", placeholder: "Contoh: TI / SI", required: true },
+  { key: "kelas", label: "Kelas", placeholder: "Contoh: 24A", required: true },
+];
+
+export function getRepeaterSubFields(
+  field?: Pick<DynamicFormField, "sub_fields"> | null
+): RepeaterSubField[] {
+  if (Array.isArray(field?.sub_fields) && field.sub_fields.length > 0) {
+    return field.sub_fields.filter(
+      (sf) => sf && typeof sf.key === "string" && sf.key.trim() && typeof sf.label === "string"
+    );
+  }
+  return DEFAULT_REPEATER_SUB_FIELDS;
+}
+
+export function createEmptyRepeaterRow(subFields: RepeaterSubField[]): Record<string, string> {
+  const row: Record<string, string> = {};
+  for (const sf of subFields) {
+    row[sf.key] = "";
+  }
+  return row;
+}
+
+export function isRepeaterRowEmpty(row: Record<string, string>): boolean {
+  return Object.values(row).every((val) => !String(val ?? "").trim());
+}
+
+/**
+ * Parses a repeater field value stored as a JSON array of string-valued row objects.
+ * Returns null if the raw value is not a valid JSON array of objects.
+ */
+export function parseRepeaterValue(rawValue: unknown): Record<string, string>[] | null {
+  if (Array.isArray(rawValue)) {
+    return rawValue
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && !Array.isArray(item)))
+      .map((item) => {
+        const clean: Record<string, string> = {};
+        for (const [k, v] of Object.entries(item)) {
+          clean[k] = typeof v === "string" ? v : v == null ? "" : String(v);
+        }
+        return clean;
+      });
+  }
+  if (typeof rawValue !== "string") return null;
+  const trimmed = rawValue.trim();
+  if (!trimmed.startsWith("[")) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (!Array.isArray(parsed)) return null;
+    return parsed
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && !Array.isArray(item)))
+      .map((item) => {
+        const clean: Record<string, string> = {};
+        for (const [k, v] of Object.entries(item)) {
+          clean[k] = typeof v === "string" ? v : v == null ? "" : String(v);
+        }
+        return clean;
+      });
+  } catch {
+    return null;
+  }
+}
+
+export function formatRepeaterRow(
+  row: Record<string, string>,
+  subFields?: RepeaterSubField[]
+): string {
+  const cols =
+    Array.isArray(subFields) && subFields.length > 0
+      ? subFields.map((sf) => sf.key)
+      : Object.keys(row);
+  return cols
+    .map((k) => String(row[k] ?? "").trim())
+    .filter(Boolean)
+    .join(" - ");
+}
+
+/**
+ * Formats a repeater field JSON value into a readable multi-line numbered list
+ * (e.g. "1. Ahmad Fauzi - TI - 24A\n2. Budi Santoso - SI - 24B") for exports & reports.
+ */
+export function formatRepeaterValueText(
+  rawValue: unknown,
+  subFields?: RepeaterSubField[]
+): string {
+  const rows = parseRepeaterValue(rawValue);
+  if (!rows) {
+    return typeof rawValue === "string" ? rawValue : "";
+  }
+  const nonEmpty = rows.filter((r) => !isRepeaterRowEmpty(r));
+  if (nonEmpty.length === 0) return "";
+  return nonEmpty
+    .map((row, idx) => `${idx + 1}. ${formatRepeaterRow(row, subFields)}`)
+    .join("\n");
 }

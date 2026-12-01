@@ -13,10 +13,12 @@ import {
   FiPhone,
   FiMenu,
   FiList,
+  FiUsers,
   FiX,
   FiZap,
 } from "react-icons/fi";
-import { DynamicFieldType, DynamicFormField } from "@/types/agenda";
+import { DynamicFieldType, DynamicFormField, RepeaterSubField } from "@/types/agenda";
+import { DEFAULT_REPEATER_SUB_FIELDS } from "@/lib/registration-utils";
 import ImageUpload from "@/components/ui/ImageUpload";
 
 interface FormBuilderProps {
@@ -39,6 +41,7 @@ const DEFAULT_LABELS: Record<DynamicFieldType, string> = {
   file: "Tautan Dokumen / Berkas",
   image: "Upload Foto / Gambar",
   info_image: "",
+  repeater: "Daftar Anggota Tim",
 };
 
 const FIELD_TYPE_OPTIONS: Array<{ value: DynamicFieldType; label: string }> = [
@@ -49,6 +52,7 @@ const FIELD_TYPE_OPTIONS: Array<{ value: DynamicFieldType; label: string }> = [
   { value: "email", label: "Alamat Email" },
   { value: "tel", label: "Nomor WhatsApp / Telp" },
   { value: "select", label: "Pilihan Dropdown" },
+  { value: "repeater", label: "Daftar Anggota / Isian Berulang" },
   { value: "file", label: "Link Dokumen / Berkas" },
   { value: "image", label: "Upload Foto / Gambar (Pendaftar)" },
 ];
@@ -148,6 +152,14 @@ export default function FormBuilder({
       placeholder: "",
       ...(type === "info_image" ? { image_url: "" } : {}),
       ...(type === "select" ? { options: ["Opsi 1", "Opsi 2"] } : {}),
+      ...(type === "repeater"
+        ? {
+            sub_fields: DEFAULT_REPEATER_SUB_FIELDS.map((sf) => ({ ...sf })),
+            min_items: 1,
+            max_items: 10,
+            item_label: "Anggota",
+          }
+        : {}),
     };
     if (type === "info_image") {
       setOpenImageMap((prev) => ({ ...prev, [newId]: true }));
@@ -195,6 +207,8 @@ export default function FormBuilder({
         return <FiPhone />;
       case "select":
         return <FiList />;
+      case "repeater":
+        return <FiUsers />;
       case "file":
         return <FiFile />;
       case "image":
@@ -277,6 +291,14 @@ export default function FormBuilder({
             title="Tambah Pilihan Dropdown"
           >
             <FiPlus /> Pilihan
+          </button>
+          <button
+            type="button"
+            onClick={() => addField("repeater")}
+            className="flex items-center gap-1 text-xs font-bold bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-lg hover:bg-emerald-100 transition-colors"
+            title="Tambah Daftar Anggota / Isian Berulang (Nama, Jurusan, Kelas, dll.)"
+          >
+            <FiUsers /> Daftar Anggota
           </button>
           <button
             type="button"
@@ -450,6 +472,14 @@ export default function FormBuilder({
                         </span>
                       </span>
                     )}
+                    {field.type === "repeater" && (
+                      <span className="text-emerald-700">
+                        Daftar Anggota / Isian Berulang{" "}
+                        <span className="text-[10px] font-normal text-emerald-600 normal-case ml-1">
+                          (Pendaftar bisa tambah baris per anggota dengan kolom terstruktur)
+                        </span>
+                      </span>
+                    )}
                     {field.type === "file" && (
                       <span>
                         Link Dokumen / Berkas{" "}
@@ -488,6 +518,14 @@ export default function FormBuilder({
                         }
                         if (nextType === "select" && (!field.options || field.options.length === 0)) {
                           updates.options = ["Opsi 1", "Opsi 2"];
+                        }
+                        if (nextType === "repeater") {
+                          if (!field.sub_fields || field.sub_fields.length === 0) {
+                            updates.sub_fields = DEFAULT_REPEATER_SUB_FIELDS.map((sf) => ({ ...sf }));
+                          }
+                          if (field.min_items == null) updates.min_items = 1;
+                          if (field.max_items == null) updates.max_items = 10;
+                          if (!field.item_label) updates.item_label = "Anggota";
                         }
                         updateField(field.id, updates);
                       }}
@@ -548,7 +586,7 @@ export default function FormBuilder({
                   </div>
                 )}
 
-                {["text", "textarea", "number", "email", "tel", "select", "file", "info_image"].includes(
+                {["text", "textarea", "number", "email", "tel", "select", "file", "info_image", "repeater"].includes(
                   field.type
                 ) && (
                   <input
@@ -559,7 +597,9 @@ export default function FormBuilder({
                     placeholder={
                       field.type === "info_image"
                         ? "Catatan / petunjuk tambahan di bawah foto (Opsional)"
-                        : "Teks bantuan bayangan (Placeholder) - Opsional"
+                        : field.type === "repeater"
+                          ? "Catatan / petunjuk pengisian di atas daftar anggota (Opsional)"
+                          : "Teks bantuan bayangan (Placeholder) - Opsional"
                     }
                   />
                 )}
@@ -614,6 +654,159 @@ export default function FormBuilder({
                           )}
                         </div>
                       ))}
+                    </div>
+                  </div>
+                )}
+
+                {field.type === "repeater" && (
+                  <div className="space-y-3 p-3.5 rounded-xl bg-emerald-50/50 border border-emerald-200/80">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="text-[11px] font-bold text-emerald-900 block mb-1">
+                          Label Baris (cth: Anggota / Pemain)
+                        </label>
+                        <input
+                          type="text"
+                          value={field.item_label ?? "Anggota"}
+                          onChange={(e) => updateField(field.id, { item_label: e.target.value })}
+                          placeholder="Anggota"
+                          maxLength={40}
+                          className="w-full bg-white border border-emerald-200 rounded-lg px-3 py-1.5 text-xs focus:border-primary outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-emerald-900 block mb-1">
+                          Minimal Baris
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={30}
+                          value={field.min_items ?? 1}
+                          onChange={(e) => {
+                            const val = Math.max(0, Math.min(30, parseInt(e.target.value || "0", 10) || 0));
+                            const nextMax = Math.max(val || 1, field.max_items ?? 10);
+                            updateField(field.id, { min_items: val, max_items: nextMax });
+                          }}
+                          className="w-full bg-white border border-emerald-200 rounded-lg px-3 py-1.5 text-xs focus:border-primary outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-emerald-900 block mb-1">
+                          Maksimal Baris
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={30}
+                          value={field.max_items ?? 10}
+                          onChange={(e) => {
+                            const minVal = field.min_items ?? 1;
+                            const val = Math.max(Math.max(1, minVal), Math.min(30, parseInt(e.target.value || "1", 10) || 1));
+                            updateField(field.id, { max_items: val });
+                          }}
+                          className="w-full bg-white border border-emerald-200 rounded-lg px-3 py-1.5 text-xs focus:border-primary outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-emerald-900">
+                          Kolom per {field.item_label?.trim() || "Anggota"} (Maks. 8 kolom)
+                        </span>
+                        {(field.sub_fields || DEFAULT_REPEATER_SUB_FIELDS).length < 8 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const current =
+                                field.sub_fields && field.sub_fields.length > 0
+                                  ? field.sub_fields
+                                  : DEFAULT_REPEATER_SUB_FIELDS.map((sf) => ({ ...sf }));
+                              const nextCol: RepeaterSubField = {
+                                key: `col_${Date.now().toString(36)}_${current.length + 1}`,
+                                label: `Kolom ${current.length + 1}`,
+                                placeholder: "",
+                                required: true,
+                              };
+                              updateField(field.id, { sub_fields: [...current, nextCol] });
+                            }}
+                            className="text-xs font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-100 hover:bg-emerald-200 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1"
+                          >
+                            <FiPlus size={12} /> Tambah Kolom
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="space-y-2">
+                        {(field.sub_fields && field.sub_fields.length > 0
+                          ? field.sub_fields
+                          : DEFAULT_REPEATER_SUB_FIELDS
+                        ).map((sf, sfIdx, arr) => (
+                          <div
+                            key={sf.key || sfIdx}
+                            className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white/80 p-2 rounded-lg border border-emerald-200/70"
+                          >
+                            <div className="sm:col-span-5">
+                              <input
+                                type="text"
+                                value={sf.label}
+                                onChange={(e) => {
+                                  const next = arr.map((item, i) =>
+                                    i === sfIdx ? { ...item, label: e.target.value } : item
+                                  );
+                                  updateField(field.id, { sub_fields: next });
+                                }}
+                                placeholder={`Nama Kolom ${sfIdx + 1}`}
+                                className="w-full bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:border-primary outline-none"
+                              />
+                            </div>
+                            <div className="sm:col-span-5">
+                              <input
+                                type="text"
+                                value={sf.placeholder || ""}
+                                onChange={(e) => {
+                                  const next = arr.map((item, i) =>
+                                    i === sfIdx ? { ...item, placeholder: e.target.value } : item
+                                  );
+                                  updateField(field.id, { sub_fields: next });
+                                }}
+                                placeholder="Contoh isian (opsional)"
+                                className="w-full bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 text-xs focus:border-primary outline-none"
+                              />
+                            </div>
+                            <div className="sm:col-span-2 flex items-center justify-between sm:justify-end gap-2">
+                              <label className="flex items-center gap-1 cursor-pointer text-[11px] font-semibold text-emerald-900">
+                                <input
+                                  type="checkbox"
+                                  checked={sf.required !== false}
+                                  onChange={(e) => {
+                                    const next = arr.map((item, i) =>
+                                      i === sfIdx ? { ...item, required: e.target.checked } : item
+                                    );
+                                    updateField(field.id, { sub_fields: next });
+                                  }}
+                                  className="w-3.5 h-3.5 text-primary rounded"
+                                />
+                                Wajib
+                              </label>
+                              {arr.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = arr.filter((_, i) => i !== sfIdx);
+                                    updateField(field.id, { sub_fields: next });
+                                  }}
+                                  className="p-1 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                                  title="Hapus Kolom"
+                                >
+                                  <FiX size={14} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 )}

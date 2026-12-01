@@ -37,9 +37,13 @@ import {
 import ExportPendaftarButton from "./ExportPendaftarButton";
 import { useToast } from "@/components/ui/Toast";
 import {
+  formatRepeaterValueText,
   getRegistrationImagePreviewUrl,
+  getRepeaterSubFields,
   getSafeHttpsUrl,
   isRegistrationPrivatePath,
+  isRepeaterRowEmpty,
+  parseRepeaterValue,
 } from "@/lib/registration-utils";
 import { hasAnyImageField } from "@/lib/registration-validation";
 
@@ -84,6 +88,7 @@ const HIDDEN_TABLE_FIELD_LABEL_REGEX =
 function isCompactTableField(field: DisplayFormField): boolean {
   if (
     field.type === "textarea" ||
+    field.type === "repeater" ||
     field.type === "tel" ||
     field.type === "file" ||
     field.type === "image" ||
@@ -399,7 +404,12 @@ function PrintableReportDocument({
             const nonPhotoFields = applicableFields.filter((f) => !photoFields.includes(f));
             const shortFields = nonPhotoFields.filter((f) => {
               const ans = String(app.responses?.[f.id] || "");
-              return f.type !== "textarea" && f.type !== "file" && ans.length <= 80;
+              return (
+                f.type !== "textarea" &&
+                f.type !== "repeater" &&
+                f.type !== "file" &&
+                ans.length <= 80
+              );
             });
             const longFields = nonPhotoFields.filter((f) => !shortFields.includes(f));
 
@@ -453,6 +463,12 @@ function PrintableReportDocument({
                     {longFields.map((field) => {
                       const val = app.responses?.[field.id];
                       const safeUrl = getSafeHttpsUrl(val);
+                      const displayVal =
+                        field.type === "repeater"
+                          ? formatRepeaterValueText(val, getRepeaterSubFields(field))
+                          : safeUrl
+                            ? safeUrl.href
+                            : val;
                       return (
                         <div
                           key={field.id}
@@ -462,7 +478,7 @@ function PrintableReportDocument({
                             {field.label}
                           </p>
                           <p className="text-[11px] text-slate-800 whitespace-pre-wrap break-words leading-snug">
-                            {safeUrl ? safeUrl.href : val || "-"}
+                            {displayVal || "-"}
                           </p>
                         </div>
                       );
@@ -554,7 +570,11 @@ function PrintableReportDocument({
                             label={field.label}
                           />
                         ) : (
-                          <span className="break-words whitespace-pre-wrap">{answer || "-"}</span>
+                          <span className="break-words whitespace-pre-wrap">
+                            {field.type === "repeater"
+                              ? formatRepeaterValueText(answer, getRepeaterSubFields(field)) || "-"
+                              : answer || "-"}
+                          </span>
                         )}
                       </td>
                     );
@@ -577,7 +597,9 @@ function getApplicantDisplayLabel(
     (v) =>
       typeof v === "string" &&
       v.trim().length > 0 &&
-      !v.startsWith("http")
+      !v.startsWith("http") &&
+      !v.trim().startsWith("[") &&
+      !isRegistrationPrivatePath(v)
   );
   if (typeof firstText === "string" && firstText.trim()) {
     return firstText.trim();
@@ -1335,6 +1357,33 @@ export default function PendaftarClient({
                                     Kosong
                                   </span>
                                 )
+                              ) : field.type === "repeater" ? (
+                                (() => {
+                                  const subFields = getRepeaterSubFields(field);
+                                  const formatted = formatRepeaterValueText(answer, subFields);
+                                  const parsed = parseRepeaterValue(answer)?.filter(
+                                    (r) => !isRepeaterRowEmpty(r)
+                                  );
+                                  if (!formatted) {
+                                    return (
+                                      <span className="text-on-surface-variant/50 italic text-xs">
+                                        Kosong
+                                      </span>
+                                    );
+                                  }
+                                  return (
+                                    <div className="truncate text-xs" title={formatted}>
+                                      {parsed && parsed.length > 0 ? (
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-bold border border-emerald-200/70">
+                                          <FiUsers size={11} />
+                                          {parsed.length} {field.item_label?.trim() || "Anggota"}
+                                        </span>
+                                      ) : (
+                                        formatted
+                                      )}
+                                    </div>
+                                  );
+                                })()
                               ) : (
                                 <div className="truncate" title={answer}>
                                   {answer || (
@@ -1555,6 +1604,60 @@ export default function PendaftarClient({
                               {answer || "Kosong"}
                             </p>
                           )
+                        ) : field.type === "repeater" ? (
+                          (() => {
+                            const subFields = getRepeaterSubFields(field);
+                            const parsed = parseRepeaterValue(answer);
+                            const nonEmpty = parsed
+                              ? parsed.filter((r) => !isRepeaterRowEmpty(r))
+                              : [];
+                            if (nonEmpty.length === 0) {
+                              return (
+                                <p className="text-sm text-on-surface whitespace-pre-wrap break-words leading-relaxed">
+                                  {answer && !parsed ? (
+                                    answer
+                                  ) : (
+                                    <span className="text-on-surface-variant/50 italic text-xs">
+                                      Kosong
+                                    </span>
+                                  )}
+                                </p>
+                              );
+                            }
+                            return (
+                              <div className="overflow-x-auto rounded-xl border border-outline-variant/30 bg-surface">
+                                <table className="w-full text-xs text-left border-collapse">
+                                  <thead>
+                                    <tr className="bg-surface-variant/30 border-b border-outline-variant/30 text-on-surface-variant">
+                                      <th className="px-2.5 py-2 font-bold w-8">#</th>
+                                      {subFields.map((sf) => (
+                                        <th key={sf.key} className="px-2.5 py-2 font-bold">
+                                          {sf.label}
+                                        </th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-outline-variant/20">
+                                    {nonEmpty.map((row, rowIdx) => (
+                                      <tr key={rowIdx}>
+                                        <td className="px-2.5 py-2 font-bold text-on-surface-variant">
+                                          {rowIdx + 1}
+                                        </td>
+                                        {subFields.map((sf) => (
+                                          <td
+                                            key={sf.key}
+                                            className="px-2.5 py-2 text-on-surface break-words"
+                                          >
+                                            {row[sf.key]?.trim() || "-"}
+                                          </td>
+                                        ))}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            );
+                          })()
                         ) : field.type === "tel" && answer ? (
                           <a
                             href={`https://wa.me/${answer.replace(/[^\d]/g, "")}`}

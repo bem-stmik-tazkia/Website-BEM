@@ -1,10 +1,14 @@
-import type { AgendaItem, AgendaKegiatan, DynamicFormField } from "../types/agenda";
+import type { AgendaItem, AgendaKegiatan, DynamicFormField, RepeaterSubField } from "../types/agenda";
 import {
+  DEFAULT_REPEATER_SUB_FIELDS,
+  getRepeaterSubFields,
   getSafeHttpsUrl,
   isOwnRegistrationStorageUrl,
   isRegistrationPrivatePath,
+  isRepeaterRowEmpty,
   parseDeadlineInstant,
   parseRegistrationOpenInstant,
+  parseRepeaterValue,
 } from "./registration-utils";
 import { getPublicApiMessage, type PublicLocale } from "./public-api-i18n";
 
@@ -172,6 +176,7 @@ const VALID_FIELD_TYPES = new Set([
   "file",
   "image",
   "info_image",
+  "repeater",
 ]);
 
 /**
@@ -210,6 +215,66 @@ export function sanitizeFormFields(fields?: DynamicFormField[] | null): DynamicF
                     .filter(Boolean)
                 : [],
             }
+          : {}),
+        ...(f.type === "repeater"
+          ? (() => {
+              const seenKeys = new Set<string>();
+              const cleanSubFields: RepeaterSubField[] = Array.isArray(f.sub_fields)
+                ? f.sub_fields
+                    .filter(
+                      (sf) =>
+                        sf &&
+                        typeof sf.label === "string" &&
+                        sf.label.trim().length > 0
+                    )
+                    .slice(0, 8)
+                    .map((sf, idx) => {
+                      const rawKey =
+                        typeof sf.key === "string" && sf.key.trim()
+                          ? sf.key.trim().slice(0, 40)
+                          : `col_${idx + 1}`;
+                      let key = rawKey;
+                      let suffix = 2;
+                      while (seenKeys.has(key)) {
+                        key = `${rawKey}_${suffix++}`;
+                      }
+                      seenKeys.add(key);
+                      return {
+                        key,
+                        label: sf.label.trim().slice(0, 80),
+                        placeholder:
+                          typeof sf.placeholder === "string"
+                            ? sf.placeholder.trim().slice(0, 120)
+                            : "",
+                        required: sf.required !== false,
+                      };
+                    })
+                : [];
+              const finalSubFields =
+                cleanSubFields.length > 0
+                  ? cleanSubFields
+                  : DEFAULT_REPEATER_SUB_FIELDS.map((sf) => ({ ...sf }));
+              const minItems =
+                typeof f.min_items === "number" && Number.isFinite(f.min_items)
+                  ? Math.max(0, Math.min(30, Math.floor(f.min_items)))
+                  : f.required
+                    ? 1
+                    : 0;
+              const maxItems =
+                typeof f.max_items === "number" && Number.isFinite(f.max_items)
+                  ? Math.max(Math.max(1, minItems), Math.min(30, Math.floor(f.max_items)))
+                  : Math.max(10, minItems);
+              const itemLabel =
+                typeof f.item_label === "string" && f.item_label.trim()
+                  ? f.item_label.trim().slice(0, 40)
+                  : "Anggota";
+              return {
+                sub_fields: finalSubFields,
+                min_items: minItems,
+                max_items: maxItems,
+                item_label: itemLabel,
+              };
+            })()
           : {}),
       };
     });
@@ -403,6 +468,88 @@ function validateSingleFieldValue(
       };
     }
     return { valid: true, value };
+  }
+
+  if (field.type === "repeater") {
+    if (value.length > 12000) {
+      return {
+        valid: false,
+        error:
+          locale === "en"
+            ? `${prefix}Field '${field.label}' exceeds maximum allowed size`
+            : `${prefix}Kolom '${field.label}' melebihi batas ukuran maksimal`,
+      };
+    }
+    const parsed = parseRepeaterValue(value);
+    if (!parsed) {
+      return {
+        valid: false,
+        error:
+          locale === "en"
+            ? `${prefix}Invalid list format for '${field.label}'`
+            : `${prefix}Format daftar pada kolom '${field.label}' tidak valid`,
+      };
+    }
+    const subFields = getRepeaterSubFields(field);
+    const nonEmptyRows = parsed.filter((r) => !isRepeaterRowEmpty(r));
+    const minItems = Math.max(field.required ? 1 : 0, field.min_items ?? (field.required ? 1 : 0));
+    const maxItems = Math.min(30, Math.max(minItems || 1, field.max_items ?? 15));
+    const itemLabel = field.item_label?.trim() || (locale === "en" ? "Member" : "Anggota");
+
+    if (field.required && nonEmptyRows.length === 0) {
+      return {
+        valid: false,
+        error: getPublicApiMessage(locale, "fieldRequired", { prefix, label: field.label }),
+      };
+    }
+    if (nonEmptyRows.length === 0) {
+      return { valid: true, value: "" };
+    }
+    if (nonEmptyRows.length < minItems) {
+      return {
+        valid: false,
+        error:
+          locale === "en"
+            ? `${prefix}${field.label}: at least ${minItems} ${itemLabel.toLowerCase()} required`
+            : `${prefix}${field.label}: minimal ${minItems} ${itemLabel.toLowerCase()} harus diisi`,
+      };
+    }
+    if (nonEmptyRows.length > maxItems) {
+      return {
+        valid: false,
+        error:
+          locale === "en"
+            ? `${prefix}${field.label}: maximum ${maxItems} ${itemLabel.toLowerCase()} allowed`
+            : `${prefix}${field.label}: maksimal ${maxItems} ${itemLabel.toLowerCase()}`,
+      };
+    }
+
+    for (let i = 0; i < nonEmptyRows.length; i++) {
+      const row = nonEmptyRows[i];
+      for (const sf of subFields) {
+        const cell = (row[sf.key] || "").trim();
+        if (sf.required !== false && !cell) {
+          return {
+            valid: false,
+            error:
+              locale === "en"
+                ? `${prefix}${field.label} (${itemLabel} #${i + 1}): '${sf.label}' is required`
+                : `${prefix}${field.label} (${itemLabel} #${i + 1}): kolom '${sf.label}' wajib diisi`,
+          };
+        }
+        if (cell.length > 200) {
+          return {
+            valid: false,
+            error:
+              locale === "en"
+                ? `${prefix}${field.label} (${itemLabel} #${i + 1}): '${sf.label}' exceeds 200 characters`
+                : `${prefix}${field.label} (${itemLabel} #${i + 1}): kolom '${sf.label}' maksimal 200 karakter`,
+          };
+        }
+      }
+    }
+
+    return { valid: true, value: JSON.stringify(nonEmptyRows) };
   }
 
   if (value.length > 3000) {
