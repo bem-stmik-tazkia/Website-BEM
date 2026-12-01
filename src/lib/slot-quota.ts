@@ -67,6 +67,9 @@ export function normalizeSlotQuotaRules(raw: unknown): SlotQuotaRules | null {
     const d = new Date(r.release_at);
     if (!Number.isNaN(d.getTime())) releaseAt = r.release_at.trim();
   }
+  const mixedAllowed = cleanOptionList(r.mixed_allowed_angkatan).filter((a) =>
+    angkatan.includes(a)
+  );
   return {
     enabled: Boolean(r.enabled) && angkatan.length > 0 && jurusan.length > 0,
     angkatan_options: angkatan,
@@ -75,9 +78,23 @@ export function normalizeSlotQuotaRules(raw: unknown): SlotQuotaRules | null {
     extra_mode: r.extra_mode === "after_all_classes" ? "after_all_classes" : "after_own_class",
     max_extra_per_angkatan: maxExtra,
     allow_mixed: r.allow_mixed !== false,
+    mixed_allowed_angkatan: mixedAllowed,
     release_at: releaseAt,
     released: Boolean(r.released),
   };
+}
+
+export function isMixedAllowedForAngkatan(
+  rules: SlotQuotaRules,
+  angkatan?: string | null
+): boolean {
+  if (!rules.allow_mixed) return false;
+  const list = Array.isArray(rules.mixed_allowed_angkatan)
+    ? rules.mixed_allowed_angkatan.filter(Boolean)
+    : [];
+  if (list.length === 0) return true;
+  if (!angkatan) return false;
+  return list.includes(angkatan);
 }
 
 export function isSlotRulesActive(rules?: SlotQuotaRules | null): rules is SlotQuotaRules {
@@ -146,7 +163,7 @@ export function resolveSlotAllocation(params: {
   const isMixed = jurusan === MIXED_JURUSAN_VALUE;
 
   if (!rules.angkatan_options.includes(angkatan)) return { kind: "blocked", reason: "invalid" };
-  if (isMixed ? !rules.allow_mixed : !rules.jurusan_options.includes(jurusan)) {
+  if (isMixed ? !isMixedAllowedForAngkatan(rules, angkatan) : !rules.jurusan_options.includes(jurusan)) {
     return { kind: "blocked", reason: "invalid" };
   }
   if (typeof quota === "number" && totalActive >= quota) {

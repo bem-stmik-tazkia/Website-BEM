@@ -2080,21 +2080,64 @@ export default function KegiatanFormPage() {
                                             </div>
                                           </div>
 
-                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center pt-1">
-                                            <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-on-surface">
-                                              <input
-                                                type="checkbox"
-                                                checked={rules.allow_mixed}
-                                                onChange={(e) =>
-                                                  updateRules({
-                                                    ...rules,
-                                                    allow_mixed: e.target.checked,
-                                                  })
-                                                }
-                                                className="w-4 h-4 text-primary rounded"
-                                              />
-                                              Izinkan Tim Campuran antar jurusan (dalam 1 angkatan)
-                                            </label>
+                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start pt-1">
+                                            <div className="space-y-2">
+                                              <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-on-surface">
+                                                <input
+                                                  type="checkbox"
+                                                  checked={rules.allow_mixed}
+                                                  onChange={(e) =>
+                                                    updateRules({
+                                                      ...rules,
+                                                      allow_mixed: e.target.checked,
+                                                    })
+                                                  }
+                                                  className="w-4 h-4 text-primary rounded"
+                                                />
+                                                Izinkan Tim Campuran antar jurusan (dalam 1 angkatan)
+                                              </label>
+
+                                              {rules.allow_mixed && rules.angkatan_options.length > 0 && (
+                                                <div className="pl-6 space-y-1.5">
+                                                  <p className="text-[11px] font-bold text-on-surface-variant">
+                                                    Khusus Angkatan mana yang boleh Campuran?{" "}
+                                                    <span className="font-normal">
+                                                      (kosongkan = semua angkatan boleh)
+                                                    </span>
+                                                  </p>
+                                                  <div className="flex flex-wrap gap-1.5">
+                                                    {rules.angkatan_options.map((ang) => {
+                                                      const selectedList =
+                                                        rules.mixed_allowed_angkatan || [];
+                                                      const isPicked = selectedList.includes(ang);
+                                                      return (
+                                                        <button
+                                                          key={ang}
+                                                          type="button"
+                                                          onClick={() => {
+                                                            const next = isPicked
+                                                              ? selectedList.filter((a) => a !== ang)
+                                                              : [...selectedList, ang];
+                                                            updateRules({
+                                                              ...rules,
+                                                              mixed_allowed_angkatan: next,
+                                                            });
+                                                          }}
+                                                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                                                            isPicked
+                                                              ? "bg-primary text-white border-primary"
+                                                              : "bg-background text-on-surface border-outline-variant/60 hover:border-primary/60"
+                                                          }`}
+                                                        >
+                                                          {isPicked ? "✓ " : ""}
+                                                          {ang}
+                                                        </button>
+                                                      );
+                                                    })}
+                                                  </div>
+                                                </div>
+                                              )}
+                                            </div>
 
                                             <div className="space-y-1">
                                               <label className="text-[11px] font-bold text-on-surface block">

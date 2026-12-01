@@ -51,6 +51,7 @@ import {
   SLOT_ANGKATAN_FIELD_ID,
   SLOT_JURUSAN_FIELD_ID,
   getWajibBucketKey,
+  isMixedAllowedForAngkatan,
   isSlotRuleFieldId,
   isSlotRulesActive,
   resolveSlotAllocation,
@@ -2183,7 +2184,15 @@ export default function ApplyClientForm({
                                     <button
                                       key={ang}
                                       type="button"
-                                      onClick={() => handleChange(SLOT_ANGKATAN_FIELD_ID, ang)}
+                                      onClick={() => {
+                                        handleChange(SLOT_ANGKATAN_FIELD_ID, ang);
+                                        if (
+                                          selectedJurusan === MIXED_JURUSAN_VALUE &&
+                                          !isMixedAllowedForAngkatan(rules, ang)
+                                        ) {
+                                          handleChange(SLOT_JURUSAN_FIELD_ID, "");
+                                        }
+                                      }}
                                       className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
                                         active
                                           ? "bg-primary text-white border-primary shadow-2xs"
@@ -2239,7 +2248,7 @@ export default function ApplyClientForm({
                                   );
                                 })}
 
-                                {rules.allow_mixed && (
+                                {isMixedAllowedForAngkatan(rules, selectedAngkatan) && (
                                   <button
                                     type="button"
                                     onClick={() =>

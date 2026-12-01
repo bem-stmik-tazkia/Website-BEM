@@ -67,6 +67,9 @@ export interface SlotQuotaRules {
   extra_mode: "after_own_class" | "after_all_classes";
   max_extra_per_angkatan: number | null;
   allow_mixed: boolean;
+  /** Jika diisi (tidak kosong), hanya angkatan di daftar ini yang boleh memilih Campuran.
+   *  Jika kosong/undefined dan allow_mixed=true, semua angkatan boleh memilih Campuran. */
+  mixed_allowed_angkatan?: string[];
   /** Batas waktu fase wajib (ISO, WIB). Setelah lewat, jatah wajib yang kosong otomatis dilepas. */
   release_at: string | null;
   /** Dilepas manual oleh admin sekarang juga. */
