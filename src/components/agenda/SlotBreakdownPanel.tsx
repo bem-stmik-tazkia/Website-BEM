@@ -166,29 +166,34 @@ export default function SlotBreakdownPanel({
             {rules.angkatan_options.map((ang) => (
               <div
                 key={ang}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 bg-white/90 rounded-lg px-2.5 py-1.5 border border-indigo-100"
+                className="bg-white/95 rounded-lg px-2.5 py-2 border border-indigo-100 space-y-1.5"
               >
-                <span className="text-[11px] font-bold text-slate-800 shrink-0">
+                <span className="text-[11px] font-extrabold text-slate-800 block leading-none">
                   {ang}
                 </span>
-                <div className="flex flex-wrap gap-1">
+                <div
+                  className={`grid gap-1.5 ${
+                    rules.jurusan_options.length === 1 ? "grid-cols-1" : "grid-cols-2"
+                  }`}
+                >
                   {rules.jurusan_options.map((jur) => {
                     const used = counts[getWajibBucketKey(ang, jur)] || 0;
                     const isFull = used >= rules.per_class_quota;
                     return (
                       <span
                         key={jur}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                        title={`${jur}: ${used}/${rules.per_class_quota}`}
+                        className={`inline-flex items-center justify-between gap-1 px-2 py-1 rounded-md text-[10px] font-bold border min-w-0 ${
                           isFull
                             ? "bg-slate-100 text-slate-500 border-slate-200"
                             : "bg-emerald-50 text-emerald-800 border-emerald-200"
                         }`}
                       >
-                        <span className="truncate max-w-[110px]">{jur}</span>
-                        <span>
+                        <span className="truncate">{jur}</span>
+                        <span className="inline-flex items-center gap-0.5 shrink-0">
                           {used}/{rules.per_class_quota}
+                          {isFull && <FiCheck size={10} className="text-emerald-600 shrink-0" />}
                         </span>
-                        {isFull && <FiCheck size={10} className="text-emerald-600 shrink-0" />}
                       </span>
                     );
                   })}

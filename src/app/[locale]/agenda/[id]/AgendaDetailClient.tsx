@@ -888,7 +888,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
               )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
               {(() => {
                 const translatedById = new Map(items.map((it) => [it.id, it]));
                 const groups = groupAgendaItems(rawItems);

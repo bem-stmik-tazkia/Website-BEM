@@ -1187,7 +1187,7 @@ export default function PendaftarClient({
                 itemStats.length === 4 || itemStats.length >= 7
                   ? "lg:grid-cols-4"
                   : "lg:grid-cols-3"
-              } gap-3.5`}
+              } gap-3.5 items-start`}
             >
               {itemStats.map((it) => {
                 const isSelected = selectedItemId === it.id;
