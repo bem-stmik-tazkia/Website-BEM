@@ -46,33 +46,48 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // 0. Validasi Same-Origin (mencegah CSRF lintas-situs memicu cookie bypass)
+  const secFetchSite = req.headers.get("sec-fetch-site");
+  if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
+    return NextResponse.json({ error: "Forbidden: cross-site request rejected" }, { status: 403 });
+  }
+  const origin = req.headers.get("origin");
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host;
+      const reqHost = req.headers.get("host");
+      if (reqHost && originHost !== reqHost) {
+        return NextResponse.json({ error: "Forbidden: invalid origin" }, { status: 403 });
+      }
+    } catch {
+      return NextResponse.json({ error: "Forbidden: invalid origin" }, { status: 403 });
+    }
+  }
+
   const isRandomActive = isRandomAdminPathActive();
 
-  // 1. Terapkan Rate Limiting HANYA saat fitur random path aktif
-  if (isRandomActive) {
-    const clientIp = getClientIp(req);
-    try {
-      const rateLimitRes = await checkRateLimit(`bypass_${clientIp}`, {
-        limit: 5,
-        windowMs: 60 * 1000, // 5 request per menit
-      });
+  // 1. Terapkan Rate Limiting selalu (mencegah penyalahgunaan / brute-force endpoint bypass)
+  const clientIp = getClientIp(req);
+  try {
+    const rateLimitRes = await checkRateLimit(`bypass_${clientIp}`, {
+      limit: 5,
+      windowMs: 60 * 1000, // 5 request per menit
+    });
 
-      if (!rateLimitRes.success) {
-        return createRateLimitResponse(
-          "Terlalu banyak permintaan bypass. Silakan tunggu beberapa saat.",
-          rateLimitRes
-        );
-      }
-    } catch (err) {
-      console.warn("[bypass] Postgres rate limit RPC gagal, beralih ke limiter in-memory cadangan:", err);
-      // Fallback ke limiter cadangan
-      const isAllowedFallback = checkFallbackRateLimit(clientIp, 5, 60 * 1000);
-      if (!isAllowedFallback) {
-        return NextResponse.json(
-          { error: "Terlalu banyak percobaan bypass. Silakan tunggu beberapa saat." },
-          { status: 429, headers: { "Retry-After": "60" } }
-        );
-      }
+    if (!rateLimitRes.success) {
+      return createRateLimitResponse(
+        "Terlalu banyak permintaan bypass. Silakan tunggu beberapa saat.",
+        rateLimitRes
+      );
+    }
+  } catch (err) {
+    console.warn("[bypass] Postgres rate limit RPC gagal, beralih ke limiter in-memory cadangan:", err);
+    const isAllowedFallback = checkFallbackRateLimit(clientIp, 5, 60 * 1000);
+    if (!isAllowedFallback) {
+      return NextResponse.json(
+        { error: "Terlalu banyak percobaan bypass. Silakan tunggu beberapa saat." },
+        { status: 429, headers: { "Retry-After": "60" } }
+      );
     }
   }
 
@@ -99,14 +114,23 @@ export async function POST(req: NextRequest) {
     token,
   });
 
-  // Cookie bypass berlaku 8 jam
-  // httpOnly: false diperlukan agar client-side JS (Konami listener) dapat mendeteksi status bypass
+  // Cookie bypass berlaku 8 jam:
+  // - maintenance_bypass: httpOnly: true agar nilai MAINTENANCE_BYPASS_SECRET tidak pernah terekspos ke JS/document.cookie
+  // - maintenance_bypass_ui: flag UI non-sensitif ("1") agar client-side JS dapat mendeteksi status bypass
+  const isProd = process.env.NODE_ENV === "production";
   response.cookies.set("maintenance_bypass", secret, {
+    path: "/",
+    maxAge: 60 * 60 * 8,
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isProd,
+  });
+  response.cookies.set("maintenance_bypass_ui", "1", {
     path: "/",
     maxAge: 60 * 60 * 8,
     httpOnly: false,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isProd,
   });
 
   return response;
@@ -117,5 +141,6 @@ export async function POST(req: NextRequest) {
 export async function DELETE() {
   const response = NextResponse.json({ success: true });
   response.cookies.delete("maintenance_bypass");
+  response.cookies.delete("maintenance_bypass_ui");
   return response;
 }

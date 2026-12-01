@@ -1,10 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 import { createClient } from "@/utils/supabase/server";
 import { getServiceRoleClient } from "@/lib/auth";
 import { isValidImageSignature } from "@/lib/imageValidation";
+import { checkRateLimit, createRateLimitResponse, getClientIp } from "@/lib/rateLimit";
+
+const ADMIN_ALLOWED_FOLDERS = new Set([
+  "artikel",
+  "avatars",
+  "berita",
+  "kegiatan",
+  "kabinet",
+  "dokumentasi",
+  "general",
+]);
+const USER_ALLOWED_FOLDERS = new Set(["artikel", "avatars"]);
 
 export async function POST(request: NextRequest) {
   try {
+    // 0. Rate limit per IP (cadangan longgar untuk Wi-Fi kampus)
+    const clientIp = getClientIp(request);
+    const ipRateLimit = await checkRateLimit(`upload_ip_${clientIp}`, {
+      limit: 60,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!ipRateLimit.success) {
+      return createRateLimitResponse(
+        "Terlalu banyak permintaan unggah gambar. Silakan tunggu beberapa menit.",
+        ipRateLimit
+      );
+    }
+
     // 1. Verifikasi pengguna terautentikasi
     const supabase = await createClient();
     const {
@@ -15,18 +41,32 @@ export async function POST(request: NextRequest) {
     if (authError || !user) {
       return NextResponse.json(
         { error: "Akses ditolak: Anda harus login untuk mengunggah gambar." },
-        { status: 401 }
+        { status: 401, headers: ipRateLimit.headers }
+      );
+    }
+
+    // 1b. Rate limit per user (admin 60/10mnt, mahasiswa 15/10mnt)
+    const { data: isRpcAdmin } = await supabase.rpc("is_admin");
+    const isAdmin = Boolean(isRpcAdmin);
+    const userRateLimit = await checkRateLimit(`upload_user_${user.id}`, {
+      limit: isAdmin ? 60 : 15,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!userRateLimit.success) {
+      return createRateLimitResponse(
+        "Batas unggah gambar sementara tercapai. Silakan tunggu beberapa menit sebelum mencoba lagi.",
+        userRateLimit
       );
     }
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
-    const folder = (formData.get("folder") as string) || "artikel";
+    const rawFolder = ((formData.get("folder") as string) || "artikel").trim().toLowerCase();
 
     if (!file) {
       return NextResponse.json(
         { error: "File gambar tidak ditemukan." },
-        { status: 400 }
+        { status: 400, headers: userRateLimit.headers }
       );
     }
 
@@ -34,7 +74,7 @@ export async function POST(request: NextRequest) {
     if (!file.type.startsWith("image/") || file.type.includes("svg")) {
       return NextResponse.json(
         { error: "Format file tidak didukung. Harap unggah file gambar raster (JPG, PNG, atau WebP)." },
-        { status: 400 }
+        { status: 400, headers: userRateLimit.headers }
       );
     }
 
@@ -42,7 +82,7 @@ export async function POST(request: NextRequest) {
     if (file.size > 2 * 1024 * 1024) {
       return NextResponse.json(
         { error: "Ukuran file terlalu besar. Maksimal 2MB." },
-        { status: 400 }
+        { status: 400, headers: userRateLimit.headers }
       );
     }
 
@@ -52,22 +92,21 @@ export async function POST(request: NextRequest) {
     if (!isValidImageSignature(buffer)) {
       return NextResponse.json(
         { error: "Pemeriksaan keamanan gagal: Berkas bukan gambar asli atau mengandung format yang tidak diizinkan." },
-        { status: 400 }
+        { status: 400, headers: userRateLimit.headers }
       );
     }
 
-    // 5. Validasi folder: mahasiswa non-admin dibatasi ke folder 'artikel'
-    const { data: isRpcAdmin } = await supabase.rpc("is_admin");
-    const isAdmin = Boolean(isRpcAdmin);
-    const targetFolder = isAdmin ? folder : "artikel";
+    // 5. Validasi whitelist folder (mencegah path traversal)
+    const targetFolder = isAdmin
+      ? (ADMIN_ALLOWED_FOLDERS.has(rawFolder) ? rawFolder : "artikel")
+      : (USER_ALLOWED_FOLDERS.has(rawFolder) ? rawFolder : "artikel");
 
-    // 6. Generate nama file unik dengan ekstensi aman
+    // 6. Generate nama file unik dengan ekstensi aman & CSPRNG UUID
     const fileExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
     const safeExt = ["jpg", "jpeg", "png", "webp", "gif"].includes(fileExt)
       ? fileExt
       : "jpg";
-    const randomHash = Math.random().toString(36).substring(2, 12);
-    const fileName = `${Date.now()}_${randomHash}.${safeExt}`;
+    const fileName = `${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 12)}.${safeExt}`;
     const filePath = `${targetFolder}/${fileName}`;
 
     // 7. Upload menggunakan Service Role Client agar aman & tidak terhalang RLS storage
@@ -83,8 +122,8 @@ export async function POST(request: NextRequest) {
     if (uploadError) {
       console.error("[api/upload] Storage upload error:", uploadError);
       return NextResponse.json(
-        { error: `Gagal menyimpan gambar: ${uploadError.message}` },
-        { status: 500 }
+        { error: "Gagal menyimpan gambar ke penyimpanan server." },
+        { status: 500, headers: userRateLimit.headers }
       );
     }
 
@@ -93,11 +132,11 @@ export async function POST(request: NextRequest) {
       data: { publicUrl },
     } = serviceClient.storage.from("public_images").getPublicUrl(filePath);
 
-    return NextResponse.json({ ok: true, publicUrl });
-  } catch (err: any) {
+    return NextResponse.json({ ok: true, publicUrl }, { headers: userRateLimit.headers });
+  } catch (err: unknown) {
     console.error("[api/upload] Unexpected error:", err);
     return NextResponse.json(
-      { error: err.message || "Terjadi kesalahan server saat mengunggah gambar." },
+      { error: "Terjadi kesalahan server saat mengunggah gambar." },
       { status: 500 }
     );
   }

@@ -159,6 +159,7 @@ export default function MaintenanceAndUpdatesWrapper({ children }: { children: R
     setIsBypassChecked(true);
     setKonamiUnlocked(
       sessionStorage.getItem("_bk") === "1" ||
+      document.cookie.includes("maintenance_bypass_ui=1") ||
       document.cookie.includes("maintenance_bypass=")
     );
   }, [pathname]);

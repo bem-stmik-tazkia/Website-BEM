@@ -89,9 +89,16 @@ export async function POST(req: Request) {
 
     const { nama, kategori, deskripsi, turnstileToken } = parseResult.data;
 
-    // 2. Verifikasi Turnstile Captcha
+    // 2. Verifikasi Turnstile Captcha (fail-closed di production jika secret tidak dikonfigurasi)
     if (!TURNSTILE_SECRET_KEY) {
-      console.warn("[saran-aduan] TURNSTILE_SECRET_KEY belum diset. Melewati verifikasi captcha.");
+      if (process.env.NODE_ENV === 'production') {
+        console.error("[saran-aduan] TURNSTILE_SECRET_KEY belum diset di production. Menolak request (fail closed).");
+        return NextResponse.json(
+          { error: getPublicApiMessage(locale, "saranConfigError") },
+          { status: 503, headers: ipRateLimit.headers }
+        );
+      }
+      console.warn("[saran-aduan] TURNSTILE_SECRET_KEY belum diset (mode development). Melewati verifikasi captcha.");
     } else {
       const formData = new URLSearchParams();
       formData.append('secret', TURNSTILE_SECRET_KEY);

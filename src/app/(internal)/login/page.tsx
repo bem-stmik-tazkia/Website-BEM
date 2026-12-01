@@ -26,9 +26,13 @@ export default function LoginPage() {
   useEffect(() => {
     // Verifikasi proteksi Konami Code:
     // Halaman login TIDAK boleh diakses dengan mengetik URL secara langsung.
-    // Pengguna harus sudah memasukkan Konami Code (sessionStorage '_bk' === '1' atau cookie 'maintenance_bypass')
+    // Pengguna harus sudah memasukkan Konami Code (sessionStorage '_bk' === '1' atau cookie flag 'maintenance_bypass_ui')
     const hasSessionPass = typeof window !== "undefined" && sessionStorage.getItem("_bk") === "1";
-    const hasCookiePass = typeof document !== "undefined" && document.cookie.split(";").some((c) => c.trim().startsWith("maintenance_bypass="));
+    const hasCookiePass =
+      typeof document !== "undefined" &&
+      document.cookie
+        .split(";")
+        .some((c) => c.trim() === "maintenance_bypass_ui=1" || c.trim().startsWith("maintenance_bypass="));
 
     if (!hasSessionPass && !hasCookiePass) {
       // Jika tidak lolos verifikasi Konami, kembalikan langsung ke halaman utama

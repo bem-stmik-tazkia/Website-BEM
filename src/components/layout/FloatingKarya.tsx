@@ -14,6 +14,7 @@ export default function FloatingKaryaPrompt() {
     if (typeof window !== "undefined") {
       const isBypassed =
         sessionStorage.getItem("_bk") === "1" ||
+        document.cookie.includes("maintenance_bypass_ui=1") ||
         document.cookie.includes("maintenance_bypass=");
       if (isBypassed) setIsVisible(false);
     }
