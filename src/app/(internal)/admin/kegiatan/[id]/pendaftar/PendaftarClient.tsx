@@ -36,6 +36,7 @@ import {
   updateVolunteerApplicationStatus,
 } from "../../actions";
 import ExportPendaftarButton from "./ExportPendaftarButton";
+import SlotBreakdownPanel from "@/components/agenda/SlotBreakdownPanel";
 import { useToast } from "@/components/ui/Toast";
 import {
   formatRepeaterValueText,
@@ -1253,48 +1254,58 @@ export default function PendaftarClient({
                     {isSlotRulesActive(it.quota_rules) && (() => {
                       const releasedNow = isSlotReleased(it.quota_rules);
                       return (
-                        <div className="mt-2.5 pt-2 border-t border-outline-variant/20 flex items-center justify-between gap-2">
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                              releasedNow
-                                ? "bg-amber-100 text-amber-900"
-                                : "bg-indigo-100 text-indigo-800"
-                            }`}
-                          >
-                            {releasedNow ? "Slot Wajib Dilepas" : "Jatah Kelas Aktif"}
-                          </span>
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            onClick={async (e) => {
-                              e.stopPropagation();
-                              const nextReleased = !it.quota_rules?.released;
-                              const res = await releaseItemSlotRules(
-                                agenda.id,
-                                it.id,
-                                nextReleased
-                              );
-                              if (res.ok) {
-                                success(
+                        <div className="mt-2.5 pt-2 border-t border-outline-variant/20 space-y-2">
+                          <SlotBreakdownPanel
+                            rules={it.quota_rules}
+                            quota={it.quota}
+                            counts={it.slot_counts}
+                            locale="id"
+                            compact
+                            stopPropagation
+                          />
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                releasedNow
+                                  ? "bg-amber-100 text-amber-900"
+                                  : "bg-indigo-100 text-indigo-800"
+                              }`}
+                            >
+                              {releasedNow ? "Slot Wajib Dilepas" : "Jatah Kelas Aktif"}
+                            </span>
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                const nextReleased = !it.quota_rules?.released;
+                                const res = await releaseItemSlotRules(
+                                  agenda.id,
+                                  it.id,
                                   nextReleased
-                                    ? `Jatah wajib kosong pada "${it.name}" dilepas ke slot umum.`
-                                    : `Jatah wajib kelas pada "${it.name}" kembali dikunci.`
                                 );
-                                router.refresh();
-                              } else {
-                                showError(res.error);
-                              }
-                            }}
-                            onKeyDown={async (e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                (e.currentTarget as HTMLElement).click();
-                              }
-                            }}
-                            className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
-                          >
-                            {it.quota_rules?.released ? "Kunci Lagi" : "Lepas Jatah Kosong"}
-                          </span>
+                                if (res.ok) {
+                                  success(
+                                    nextReleased
+                                      ? `Jatah wajib kosong pada "${it.name}" dilepas ke slot umum.`
+                                      : `Jatah wajib kelas pada "${it.name}" kembali dikunci.`
+                                  );
+                                  router.refresh();
+                                } else {
+                                  showError(res.error);
+                                }
+                              }}
+                              onKeyDown={async (e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  (e.currentTarget as HTMLElement).click();
+                                }
+                              }}
+                              className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                            >
+                              {it.quota_rules?.released ? "Kunci Lagi" : "Lepas Jatah Kosong"}
+                            </span>
+                          </div>
                         </div>
                       );
                     })()}

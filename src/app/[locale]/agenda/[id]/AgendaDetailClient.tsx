@@ -33,6 +33,7 @@ import {
 import { SiWhatsapp } from "react-icons/si";
 import { useToast } from "@/components/ui/Toast";
 import UserAvatar from "@/components/ui/UserAvatar";
+import SlotBreakdownPanel from "@/components/agenda/SlotBreakdownPanel";
 import { AgendaKegiatan } from "@/types/agenda";
 import {
   hasAnyFormQuestions,
@@ -1017,6 +1018,13 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                             </div>
                           )}
 
+                          <SlotBreakdownPanel
+                            rules={item.quota_rules}
+                            quota={item.quota}
+                            counts={item.slot_counts}
+                            locale={locale}
+                          />
+
                           <Link
                             href={disabled ? "#" : `/agenda/${agenda.id}/apply?item=${item.id}`}
                             onClick={(e) => disabled && e.preventDefault()}
@@ -1188,28 +1196,36 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                             const vRem = vHasQuota ? Math.max(0, vTr.quota! - vFilled) : null;
 
                             return (
-                              <Link
-                                key={vTr.id}
-                                href={vDisabled ? "#" : `/agenda/${agenda.id}/apply?item=${vTr.id}`}
-                                onClick={(e) => vDisabled && e.preventDefault()}
-                                className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition-all ${
-                                  vDisabled
-                                    ? "bg-surface-variant text-on-surface-variant cursor-not-allowed opacity-70"
-                                    : "bg-primary text-white hover:bg-primary/90 shadow-xs"
-                                }`}
-                              >
-                                <span className="truncate">{vLabel}</span>
-                                <span className="inline-flex items-center gap-1.5 shrink-0 text-[11px]">
-                                  <span>
-                                    {vFull
-                                      ? t("quotaFull")
-                                      : vHasQuota
-                                      ? `${vFilled}/${vTr.quota} (${t("remainingLabel")} ${vRem})`
-                                      : `${vFilled} • ${t("openLabel")}`}
+                              <div key={vTr.id} className="space-y-1.5">
+                                <Link
+                                  href={vDisabled ? "#" : `/agenda/${agenda.id}/apply?item=${vTr.id}`}
+                                  onClick={(e) => vDisabled && e.preventDefault()}
+                                  className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition-all ${
+                                    vDisabled
+                                      ? "bg-surface-variant text-on-surface-variant cursor-not-allowed opacity-70"
+                                      : "bg-primary text-white hover:bg-primary/90 shadow-xs"
+                                  }`}
+                                >
+                                  <span className="truncate">{vLabel}</span>
+                                  <span className="inline-flex items-center gap-1.5 shrink-0 text-[11px]">
+                                    <span>
+                                      {vFull
+                                        ? t("quotaFull")
+                                        : vHasQuota
+                                        ? `${vFilled}/${vTr.quota} (${t("remainingLabel")} ${vRem})`
+                                        : `${vFilled} • ${t("openLabel")}`}
+                                    </span>
+                                    {!vDisabled && <FiArrowRight size={12} />}
                                   </span>
-                                  {!vDisabled && <FiArrowRight size={12} />}
-                                </span>
-                              </Link>
+                                </Link>
+                                <SlotBreakdownPanel
+                                  rules={vTr.quota_rules}
+                                  quota={vTr.quota}
+                                  counts={vTr.slot_counts}
+                                  locale={locale}
+                                  compact
+                                />
+                              </div>
                             );
                           })}
                         </div>
