@@ -26,7 +26,11 @@ import {
 } from "@/lib/registration-validation";
 import type { SupabaseServerClient } from "@/lib/auth";
 import { DEFAULT_POSTERS, isDefaultPosterPath } from "@/lib/default-posters";
-import { normalizeSlotQuotaRules, syncSlotRuleFields } from "@/lib/slot-quota";
+import {
+  normalizeSlotQuotaRules,
+  syncSlotRuleFields,
+  validateSlotReleaseWindow,
+} from "@/lib/slot-quota";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -336,6 +340,22 @@ export async function saveKegiatan(
     const validItems = Array.isArray(data.items)
       ? data.items.filter((i) => (i.name || "").trim().length > 0)
       : [];
+
+    for (const item of validItems) {
+      if (item.quota_rules?.enabled && item.quota_rules.release_at) {
+        const releaseCheck = validateSlotReleaseWindow(
+          item.quota_rules.release_at,
+          data.registration_open_at,
+          data.deadline
+        );
+        if (!releaseCheck.valid) {
+          return {
+            ok: false,
+            error: `${item.name}: ${releaseCheck.error}`,
+          };
+        }
+      }
+    }
     const hasSubItems = validItems.length > 0;
 
     const trimmedImageUrl =

@@ -24,6 +24,7 @@ import {
   DEFAULT_SLOT_QUOTA_RULES,
   computeSlotCapacity,
   isSlotRuleFieldId,
+  validateSlotReleaseWindow,
 } from "@/lib/slot-quota";
 import { isAnswerableFormField, isRegistrationWindowValid } from "@/lib/registration-validation";
 import { formatDeadlineWib } from "@/utils/dateFormatter";
@@ -145,6 +146,7 @@ function WibDateTimeField({
   hasError = false,
   optional = false,
   minDate,
+  maxDate,
 }: {
   mode?: "open" | "close";
   value?: string | null;
@@ -152,6 +154,7 @@ function WibDateTimeField({
   hasError?: boolean;
   optional?: boolean;
   minDate?: string;
+  maxDate?: string;
 }) {
   const isOpenMode = mode === "open";
   const defaultTime = isOpenMode ? "00:00" : "23:59";
@@ -184,6 +187,7 @@ function WibDateTimeField({
             type="date"
             value={date}
             min={minDate}
+            max={maxDate}
             onChange={(e) => handleDateChange(e.target.value)}
             className={`w-full bg-background border ${
               hasError ? "border-red-500 bg-red-50" : "border-outline-variant/50"
@@ -578,6 +582,16 @@ export default function KegiatanFormPage() {
         }
         if (item.rulebook_url?.trim() && !item.rulebook_url.trim().startsWith("https://")) {
           newErrors[`item_${idx}_rulebook`] = "Link juknis wajib diawali https://";
+        }
+        if (item.quota_rules?.enabled && item.quota_rules.release_at) {
+          const releaseCheck = validateSlotReleaseWindow(
+            item.quota_rules.release_at,
+            formData.registration_open_at,
+            formData.deadline
+          );
+          if (!releaseCheck.valid) {
+            newErrors[`item_${idx}_release_at`] = releaseCheck.error;
+          }
         }
       });
     }
@@ -2086,17 +2100,56 @@ export default function KegiatanFormPage() {
                                               <label className="text-[11px] font-bold text-on-surface block">
                                                 Batas Fase Wajib — Otomatis Lepas Slot Kosong (Opsional)
                                               </label>
-                                              <WibDateTimeField
-                                                mode="close"
-                                                optional
-                                                value={rules.release_at || ""}
-                                                onChange={(val) =>
-                                                  updateRules({
-                                                    ...rules,
-                                                    release_at: val || null,
-                                                  })
-                                                }
-                                              />
+                                              {(() => {
+                                                const openYmd = formData.registration_open_at
+                                                  ? splitRegistrationOpenWib(
+                                                      formData.registration_open_at
+                                                    ).date
+                                                  : undefined;
+                                                const closeYmd = formData.deadline
+                                                  ? splitDeadlineWib(formData.deadline).date
+                                                  : undefined;
+                                                const liveReleaseCheck = validateSlotReleaseWindow(
+                                                  rules.release_at,
+                                                  formData.registration_open_at,
+                                                  formData.deadline
+                                                );
+                                                const releaseErr =
+                                                  formErrors[`item_${idx}_release_at`] ||
+                                                  (!liveReleaseCheck.valid
+                                                    ? liveReleaseCheck.error
+                                                    : "");
+                                                return (
+                                                  <>
+                                                    <WibDateTimeField
+                                                      mode="close"
+                                                      optional
+                                                      minDate={openYmd}
+                                                      maxDate={closeYmd}
+                                                      hasError={Boolean(releaseErr)}
+                                                      value={rules.release_at || ""}
+                                                      onChange={(val) => {
+                                                        updateRules({
+                                                          ...rules,
+                                                          release_at: val || null,
+                                                        });
+                                                        if (formErrors[`item_${idx}_release_at`]) {
+                                                          setFormErrors((prev) => {
+                                                            const n = { ...prev };
+                                                            delete n[`item_${idx}_release_at`];
+                                                            return n;
+                                                          });
+                                                        }
+                                                      }}
+                                                    />
+                                                    {releaseErr && (
+                                                      <p className="text-[11px] font-semibold text-red-600">
+                                                        {releaseErr}
+                                                      </p>
+                                                    )}
+                                                  </>
+                                                );
+                                              })()}
                                             </div>
                                           </div>
                                         </div>

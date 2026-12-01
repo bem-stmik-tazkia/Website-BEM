@@ -13,6 +13,7 @@
  *    jatah wajib yang kosong otomatis ikut terbuka sebagai slot tambahan.
  */
 import type { DynamicFormField, SlotQuotaRules } from "../types/agenda";
+import { parseDeadlineInstant, parseRegistrationOpenInstant } from "./registration-utils";
 
 export const SLOT_ANGKATAN_FIELD_ID = "__slot_angkatan";
 export const SLOT_JURUSAN_FIELD_ID = "__slot_jurusan";
@@ -276,4 +277,35 @@ export function detectSlotMemberMismatch(
   const matching = memberJurusanValues.filter((v) => re.test(v)).length;
   // Wajib jurusan tertentu: mayoritas anggota harus dari jurusan tsb
   return matching * 2 < memberJurusanValues.length;
+}
+
+/**
+ * Memastikan jadwal lepas slot wajib (`release_at`) berada di antara waktu buka
+ * pendaftaran (`registrationOpenAt`) dan waktu tutup pendaftaran (`deadline`).
+ */
+export function validateSlotReleaseWindow(
+  releaseAt?: string | null,
+  registrationOpenAt?: string | null,
+  deadline?: string | null
+): { valid: true } | { valid: false; error: string } {
+  if (!releaseAt || !releaseAt.trim()) return { valid: true };
+  const releaseDate = parseDeadlineInstant(releaseAt);
+  if (!releaseDate) {
+    return { valid: false, error: "Format tanggal/jam batas fase wajib tidak valid." };
+  }
+  const openDate = parseRegistrationOpenInstant(registrationOpenAt);
+  if (openDate && releaseDate.getTime() < openDate.getTime()) {
+    return {
+      valid: false,
+      error: "Batas fase wajib tidak boleh lebih awal dari jadwal buka pendaftaran.",
+    };
+  }
+  const closeDate = parseDeadlineInstant(deadline);
+  if (closeDate && releaseDate.getTime() >= closeDate.getTime()) {
+    return {
+      valid: false,
+      error: "Batas fase wajib harus lebih awal dari jadwal penutupan pendaftaran.",
+    };
+  }
+  return { valid: true };
 }

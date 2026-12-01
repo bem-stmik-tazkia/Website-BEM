@@ -803,11 +803,7 @@ export default function ApplyClientForm({
       const angkatanVal = (responses[SLOT_ANGKATAN_FIELD_ID] || "").trim();
       const jurusanVal = (responses[SLOT_JURUSAN_FIELD_ID] || "").trim();
       if (!angkatanVal || !jurusanVal) {
-        const msg =
-          locale === "en"
-            ? `Please select your team's Batch and Major for ${item.name}.`
-            : `Silakan pilih Angkatan & Jurusan tim kamu pada cabang ${item.name}.`;
-        showErrorToast(msg);
+        showErrorToast(t("slotErrSelectBatchMajor", { item: item.name }));
         document
           .getElementById(`slot-rule-box-${item.id}`)
           ?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -824,24 +820,17 @@ export default function ApplyClientForm({
       if (alloc.kind === "blocked") {
         const errText =
           alloc.reason === "total_full"
-            ? locale === "en"
-              ? `Quota for ${item.name} is full.`
-              : `Kuota untuk ${item.name} sudah penuh.`
+            ? t("slotBlockedTotalFull")
             : alloc.reason === "extra_locked_all"
-              ? locale === "en"
-                ? `Extra slots for ${item.name} are not open yet while mandatory class slots are still open.`
-                : `Slot tambahan untuk ${item.name} belum dibuka (menunggu jatah wajib semua kelas terisi).`
+              ? t("slotBlockedExtraLocked")
               : alloc.reason === "angkatan_extra_limit"
-                ? locale === "en"
-                  ? `Batch ${angkatanVal} has reached its maximum extra teams (${item.quota_rules.max_extra_per_angkatan}).`
-                  : `Angkatan ${angkatanVal} sudah mencapai batas maksimal tim tambahan (${item.quota_rules.max_extra_per_angkatan} tim).`
+                ? t("slotBlockedAngkatanLimit", {
+                    batch: angkatanVal,
+                    max: item.quota_rules.max_extra_per_angkatan ?? 0,
+                  })
                 : alloc.reason === "extra_full"
-                  ? locale === "en"
-                    ? `All extra slots for ${item.name} are full.`
-                    : `Semua slot tambahan untuk ${item.name} sudah terisi penuh.`
-                  : locale === "en"
-                    ? `Invalid Batch / Major selection for ${item.name}.`
-                    : `Pilihan Angkatan / Jurusan pada ${item.name} tidak valid.`;
+                  ? t("slotBlockedExtraFull")
+                  : t("slotErrSelectBatchMajor", { item: item.name });
         showErrorToast(errText);
         document
           .getElementById(`slot-rule-box-${item.id}`)
@@ -1399,7 +1388,7 @@ export default function ApplyClientForm({
                               </span>
                               {lockedVal !== null && (
                                 <span className="text-[10px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded">
-                                  {locale === "en" ? "Auto" : "Otomatis"}
+                                  {t("slotAutoBadge")}
                                 </span>
                               )}
                             </label>
@@ -2061,21 +2050,17 @@ export default function ApplyClientForm({
                       <div className="space-y-1">
                         {existingAppliedItemNames.length > 0 ? (
                           <p className="font-bold">
-                            {locale === "en"
-                              ? `You are already registered in another competition: ${existingAppliedItemNames.join(", ")}`
-                              : `Kamu sudah terdaftar di cabang lomba lain: ${existingAppliedItemNames.join(", ")}`}
+                            {t("multiCompAlreadyTitle", {
+                              items: existingAppliedItemNames.join(", "),
+                            })}
                           </p>
                         ) : (
                           <p className="font-bold">
-                            {locale === "en"
-                              ? `You selected ${selectedItems.length} competitions at once.`
-                              : `Kamu memilih ${selectedItems.length} cabang lomba sekaligus.`}
+                            {t("multiCompMultipleTitle", { count: selectedItems.length })}
                           </p>
                         )}
                         <p className="text-[11px] text-amber-900/90">
-                          {locale === "en"
-                            ? "Please make sure you can manage your time. Any schedule conflict between competitions is not the committee's responsibility."
-                            : "Yakin ingin ikut cabang lomba tambahan? Apabila terjadi bentrok jadwal pertandingan antar cabang lomba, hal tersebut di luar tanggung jawab panitia."}
+                          {t("multiCompConflictDesc")}
                         </p>
                       </div>
                     </div>
@@ -2179,21 +2164,17 @@ export default function ApplyClientForm({
                           >
                             <div>
                               <p className="text-xs font-extrabold text-indigo-950">
-                                {locale === "en"
-                                  ? "Team Batch & Major (Automatic Slot Check)"
-                                  : "Asal Angkatan & Jurusan Tim (Penentuan Slot Otomatis)"}
+                                {t("slotBoxTitle")}
                                 <span className="text-red-500 ml-1">*</span>
                               </p>
                               <p className="text-[11px] text-on-surface-variant mt-0.5">
-                                {locale === "en"
-                                  ? "Simply pick your team's batch and major — the system automatically places you in your class's mandatory slot first, or an extra slot if already filled."
-                                  : "Cukup pilih angkatan dan jurusan tim kamu — sistem otomatis memasukkan ke jatah wajib kelasmu dulu, atau ke slot tambahan jika jatah wajib kelas sudah terisi."}
+                                {t("slotBoxSubtitle")}
                               </p>
                             </div>
 
                             <div className="space-y-2">
                               <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
-                                1. {locale === "en" ? "Select Batch" : "Pilih Angkatan"}
+                                1. {t("slotStepBatch")}
                               </p>
                               <div className="flex flex-wrap gap-2">
                                 {rules.angkatan_options.map((ang) => {
@@ -2209,7 +2190,7 @@ export default function ApplyClientForm({
                                           : "bg-background text-on-surface border-outline-variant/60 hover:border-primary/60"
                                       }`}
                                     >
-                                      {locale === "en" ? `Batch ${ang}` : `Angkatan ${ang}`}
+                                      {t("slotBatchLabel", { batch: ang })}
                                     </button>
                                   );
                                 })}
@@ -2218,7 +2199,7 @@ export default function ApplyClientForm({
 
                             <div className="space-y-2">
                               <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
-                                2. {locale === "en" ? "Select Team Major" : "Pilih Jurusan Tim"}
+                                2. {t("slotStepMajor")}
                               </p>
                               <div className="flex flex-wrap gap-2">
                                 {rules.jurusan_options.map((jur) => {
@@ -2250,12 +2231,8 @@ export default function ApplyClientForm({
                                           }`}
                                         >
                                           {wajibRem > 0
-                                            ? locale === "en"
-                                              ? `${wajibRem} left`
-                                              : `Wajib sisa ${wajibRem}`
-                                            : locale === "en"
-                                              ? "Mandatory full"
-                                              : "Wajib penuh"}
+                                            ? t("slotWajibLeft", { count: wajibRem })
+                                            : t("slotWajibFull")}
                                         </span>
                                       )}
                                     </button>
@@ -2276,9 +2253,9 @@ export default function ApplyClientForm({
                                   >
                                     <FiUsers size={12} />
                                     <span>
-                                      {locale === "en"
-                                        ? `Mixed (${rules.jurusan_options.join(" + ")})`
-                                        : `Campuran (${rules.jurusan_options.join(" + ")})`}
+                                      {t("slotMixedLabel", {
+                                        majors: rules.jurusan_options.join(" + "),
+                                      })}
                                     </span>
                                   </button>
                                 )}
@@ -2299,30 +2276,27 @@ export default function ApplyClientForm({
                                   <p>
                                     <strong>
                                       ✅{" "}
-                                      {locale === "en"
-                                        ? `Automatic Slot: Mandatory ${alloc.angkatan} · ${alloc.jurusan}`
-                                        : `Slot Otomatis: Jatah Wajib Angkatan ${alloc.angkatan} · ${alloc.jurusan}`}
+                                      {t("slotAutoWajib", {
+                                        batch: alloc.angkatan,
+                                        major: alloc.jurusan,
+                                      })}
                                     </strong>
                                     {selectedJurusan === MIXED_JURUSAN_VALUE && (
                                       <span className="block mt-1 text-[11px] opacity-90">
-                                        {locale === "en"
-                                          ? `Your mixed team will fill the open mandatory slot for Batch ${alloc.angkatan} (${alloc.jurusan}). Please make sure both majors in your batch have coordinated.`
-                                          : `Tim campuran kamu akan mengisi jatah wajib Angkatan ${alloc.angkatan} (${alloc.jurusan}) yang masih kosong. Pastikan sudah berkoordinasi antar jurusan di angkatanmu.`}
+                                        {t("slotAutoWajibMixedHint", {
+                                          batch: alloc.angkatan,
+                                          major: alloc.jurusan,
+                                        })}
                                       </span>
                                     )}
                                   </p>
                                 ) : alloc.kind === "tambahan" ? (
                                   <p>
                                     <strong>
-                                      ⚡{" "}
-                                      {locale === "en"
-                                        ? `Automatic Slot: Extra Slot (Batch ${alloc.angkatan})`
-                                        : `Slot Otomatis: Slot Tambahan (Angkatan ${alloc.angkatan})`}
+                                      ⚡ {t("slotAutoExtra", { batch: alloc.angkatan })}
                                     </strong>
                                     <span className="block mt-1 text-[11px] opacity-90">
-                                      {locale === "en"
-                                        ? "Your class's mandatory slot is already filled. This registration enters the Extra Slot pool — please coordinate with your batch representatives."
-                                        : "Jatah wajib kelas sudah terisi. Tim ini otomatis masuk ke Slot Tambahan — pastikan sudah berkoordinasi dengan perwakilan jurusan di angkatanmu."}
+                                      {t("slotAutoExtraHint")}
                                     </span>
                                   </p>
                                 ) : (
@@ -2330,20 +2304,15 @@ export default function ApplyClientForm({
                                     <strong>
                                       ⛔{" "}
                                       {alloc.reason === "total_full"
-                                        ? locale === "en"
-                                          ? "This competition's total quota is full."
-                                          : "Kuota total cabang lomba ini sudah penuh."
+                                        ? t("slotBlockedTotalFull")
                                         : alloc.reason === "extra_locked_all"
-                                          ? locale === "en"
-                                            ? "Extra slots are not open yet — waiting for all mandatory class slots to be filled or released."
-                                            : "Slot tambahan belum dibuka — menunggu seluruh jatah wajib kelas terisi atau dilepas panitia."
+                                          ? t("slotBlockedExtraLocked")
                                           : alloc.reason === "angkatan_extra_limit"
-                                            ? locale === "en"
-                                              ? `Batch ${selectedAngkatan} has reached the maximum extra team limit (${rules.max_extra_per_angkatan}).`
-                                              : `Angkatan ${selectedAngkatan} sudah mencapai batas maksimal tim tambahan (${rules.max_extra_per_angkatan} tim).`
-                                            : locale === "en"
-                                              ? "All extra slots are currently full."
-                                              : "Semua slot tambahan pada cabang ini sudah terisi penuh."}
+                                            ? t("slotBlockedAngkatanLimit", {
+                                                batch: selectedAngkatan,
+                                                max: rules.max_extra_per_angkatan ?? 0,
+                                              })
+                                            : t("slotBlockedExtraFull")}
                                     </strong>
                                   </p>
                                 )}
@@ -2416,16 +2385,14 @@ export default function ApplyClientForm({
               </div>
 
               <h3 className="font-black text-base sm:text-lg text-on-surface tracking-tight">
-                {locale === "en"
-                  ? "Confirm Multiple Competition Registration"
-                  : "Yakin Ingin Ikut Lebih dari 1 Lomba?"}
+                {t("multiCompModalTitle")}
               </h3>
 
               <div className="mt-3 text-left p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-2">
                 {existingAppliedItemNames.length > 0 && (
                   <div>
                     <p className="font-bold text-[11px] uppercase tracking-wider text-amber-800">
-                      {locale === "en" ? "Already Registered:" : "Sudah Terdaftar Sebelumnya:"}
+                      {t("multiCompAlreadyLabel")}
                     </p>
                     <p className="font-semibold mt-0.5">{existingAppliedItemNames.join(", ")}</p>
                   </div>
@@ -2433,7 +2400,7 @@ export default function ApplyClientForm({
                 {selectedItems.length > 0 && (
                   <div>
                     <p className="font-bold text-[11px] uppercase tracking-wider text-amber-800">
-                      {locale === "en" ? "Registering Now:" : "Akan Didaftarkan Sekarang:"}
+                      {t("multiCompNowLabel")}
                     </p>
                     <p className="font-semibold mt-0.5">
                       {selectedItems.map((it) => it.name).join(", ")}
@@ -2441,9 +2408,7 @@ export default function ApplyClientForm({
                   </div>
                 )}
                 <p className="pt-1.5 border-t border-amber-200/80 leading-relaxed font-medium text-amber-900">
-                  {locale === "en"
-                    ? "Note: Any schedule clash between competitions is not the committee's responsibility. Please proceed only if you are ready to manage your schedule."
-                    : "Perhatian: Apabila terjadi bentrok jadwal pertandingan antar cabang lomba, hal tersebut tidak menjadi tanggung jawab panitia. Lanjutkan hanya jika kamu siap mengatur jadwalmu."}
+                  {t("multiCompModalNotice")}
                 </p>
               </div>
 
@@ -2453,7 +2418,7 @@ export default function ApplyClientForm({
                   onClick={() => setShowMultiConfirmModal(false)}
                   className="flex-1 py-3 px-4 rounded-xl border border-outline-variant/50 hover:bg-surface-variant/30 text-on-surface text-xs sm:text-sm font-bold transition-all cursor-pointer"
                 >
-                  {locale === "en" ? "Review Again" : "Cek Lagi"}
+                  {t("multiCompReviewBtn")}
                 </button>
                 <button
                   type="button"
@@ -2467,7 +2432,7 @@ export default function ApplyClientForm({
                   }}
                   className="flex-1 py-3 px-4 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs sm:text-sm font-bold transition-all shadow-md cursor-pointer"
                 >
-                  {locale === "en" ? "Yes, I Understand & Submit" : "Ya, Paham & Kirim"}
+                  {t("multiCompConfirmBtn")}
                 </button>
               </div>
             </motion.div>
