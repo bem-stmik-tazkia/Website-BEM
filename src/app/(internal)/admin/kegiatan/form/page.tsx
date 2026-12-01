@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FiSave, FiArrowLeft, FiAlertCircle, FiUpload, FiPlus, FiTrash2, FiChevronUp, FiChevronDown, FiLayers, FiCalendar, FiUsers, FiInfo, FiAward } from "react-icons/fi";
+import { FiSave, FiArrowLeft, FiAlertCircle, FiAlertTriangle, FiCheck, FiUpload, FiPlus, FiTrash2, FiChevronUp, FiChevronDown, FiLayers, FiCalendar, FiUsers, FiInfo, FiAward } from "react-icons/fi";
 import Link from "next/link";
 import { getKegiatanById, saveKegiatan } from "../actions";
 import { motion, AnimatePresence } from "framer-motion";
@@ -1965,9 +1965,12 @@ export default function KegiatanFormPage() {
                                               }`}
                                             >
                                               {cap.overQuota ? (
-                                                <>
-                                                  ⚠ Total jatah wajib ({cap.wajibTotal} slot) melebihi Kuota Cabang ({item.quota}). Naikkan Kuota Cabang minimal ke <strong>{cap.wajibTotal}</strong>.
-                                                </>
+                                                <span className="inline-flex items-start gap-1.5">
+                                                  <FiAlertTriangle size={13} className="shrink-0 mt-0.5 text-amber-600" />
+                                                  <span>
+                                                    Total jatah wajib ({cap.wajibTotal} slot) melebihi Kuota Cabang ({item.quota}). Naikkan Kuota Cabang minimal ke <strong>{cap.wajibTotal}</strong>.
+                                                  </span>
+                                                </span>
                                               ) : (
                                                 <>
                                                   Simulasi Kuota: <strong>{cap.wajibTotal} Slot Wajib</strong> ({rules.angkatan_options.length} angkatan × {rules.jurusan_options.length} jurusan × {rules.per_class_quota})
@@ -2162,14 +2165,14 @@ export default function KegiatanFormPage() {
                                                               mixed_allowed_angkatan: next,
                                                             });
                                                           }}
-                                                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                                                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
                                                             isPicked
                                                               ? "bg-primary text-white border-primary"
                                                               : "bg-background text-on-surface border-outline-variant/60 hover:border-primary/60"
                                                           }`}
                                                         >
-                                                          {isPicked ? "✓ " : ""}
-                                                          {ang}
+                                                          {isPicked && <FiCheck size={11} className="shrink-0" />}
+                                                          <span>{ang}</span>
                                                         </button>
                                                       );
                                                     })}

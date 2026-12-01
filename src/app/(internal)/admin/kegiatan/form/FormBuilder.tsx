@@ -16,6 +16,8 @@ import {
   FiUsers,
   FiX,
   FiZap,
+  FiAward,
+  FiCalendar,
 } from "react-icons/fi";
 import { DynamicFieldType, DynamicFormField, RepeaterSubField } from "@/types/agenda";
 import { DEFAULT_REPEATER_SUB_FIELDS } from "@/lib/registration-utils";
@@ -341,25 +343,28 @@ export default function FormBuilder({
               <button
                 type="button"
                 onClick={() => applyTemplate("oprec")}
-                className="text-xs font-bold bg-emerald-600 text-white px-3.5 py-1.5 rounded-lg hover:bg-emerald-700 transition-colors shadow-2xs"
+                className="inline-flex items-center gap-1.5 text-xs font-bold bg-emerald-600 text-white px-3.5 py-1.5 rounded-lg hover:bg-emerald-700 transition-colors shadow-2xs"
               >
-                ⚡ Pakai Template Form Oprec / Volunteer
+                <FiZap size={13} className="shrink-0" />
+                <span>Pakai Template Form Oprec / Volunteer</span>
               </button>
             ) : (
               <>
                 <button
                   type="button"
                   onClick={() => applyTemplate("lomba")}
-                  className="text-xs font-bold bg-primary text-white px-3.5 py-1.5 rounded-lg hover:bg-primary/90 transition-colors shadow-2xs"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold bg-primary text-white px-3.5 py-1.5 rounded-lg hover:bg-primary/90 transition-colors shadow-2xs"
                 >
-                  🏆 Pakai Template Form Lomba
+                  <FiAward size={13} className="shrink-0" />
+                  <span>Pakai Template Form Lomba</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => applyTemplate("rsvp")}
-                  className="text-xs font-bold bg-surface border border-primary/30 text-primary px-3.5 py-1.5 rounded-lg hover:bg-primary/10 transition-colors"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold bg-surface border border-primary/30 text-primary px-3.5 py-1.5 rounded-lg hover:bg-primary/10 transition-colors"
                 >
-                  🎟️ Pakai Template Event / Seminar
+                  <FiCalendar size={13} className="shrink-0" />
+                  <span>Pakai Template Event / Seminar</span>
                 </button>
               </>
             )}

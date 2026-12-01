@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  FiAlertTriangle,
   FiArrowDown,
   FiArrowLeft,
   FiArrowUp,
@@ -1829,9 +1830,12 @@ export default function PendaftarClient({
                           </span>
                         </div>
                         {isMismatch && (
-                          <div className="p-3 rounded-2xl bg-rose-50 border border-rose-300 text-xs text-rose-900 font-semibold">
-                            ⚠ Peringatan: Mayoritas jurusan pada Daftar Anggota tidak sesuai dengan{" "}
-                            <strong>{describeSlotBucket(detailApp.slot_bucket)}</strong>. Silakan verifikasi sebelum menerima.
+                          <div className="p-3 rounded-2xl bg-rose-50 border border-rose-300 text-xs text-rose-900 font-semibold flex items-start gap-2">
+                            <FiAlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-600" />
+                            <span>
+                              Peringatan: Mayoritas jurusan pada Daftar Anggota tidak sesuai dengan{" "}
+                              <strong>{describeSlotBucket(detailApp.slot_bucket)}</strong>. Silakan verifikasi sebelum menerima.
+                            </span>
                           </div>
                         )}
                       </div>

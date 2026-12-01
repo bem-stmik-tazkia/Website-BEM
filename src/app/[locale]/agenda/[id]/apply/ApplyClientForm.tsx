@@ -24,8 +24,11 @@ import {
   FiLock,
   FiLogIn,
   FiGrid,
+  FiLink,
   FiPlus,
+  FiSlash,
   FiTrash2,
+  FiZap,
 } from "react-icons/fi";
 import { AgendaItem, AgendaKegiatan, DynamicFormField } from "@/types/agenda";
 import { hasAnyFormQuestions, isAnswerableFormField } from "@/lib/registration-validation";
@@ -1486,7 +1489,7 @@ export default function ApplyClientForm({
               }`}
             />
             <p className="text-[11px] text-on-surface-variant flex items-start gap-1.5">
-              <span className="shrink-0">🔗</span>
+              <FiLink size={12} className="shrink-0 mt-0.5" />
               <span>{t("fileHint")}</span>
             </p>
           </div>
@@ -2295,36 +2298,41 @@ export default function ApplyClientForm({
                                 }`}
                               >
                                 {alloc.kind === "wajib" ? (
-                                  <p>
-                                    <strong>
-                                      ✅{" "}
-                                      {t("slotAutoWajib", {
-                                        batch: alloc.angkatan,
-                                        major: alloc.jurusan,
-                                      })}
-                                    </strong>
-                                    {selectedJurusan === MIXED_JURUSAN_VALUE && (
-                                      <span className="block mt-1 text-[11px] opacity-90">
-                                        {t("slotAutoWajibMixedHint", {
+                                  <div className="flex items-start gap-2">
+                                    <FiCheckCircle size={15} className="shrink-0 mt-0.5 text-emerald-600" />
+                                    <div>
+                                      <p className="font-bold">
+                                        {t("slotAutoWajib", {
                                           batch: alloc.angkatan,
                                           major: alloc.jurusan,
                                         })}
-                                      </span>
-                                    )}
-                                  </p>
+                                      </p>
+                                      {selectedJurusan === MIXED_JURUSAN_VALUE && (
+                                        <p className="mt-1 text-[11px] opacity-90">
+                                          {t("slotAutoWajibMixedHint", {
+                                            batch: alloc.angkatan,
+                                            major: alloc.jurusan,
+                                          })}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
                                 ) : alloc.kind === "tambahan" ? (
-                                  <p>
-                                    <strong>
-                                      ⚡ {t("slotAutoExtra", { batch: alloc.angkatan })}
-                                    </strong>
-                                    <span className="block mt-1 text-[11px] opacity-90">
-                                      {t("slotAutoExtraHint")}
-                                    </span>
-                                  </p>
+                                  <div className="flex items-start gap-2">
+                                    <FiZap size={15} className="shrink-0 mt-0.5 text-amber-600" />
+                                    <div>
+                                      <p className="font-bold">
+                                        {t("slotAutoExtra", { batch: alloc.angkatan })}
+                                      </p>
+                                      <p className="mt-1 text-[11px] opacity-90">
+                                        {t("slotAutoExtraHint")}
+                                      </p>
+                                    </div>
+                                  </div>
                                 ) : (
-                                  <p>
-                                    <strong>
-                                      ⛔{" "}
+                                  <div className="flex items-start gap-2">
+                                    <FiSlash size={15} className="shrink-0 mt-0.5 text-rose-600" />
+                                    <p className="font-bold">
                                       {alloc.reason === "total_full"
                                         ? t("slotBlockedTotalFull")
                                         : alloc.reason === "extra_locked_all"
@@ -2339,8 +2347,8 @@ export default function ApplyClientForm({
                                               : alloc.reason === "extra_mixed_only"
                                                 ? t("slotBlockedExtraMixedOnly")
                                                 : t("slotBlockedExtraFull")}
-                                    </strong>
-                                  </p>
+                                    </p>
+                                  </div>
                                 )}
                               </div>
                             )}
