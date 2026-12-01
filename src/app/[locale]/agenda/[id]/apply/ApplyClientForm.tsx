@@ -284,7 +284,14 @@ export default function ApplyClientForm({
   hasExistingAgendaApplication?: boolean;
 }) {
   const [responses, setResponses] = useState<Record<string, string>>({});
-  const items: AgendaItem[] = agenda.items || [];
+  const t = useTranslations("ApplyForm");
+  const locale = useLocale();
+  const router = useRouter();
+  const rawItems: AgendaItem[] = React.useMemo(() => agenda.items || [], [agenda.items]);
+  const { data: items } = useTranslatedList(rawItems, "agenda_items", locale, [
+    "name",
+    "description",
+  ]);
   const hasItems = items.length > 0;
   const isVolunteer = agenda.type === "volunteer";
   const allowMultiple = !isVolunteer && agenda.allow_multiple_items !== false;
@@ -295,12 +302,12 @@ export default function ApplyClientForm({
 
   const initialPreselectedIds = React.useMemo(() => {
     if (!hasItems || !preselectedItemId) return [];
-    const target = items.find((it) => it.id === preselectedItemId);
+    const target = rawItems.find((it) => it.id === preselectedItemId);
     if (!target || appliedItemSet.has(target.id)) return [];
     const isFull =
       typeof target.quota === "number" && (target.filled_count || 0) >= target.quota;
     return isFull ? [] : [target.id];
-  }, [hasItems, items, preselectedItemId, appliedItemSet]);
+  }, [hasItems, rawItems, preselectedItemId, appliedItemSet]);
 
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>(initialPreselectedIds);
   const [hasModifiedSelection, setHasModifiedSelection] = useState(false);
@@ -329,25 +336,74 @@ export default function ApplyClientForm({
   const [pendingTargetUrl, setPendingTargetUrl] = useState<string | null>(null);
   const isLeavingRef = useRef(false);
   const { error: showErrorToast, success: showSuccessToast } = useToast();
-  const t = useTranslations("ApplyForm");
-  const locale = useLocale();
-  const router = useRouter();
   const { data: translatedAgendaArr } = useTranslatedList([agenda], "agenda_kegiatan", locale, ["title"]);
   const displayTitle = translatedAgendaArr[0]?.title || agenda.title;
   const draftStorageKey = `draft_agenda_${agenda.id}`;
 
-  const fields = agenda.form_schema || [];
-  const selectedItems = items.filter((it) => selectedItemIds.includes(it.id));
+  const rawCommonFields = React.useMemo(
+    () =>
+      (agenda.form_schema || []).map((f) => ({
+        ...f,
+        _tid: `${agenda.id}_${f.id}`,
+      })),
+    [agenda.form_schema, agenda.id]
+  );
+  const { data: translatedCommonFields } = useTranslatedList(
+    rawCommonFields,
+    "agenda_form_fields",
+    locale,
+    ["label", "placeholder"],
+    "_tid"
+  );
+  const fields: DynamicFormField[] = translatedCommonFields;
+
+  const rawAllExtraFields = React.useMemo(
+    () =>
+      rawItems.flatMap((it) =>
+        (it.extra_fields || []).map((ef) => ({
+          ...ef,
+          _tid: `${agenda.id}_${it.id}_${ef.id}`,
+        }))
+      ),
+    [rawItems, agenda.id]
+  );
+  const { data: translatedAllExtraFields } = useTranslatedList(
+    rawAllExtraFields,
+    "agenda_form_fields",
+    locale,
+    ["label", "placeholder"],
+    "_tid"
+  );
+  const translatedExtraMap = React.useMemo(() => {
+    const map = new Map<string, DynamicFormField>();
+    for (const ef of translatedAllExtraFields) {
+      map.set(ef._tid, ef);
+    }
+    return map;
+  }, [translatedAllExtraFields]);
+
+  const translatedItems: AgendaItem[] = React.useMemo(
+    () =>
+      items.map((it) => ({
+        ...it,
+        extra_fields: (it.extra_fields || []).map(
+          (ef) => translatedExtraMap.get(`${agenda.id}_${it.id}_${ef.id}`) || ef
+        ),
+      })),
+    [items, translatedExtraMap, agenda.id]
+  );
+
+  const selectedItems = translatedItems.filter((it) => selectedItemIds.includes(it.id));
   const activeExtraFields = selectedItems.flatMap((it) => it.extra_fields || []);
   const allActiveFields = [...fields, ...activeExtraFields].filter(isAnswerableFormField);
-  const hasAnyItemExtraFields = items.some((it) => (it.extra_fields || []).length > 0);
-  const hasAnyItemDetails = items.some(
+  const hasAnyItemExtraFields = translatedItems.some((it) => (it.extra_fields || []).length > 0);
+  const hasAnyItemDetails = translatedItems.some(
     (it) =>
       Boolean(it.description?.trim()) ||
       Boolean(it.rulebook_url?.trim()) ||
       (it.extra_fields || []).length > 0
   );
-  const hasConfiguredQuestions = hasAnyFormQuestions(fields, items);
+  const hasConfiguredQuestions = hasAnyFormQuestions(fields, translatedItems);
 
   const fieldNumberMap = React.useMemo(() => {
     const map: Record<string, number> = {};
@@ -770,11 +826,11 @@ export default function ApplyClientForm({
                 target="_blank"
                 rel="noopener noreferrer"
                 className="block max-w-full"
-                title={field.label || "Klik untuk memperbesar gambar"}
+                title={field.label || t("clickToZoom")}
               >
                 <img
                   src={safeInfoImg.href}
-                  alt={field.label || "Informasi gambar"}
+                  alt={field.label || t("photoPreviewAlt")}
                   className="max-h-[420px] w-auto max-w-full object-contain rounded-lg"
                 />
               </a>
@@ -825,11 +881,11 @@ export default function ApplyClientForm({
               target="_blank"
               rel="noopener noreferrer"
               className="block max-w-full"
-              title={field.label || "Klik untuk memperbesar gambar"}
+              title={field.label || t("clickToZoom")}
             >
               <img
                 src={safeAttachedImg.href}
-                alt={field.label || "Foto pendukung pertanyaan"}
+                alt={field.label || t("photoPreviewAlt")}
                 className="max-h-[360px] w-auto max-w-full object-contain rounded-lg"
               />
             </a>
@@ -1388,8 +1444,8 @@ export default function ApplyClientForm({
                                 ? t("specialQuestionsVol")
                                 : t("specialQuestionsComp")
                               : isVolunteer
-                              ? "Detail Posisi Dipilih"
-                              : "Ketentuan Cabang Lomba"}
+                              ? t("selectedPositionDetails")
+                              : t("competitionRules")}
                           </p>
                           <h3 className="text-base font-extrabold text-on-surface break-words">
                             {item.name}
@@ -1406,7 +1462,7 @@ export default function ApplyClientForm({
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-secondary/15 text-secondary hover:bg-secondary/25 transition-colors"
                               >
-                                <FiExternalLink size={11} /> Juknis
+                                <FiExternalLink size={11} /> {t("rulebook")}
                               </a>
                             );
                           })()}

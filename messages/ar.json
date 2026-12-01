@@ -1017,7 +1017,11 @@
     "regNotOpen": "التسجيل لم يفتح بعد",
     "notOpenMsg": "عذراً، لم يفتح التسجيل لهذه الفعالية بعد.",
     "opensAtLabel": "يفتح:",
-    "cannotSubmitNotOpen": "يمكن تعبئة نموذج التسجيل فقط بعد بدء موعد فتح التسجيل."
+    "cannotSubmitNotOpen": "يمكن تعبئة نموذج التسجيل فقط بعد بدء موعد فتح التسجيل.",
+    "competitionRules": "شروط المسابقة",
+    "selectedPositionDetails": "تفاصيل المنصب المختار",
+    "rulebook": "دليل القواعد",
+    "clickToZoom": "انقر لتكبير الصورة"
   },
   "NewsDetail": {
     "share": "مشاركة",

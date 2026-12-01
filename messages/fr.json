@@ -1017,7 +1017,11 @@
     "regNotOpen": "Inscriptions pas encore ouvertes",
     "notOpenMsg": "Désolé, les inscriptions pour cet événement ne sont pas encore ouvertes.",
     "opensAtLabel": "Ouverture :",
-    "cannotSubmitNotOpen": "Le formulaire ne peut être soumis qu'à partir de l'ouverture des inscriptions."
+    "cannotSubmitNotOpen": "Le formulaire ne peut être soumis qu'à partir de l'ouverture des inscriptions.",
+    "competitionRules": "Règlement de la catégorie",
+    "selectedPositionDetails": "Détails du poste sélectionné",
+    "rulebook": "Règlement",
+    "clickToZoom": "Cliquer pour agrandir l'image"
   },
   "NewsDetail": {
     "share": "Partager",

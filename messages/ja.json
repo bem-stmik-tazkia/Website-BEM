@@ -1017,7 +1017,11 @@
     "regNotOpen": "受付開始前",
     "notOpenMsg": "申し訳ありませんが、このイベントの登録はまだ開始されていません。",
     "opensAtLabel": "開始:",
-    "cannotSubmitNotOpen": "登録受付の開始時刻になってからフォームに入力できます。"
+    "cannotSubmitNotOpen": "登録受付の開始時刻になってからフォームに入力できます。",
+    "competitionRules": "競技部門の規定",
+    "selectedPositionDetails": "選択したポジションの詳細",
+    "rulebook": "規約・ガイド",
+    "clickToZoom": "クリックして画像を拡大"
   },
   "NewsDetail": {
     "share": "シェア",

@@ -115,6 +115,8 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
 
   const { data: translatedArr } = useTranslatedList([rawAgenda], "agenda_kegiatan", locale, ["title", "description", "location", "category"]);
   const agenda = translatedArr[0] || rawAgenda;
+  const rawItems = React.useMemo(() => rawAgenda.items || [], [rawAgenda.items]);
+  const { data: translatedItems } = useTranslatedList(rawItems, "agenda_items", locale, ["name"]);
 
   const [translatedSpeakers, setTranslatedSpeakers] = React.useState(rawAgenda.speakers || []);
 
@@ -302,7 +304,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
   const isFinished = eventStatus === t("statusDone");
   const isManualDokumentasi = agenda.type === 'dokumentasi';
 
-  const items = rawAgenda.items || [];
+  const items = translatedItems;
   const hasItems = items.length > 0;
   const hasRegistration = hasAnyFormQuestions(agenda.form_schema, items);
 

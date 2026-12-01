@@ -1017,7 +1017,11 @@
     "regNotOpen": "Pendaftaran Belum Dibuka",
     "notOpenMsg": "Mohon maaf, pendaftaran untuk kegiatan ini belum dibuka.",
     "opensAtLabel": "Dibuka:",
-    "cannotSubmitNotOpen": "Formulir pendaftaran baru dapat diisi setelah waktu pembukaan pendaftaran dimulai."
+    "cannotSubmitNotOpen": "Formulir pendaftaran baru dapat diisi setelah waktu pembukaan pendaftaran dimulai.",
+    "competitionRules": "Ketentuan Cabang Lomba",
+    "selectedPositionDetails": "Detail Posisi Dipilih",
+    "rulebook": "Juknis",
+    "clickToZoom": "Klik untuk memperbesar gambar"
   },
   "NewsDetail": {
     "share": "Bagikan",

@@ -1017,7 +1017,11 @@
     "regNotOpen": "Registration Not Open Yet",
     "notOpenMsg": "Sorry, registration for this event is not open yet.",
     "opensAtLabel": "Opens:",
-    "cannotSubmitNotOpen": "The registration form can only be filled out once registration opens."
+    "cannotSubmitNotOpen": "The registration form can only be filled out once registration opens.",
+    "competitionRules": "Competition Rules",
+    "selectedPositionDetails": "Selected Position Details",
+    "rulebook": "Rulebook",
+    "clickToZoom": "Click to enlarge image"
   },
   "NewsDetail": {
     "share": "Share",
