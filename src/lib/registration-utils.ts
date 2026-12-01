@@ -446,3 +446,120 @@ export function formatRepeaterValueText(
     .map((row, idx) => `${idx + 1}. ${formatRepeaterRow(row, subFields)}`)
     .join("\n");
 }
+
+export function splitItemVariantName(name: string): {
+  baseName: string;
+  variantLabel: string | null;
+} {
+  const trimmed = (name || "").trim();
+  const dashMatch = trimmed.match(/^(.*?)\s+[—–-]\s+(.+)$/);
+  if (dashMatch && dashMatch[1].trim() && dashMatch[2].trim()) {
+    return {
+      baseName: dashMatch[1].trim(),
+      variantLabel: dashMatch[2].trim(),
+    };
+  }
+  const parenMatch = trimmed.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+  if (parenMatch && parenMatch[1].trim() && parenMatch[2].trim()) {
+    return {
+      baseName: parenMatch[1].trim(),
+      variantLabel: parenMatch[2].trim(),
+    };
+  }
+  return { baseName: trimmed, variantLabel: null };
+}
+
+export interface GroupedAgendaItem<T> {
+  key: string;
+  baseName: string;
+  isGrouped: boolean;
+  totalFilled: number;
+  totalQuota: number | null;
+  variants: Array<{
+    item: T;
+    index: number;
+    variantLabel: string;
+  }>;
+}
+
+/**
+ * Groups agenda sub-items that share the same base branch name (e.g. "Badminton — Putra"
+ * and "Badminton — Putri") into one logical group while summing their quotas and filled counts.
+ * Single items (even with a dash in their name) remain standalone unless 2+ items share a prefix.
+ */
+export function groupAgendaItems<
+  T extends { id?: string; name: string; quota?: number | null; filled_count?: number }
+>(items: T[]): GroupedAgendaItem<T>[] {
+  const prefixCounts = new Map<string, number>();
+  const parsed = items.map((item) => {
+    const split = splitItemVariantName(item.name);
+    if (split.variantLabel) {
+      const norm = split.baseName.toLowerCase();
+      prefixCounts.set(norm, (prefixCounts.get(norm) || 0) + 1);
+    }
+    return { item, split };
+  });
+
+  const groups: GroupedAgendaItem<T>[] = [];
+  const groupIndexByNorm = new Map<string, number>();
+
+  parsed.forEach(({ item, split }, index) => {
+    const norm = split.baseName.toLowerCase();
+    const canGroup = Boolean(split.variantLabel && (prefixCounts.get(norm) || 0) >= 2);
+    const filled = item.filled_count || 0;
+    const quota = typeof item.quota === "number" ? item.quota : null;
+
+    if (canGroup && split.variantLabel) {
+      const existingIdx = groupIndexByNorm.get(norm);
+      if (existingIdx !== undefined) {
+        const group = groups[existingIdx];
+        group.variants.push({
+          item,
+          index,
+          variantLabel: split.variantLabel,
+        });
+        group.totalFilled += filled;
+        if (group.totalQuota !== null && quota !== null) {
+          group.totalQuota += quota;
+        } else {
+          group.totalQuota = null;
+        }
+        return;
+      }
+
+      groupIndexByNorm.set(norm, groups.length);
+      groups.push({
+        key: `group_${norm}`,
+        baseName: split.baseName,
+        isGrouped: true,
+        totalFilled: filled,
+        totalQuota: quota,
+        variants: [
+          {
+            item,
+            index,
+            variantLabel: split.variantLabel,
+          },
+        ],
+      });
+      return;
+    }
+
+    groups.push({
+      key: item.id || `item_${index}`,
+      baseName: item.name,
+      isGrouped: false,
+      totalFilled: filled,
+      totalQuota: quota,
+      variants: [
+        {
+          item,
+          index,
+          variantLabel: item.name,
+        },
+      ],
+    });
+  });
+
+  return groups;
+}

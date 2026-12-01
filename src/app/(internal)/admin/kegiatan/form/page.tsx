@@ -15,7 +15,9 @@ import { compressImage } from "@/lib/imageCompression";
 import {
   combineDeadlineWib,
   combineRegistrationOpenWib,
+  groupAgendaItems,
   splitDeadlineWib,
+  splitItemVariantName,
   splitRegistrationOpenWib,
 } from "@/lib/registration-utils";
 import { isAnswerableFormField, isRegistrationWindowValid } from "@/lib/registration-validation";
@@ -1453,19 +1455,164 @@ export default function KegiatanFormPage() {
                             </label>
                           )}
 
+                          {(formData.type === 'event' || formData.type === 'lomba') && (() => {
+                            const adminGroups = groupAgendaItems(
+                              (formData.items || []).map((it) => ({
+                                id: it.id,
+                                name: it.name || "",
+                                quota: it.quota,
+                              }))
+                            ).filter((g) => g.isGrouped);
+                            if (adminGroups.length === 0) return null;
+                            return (
+                              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80 space-y-2">
+                                <p className="text-xs font-extrabold text-emerald-900 flex items-center gap-1.5">
+                                  <FiLayers size={14} className="text-emerald-700" />
+                                  Cabang dengan Sub-Slot Terpisah (Otomatis Dikelompokkan di Form Daftar)
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                  {adminGroups.map((g) => (
+                                    <span
+                                      key={g.key}
+                                      className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-white text-emerald-900 border border-emerald-200 px-2.5 py-1 rounded-lg"
+                                    >
+                                      <span>{g.baseName}:</span>
+                                      <span className="text-emerald-700">
+                                        {g.variants.map((v) => v.variantLabel).join(" + ")}
+                                      </span>
+                                      <span className="text-on-surface-variant font-semibold">
+                                        • Total{" "}
+                                        {g.totalQuota !== null ? `${g.totalQuota} slot` : "Tanpa batas"}
+                                      </span>
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })()}
+
                           <div className="space-y-3">
-                            {formData.items.map((item, idx) => (
+                            {(() => {
+                              const groupedByIndex = new Map<
+                                number,
+                                { baseName: string; totalQuota: number | null; variantLabel: string }
+                              >();
+                              for (const g of groupAgendaItems(
+                                (formData.items || []).map((it) => ({
+                                  id: it.id,
+                                  name: it.name || "",
+                                  quota: it.quota,
+                                }))
+                              )) {
+                                if (!g.isGrouped) continue;
+                                for (const v of g.variants) {
+                                  groupedByIndex.set(v.index, {
+                                    baseName: g.baseName,
+                                    totalQuota: g.totalQuota,
+                                    variantLabel: v.variantLabel,
+                                  });
+                                }
+                              }
+
+                              const splitItemIntoGenderSlots = (targetIdx: number) => {
+                                const arr = [...(formData.items || [])];
+                                const target = arr[targetIdx];
+                                if (!target) return;
+                                const { baseName } = splitItemVariantName(target.name || "");
+                                const cleanBase = baseName || "Cabang Lomba";
+                                const ts = Date.now();
+                                const clonedExtra = (target.extra_fields || []).map((ef, eIdx) => ({
+                                  ...ef,
+                                  id: `field_${ts}_${eIdx}`,
+                                }));
+                                arr[targetIdx] = {
+                                  ...target,
+                                  name: `${cleanBase} — Putra`,
+                                };
+                                arr.splice(targetIdx + 1, 0, {
+                                  name: `${cleanBase} — Putri`,
+                                  description: target.description || "",
+                                  quota: target.quota ?? null,
+                                  participant_type: target.participant_type || "individu",
+                                  rulebook_url: target.rulebook_url || "",
+                                  extra_fields: clonedExtra,
+                                  sort_order: targetIdx + 1,
+                                });
+                                setFormData((prev) => ({ ...prev, items: arr }));
+                              };
+
+                              const addGroupVariant = (targetIdx: number) => {
+                                const arr = [...(formData.items || [])];
+                                const target = arr[targetIdx];
+                                if (!target) return;
+                                const { baseName } = splitItemVariantName(target.name || "");
+                                const cleanBase = baseName || "Cabang Lomba";
+                                const ts = Date.now();
+                                const clonedExtra = (target.extra_fields || []).map((ef, eIdx) => ({
+                                  ...ef,
+                                  id: `field_${ts}_${eIdx}`,
+                                }));
+                                arr.splice(targetIdx + 1, 0, {
+                                  name: `${cleanBase} — Campuran`,
+                                  description: target.description || "",
+                                  quota: target.quota ?? null,
+                                  participant_type: target.participant_type || "individu",
+                                  rulebook_url: target.rulebook_url || "",
+                                  extra_fields: clonedExtra,
+                                  sort_order: targetIdx + 1,
+                                });
+                                setFormData((prev) => ({ ...prev, items: arr }));
+                              };
+
+                              return formData.items!.map((item, idx) => {
+                                const groupMeta = groupedByIndex.get(idx);
+                                return (
                               <div
                                 key={item.id || `new-item-${idx}`}
-                                className="p-4 rounded-2xl border border-outline-variant/40 bg-surface-variant/10 space-y-3 relative"
+                                className={`p-4 rounded-2xl border space-y-3 relative ${
+                                  groupMeta
+                                    ? "border-emerald-300/80 bg-emerald-50/20"
+                                    : "border-outline-variant/40 bg-surface-variant/10"
+                                }`}
                               >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-extrabold uppercase tracking-wider text-primary">
-                                    {formData.type === 'volunteer'
-                                      ? `Posisi #${idx + 1}`
-                                      : `Cabang Lomba #${idx + 1}`}
-                                  </span>
-                                  <div className="flex items-center gap-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-extrabold uppercase tracking-wider text-primary">
+                                      {formData.type === 'volunteer'
+                                        ? `Posisi #${idx + 1}`
+                                        : `Cabang Lomba #${idx + 1}`}
+                                    </span>
+                                    {groupMeta && (
+                                      <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                                        Grup {groupMeta.baseName} • {groupMeta.variantLabel}
+                                        {groupMeta.totalQuota !== null
+                                          ? ` (Total ${groupMeta.totalQuota})`
+                                          : ""}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {(formData.type === 'event' || formData.type === 'lomba') && (
+                                      groupMeta ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => addGroupVariant(idx)}
+                                          className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1 rounded-lg transition-colors mr-1"
+                                          title="Tambah sub-slot lain dalam grup cabang ini"
+                                        >
+                                          <FiPlus size={12} /> Varian Slot
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => splitItemIntoGenderSlots(idx)}
+                                          className="inline-flex items-center gap-1 text-[11px] font-bold text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 px-2.5 py-1 rounded-lg transition-colors mr-1"
+                                          title="Pecah cabang ini menjadi 2 slot kuota terpisah (Putra & Putri)"
+                                        >
+                                          <FiUsers size={12} /> Pecah Slot Putra / Putri
+                                        </button>
+                                      )
+                                    )}
                                     <button
                                       type="button"
                                       disabled={idx === 0}
@@ -1711,7 +1858,9 @@ export default function KegiatanFormPage() {
                                   )}
                                 </div>
                               </div>
-                            ))}
+                                );
+                              });
+                            })()}
                           </div>
 
                           <div className="text-xs text-on-surface-variant bg-emerald-50/70 border border-emerald-200/80 text-emerald-800 px-3.5 py-2.5 rounded-xl">

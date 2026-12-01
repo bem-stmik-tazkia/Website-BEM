@@ -40,9 +40,11 @@ import {
   getRegistrationImagePreviewUrl,
   getRepeaterSubFields,
   getSafeHttpsUrl,
+  groupAgendaItems,
   isRegistrationPrivatePath,
   isRepeaterRowEmpty,
   parseRepeaterValue,
+  splitItemVariantName,
 } from "@/lib/registration-utils";
 
 function getRemainingCooldownMinutes(keys: string[], cooldownMinutes: number): number | null {
@@ -1572,113 +1574,275 @@ export default function ApplyClientForm({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {items.map((item) => {
-                      const filled = item.filled_count || 0;
-                      const hasQuota = typeof item.quota === "number";
-                      const isFull = hasQuota && filled >= item.quota!;
-                      const isAlreadyApplied = appliedItemSet.has(item.id);
-                      const isDisabled = isFull || isAlreadyApplied;
-                      const remaining = hasQuota ? Math.max(0, item.quota! - filled) : null;
-                      const isChecked = selectedItemIds.includes(item.id);
-                      const pct =
-                        hasQuota && item.quota! > 0
-                          ? Math.min(100, Math.round((filled / item.quota!) * 100))
-                          : 0;
+                    {(() => {
+                      const translatedById = new Map(items.map((it) => [it.id, it]));
+                      const groups = groupAgendaItems(rawItems);
+                      return groups.map((group) => {
+                        if (!group.isGrouped) {
+                          const item = translatedById.get(group.variants[0].item.id) || group.variants[0].item;
+                          const filled = item.filled_count || 0;
+                          const hasQuota = typeof item.quota === "number";
+                          const isFull = hasQuota && filled >= item.quota!;
+                          const isAlreadyApplied = appliedItemSet.has(item.id);
+                          const isDisabled = isFull || isAlreadyApplied;
+                          const remaining = hasQuota ? Math.max(0, item.quota! - filled) : null;
+                          const isChecked = selectedItemIds.includes(item.id);
+                          const pct =
+                            hasQuota && item.quota! > 0
+                              ? Math.min(100, Math.round((filled / item.quota!) * 100))
+                              : 0;
 
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          disabled={isDisabled}
-                          onClick={() => toggleItemSelection(item)}
-                          className={`text-left p-3.5 rounded-xl border transition-all flex flex-col justify-between gap-2 ${
-                            isDisabled
-                              ? "bg-surface-variant/30 border-outline-variant/30 opacity-60 cursor-not-allowed"
-                              : isChecked
-                              ? "bg-surface border-primary ring-2 ring-primary/25 shadow-xs"
-                              : "bg-surface border-outline-variant/40 hover:border-primary/50"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2 w-full">
-                            <div className="flex items-start gap-2.5 min-w-0">
-                              <div
-                                className={`mt-0.5 w-4 h-4 shrink-0 border flex items-center justify-center transition-colors ${
-                                  allowMultiple ? "rounded" : "rounded-full"
-                                } ${
-                                  isChecked
-                                    ? "bg-primary border-primary text-white"
-                                    : "border-outline-variant bg-background"
-                                }`}
-                              >
-                                {isChecked && <FiCheck size={11} />}
-                              </div>
-                              <div className="min-w-0">
-                                <p className="font-bold text-sm text-on-surface leading-snug break-words">
-                                  {item.name}
-                                </p>
-                                {(agenda.type === "event" || agenda.type === "lomba") && (
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-on-surface-variant mt-0.5">
-                                    {item.participant_type === "tim" ? (
-                                      <>
-                                        <FiUsers size={10} /> {t("teamCategory")}
-                                      </>
-                                    ) : (
-                                      <>
-                                        <FiUser size={10} /> {t("individualCategory")}
-                                      </>
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              disabled={isDisabled}
+                              onClick={() => toggleItemSelection(item)}
+                              className={`text-left p-3.5 rounded-xl border transition-all flex flex-col justify-between gap-2 ${
+                                isDisabled
+                                  ? "bg-surface-variant/30 border-outline-variant/30 opacity-60 cursor-not-allowed"
+                                  : isChecked
+                                  ? "bg-surface border-primary ring-2 ring-primary/25 shadow-xs"
+                                  : "bg-surface border-outline-variant/40 hover:border-primary/50"
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2 w-full">
+                                <div className="flex items-start gap-2.5 min-w-0">
+                                  <div
+                                    className={`mt-0.5 w-4 h-4 shrink-0 border flex items-center justify-center transition-colors ${
+                                      allowMultiple ? "rounded" : "rounded-full"
+                                    } ${
+                                      isChecked
+                                        ? "bg-primary border-primary text-white"
+                                        : "border-outline-variant bg-background"
+                                    }`}
+                                  >
+                                    {isChecked && <FiCheck size={11} />}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="font-bold text-sm text-on-surface leading-snug break-words">
+                                      {item.name}
+                                    </p>
+                                    {(agenda.type === "event" || agenda.type === "lomba") && (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-on-surface-variant mt-0.5">
+                                        {item.participant_type === "tim" ? (
+                                          <>
+                                            <FiUsers size={10} /> {t("teamCategory")}
+                                          </>
+                                        ) : (
+                                          <>
+                                            <FiUser size={10} /> {t("individualCategory")}
+                                          </>
+                                        )}
+                                      </span>
                                     )}
+                                  </div>
+                                </div>
+
+                                <span
+                                  className={`shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase ${
+                                    isAlreadyApplied
+                                      ? "bg-primary/15 text-primary"
+                                      : isFull
+                                      ? "bg-rose-100 text-rose-700"
+                                      : "bg-emerald-100 text-emerald-700"
+                                  }`}
+                                >
+                                  {isAlreadyApplied
+                                    ? t("alreadyRegisteredBadge")
+                                    : isFull
+                                    ? t("fullBadge")
+                                    : hasQuota
+                                    ? t("leftBadge", { count: remaining ?? 0 })
+                                    : t("openBadge")}
+                                </span>
+                              </div>
+
+                              <div className="w-full space-y-1 pt-1">
+                                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-on-surface-variant">
+                                  <span>
+                                    {t("filledLabel")} <strong className="text-on-surface">{filled}</strong>
+                                    {hasQuota ? ` / ${item.quota}` : ""}
                                   </span>
+                                  <span>
+                                    {hasQuota ? t("neededLabel", { count: item.quota ?? 0 }) : t("unlimitedLabel")}
+                                  </span>
+                                </div>
+                                {hasQuota && (
+                                  <div className="w-full h-1.5 rounded-full bg-surface-variant/50 overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full ${
+                                        isFull
+                                          ? "bg-rose-500"
+                                          : pct >= 80
+                                          ? "bg-amber-500"
+                                          : "bg-emerald-500"
+                                      }`}
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        }
+
+                        const firstTranslated =
+                          translatedById.get(group.variants[0].item.id) || group.variants[0].item;
+                        const translatedSplit = splitItemVariantName(firstTranslated.name);
+                        const groupTitle = translatedSplit.baseName || group.baseName;
+                        const hasTotalQuota = group.totalQuota !== null;
+                        const allFull = group.variants.every((v) => {
+                          const q = v.item.quota;
+                          return typeof q === "number" && (v.item.filled_count || 0) >= q;
+                        });
+                        const totalRemaining = hasTotalQuota
+                          ? Math.max(0, (group.totalQuota || 0) - group.totalFilled)
+                          : null;
+                        const totalPct =
+                          hasTotalQuota && (group.totalQuota || 0) > 0
+                            ? Math.min(100, Math.round((group.totalFilled / group.totalQuota!) * 100))
+                            : 0;
+                        const anyChecked = group.variants.some((v) =>
+                          selectedItemIds.includes(v.item.id)
+                        );
+
+                        return (
+                          <div
+                            key={group.key}
+                            className={`p-3.5 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
+                              anyChecked
+                                ? "bg-surface border-primary ring-2 ring-primary/25 shadow-xs"
+                                : "bg-surface border-outline-variant/40 hover:border-primary/40"
+                            }`}
+                          >
+                            <div className="space-y-2">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="font-bold text-sm text-on-surface leading-snug break-words">
+                                    {groupTitle}
+                                  </p>
+                                  {(agenda.type === "event" || agenda.type === "lomba") && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-on-surface-variant mt-0.5">
+                                      {firstTranslated.participant_type === "tim" ? (
+                                        <>
+                                          <FiUsers size={10} /> {t("teamCategory")}
+                                        </>
+                                      ) : (
+                                        <>
+                                          <FiUser size={10} /> {t("individualCategory")}
+                                        </>
+                                      )}
+                                    </span>
+                                  )}
+                                </div>
+                                <span
+                                  className={`shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase ${
+                                    allFull
+                                      ? "bg-rose-100 text-rose-700"
+                                      : "bg-emerald-100 text-emerald-700"
+                                  }`}
+                                >
+                                  {allFull
+                                    ? t("fullBadge")
+                                    : hasTotalQuota
+                                    ? t("leftBadge", { count: totalRemaining ?? 0 })
+                                    : t("openBadge")}
+                                </span>
+                              </div>
+
+                              <div className="w-full space-y-1">
+                                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-on-surface-variant">
+                                  <span>
+                                    {t("filledLabel")}{" "}
+                                    <strong className="text-on-surface">{group.totalFilled}</strong>
+                                    {hasTotalQuota ? ` / ${group.totalQuota}` : ""}
+                                  </span>
+                                  <span>
+                                    {hasTotalQuota
+                                      ? t("neededLabel", { count: group.totalQuota ?? 0 })
+                                      : t("unlimitedLabel")}
+                                  </span>
+                                </div>
+                                {hasTotalQuota && (
+                                  <div className="w-full h-1.5 rounded-full bg-surface-variant/50 overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full ${
+                                        allFull
+                                          ? "bg-rose-500"
+                                          : totalPct >= 80
+                                          ? "bg-amber-500"
+                                          : "bg-emerald-500"
+                                      }`}
+                                      style={{ width: `${totalPct}%` }}
+                                    />
+                                  </div>
                                 )}
                               </div>
                             </div>
 
-                            <span
-                              className={`shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase ${
-                                isAlreadyApplied
-                                  ? "bg-primary/15 text-primary"
-                                  : isFull
-                                  ? "bg-rose-100 text-rose-700"
-                                  : "bg-emerald-100 text-emerald-700"
-                              }`}
-                            >
-                              {isAlreadyApplied
-                                ? t("alreadyRegisteredBadge")
-                                : isFull
-                                ? t("fullBadge")
-                                : hasQuota
-                                ? t("leftBadge", { count: remaining ?? 0 })
-                                : t("openBadge")}
-                            </span>
-                          </div>
+                            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-outline-variant/25">
+                              {group.variants.map((v) => {
+                                const trItem = translatedById.get(v.item.id) || v.item;
+                                const vSplit = splitItemVariantName(trItem.name);
+                                const vLabel = vSplit.variantLabel || v.variantLabel;
+                                const vFilled = trItem.filled_count || 0;
+                                const vHasQuota = typeof trItem.quota === "number";
+                                const vFull = vHasQuota && vFilled >= trItem.quota!;
+                                const vApplied = appliedItemSet.has(trItem.id);
+                                const vDisabled = vFull || vApplied;
+                                const vChecked = selectedItemIds.includes(trItem.id);
+                                const vRem = vHasQuota ? Math.max(0, trItem.quota! - vFilled) : null;
 
-                          <div className="w-full space-y-1 pt-1">
-                            <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-semibold text-on-surface-variant">
-                              <span>
-                                {t("filledLabel")} <strong className="text-on-surface">{filled}</strong>
-                                {hasQuota ? ` / ${item.quota}` : ""}
-                              </span>
-                              <span>
-                                {hasQuota ? t("neededLabel", { count: item.quota ?? 0 }) : t("unlimitedLabel")}
-                              </span>
+                                return (
+                                  <button
+                                    key={trItem.id}
+                                    type="button"
+                                    disabled={vDisabled}
+                                    onClick={() => toggleItemSelection(trItem)}
+                                    className={`text-left px-2.5 py-2 rounded-lg border transition-all flex flex-col gap-0.5 ${
+                                      vDisabled
+                                        ? "bg-surface-variant/30 border-outline-variant/30 opacity-55 cursor-not-allowed"
+                                        : vChecked
+                                        ? "bg-primary text-white border-primary shadow-2xs"
+                                        : "bg-background border-outline-variant/50 hover:border-primary/60 text-on-surface"
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-1.5">
+                                      <span className="text-xs font-bold truncate">{vLabel}</span>
+                                      <span
+                                        className={`w-3.5 h-3.5 shrink-0 border flex items-center justify-center ${
+                                          allowMultiple ? "rounded" : "rounded-full"
+                                        } ${
+                                          vChecked
+                                            ? "bg-white border-white text-primary"
+                                            : "border-outline-variant bg-surface"
+                                        }`}
+                                      >
+                                        {vChecked && <FiCheck size={9} />}
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`text-[10px] font-semibold ${
+                                        vChecked ? "text-white/90" : "text-on-surface-variant"
+                                      }`}
+                                    >
+                                      {vApplied
+                                        ? t("alreadyRegisteredBadge")
+                                        : vFull
+                                        ? t("fullBadge")
+                                        : vHasQuota
+                                        ? `${vFilled}/${trItem.quota} (${t("leftBadge", { count: vRem ?? 0 })})`
+                                        : `${vFilled} • ${t("openBadge")}`}
+                                    </span>
+                                  </button>
+                                );
+                              })}
                             </div>
-                            {hasQuota && (
-                              <div className="w-full h-1.5 rounded-full bg-surface-variant/50 overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full ${
-                                    isFull
-                                      ? "bg-rose-500"
-                                      : pct >= 80
-                                      ? "bg-amber-500"
-                                      : "bg-emerald-500"
-                                  }`}
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                            )}
                           </div>
-                        </button>
-                      );
-                    })}
+                        );
+                      });
+                    })()}
                   </div>
 
                   {itemError && (

@@ -40,7 +40,11 @@ import {
   isRegistrationNotYetOpenJakarta,
 } from "@/lib/registration-validation";
 import { formatDateToIndo, formatDateLocalized, formatDeadlineWib } from "@/utils/dateFormatter";
-import { getSafeHttpsUrl } from "@/lib/registration-utils";
+import {
+  getSafeHttpsUrl,
+  groupAgendaItems,
+  splitItemVariantName,
+} from "@/lib/registration-utils";
 import { translateContent } from "@/utils/translate";
 import {
   dedupeCategoryLabel,
@@ -883,154 +887,333 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {items.map((item) => {
-                const filled = item.filled_count || 0;
-                const hasQuota = typeof item.quota === "number";
-                const isItemFull = hasQuota && filled >= item.quota!;
-                const itemRemaining = hasQuota ? Math.max(0, item.quota! - filled) : null;
-                const pct =
-                  hasQuota && item.quota! > 0
-                    ? Math.min(100, Math.round((filled / item.quota!) * 100))
-                    : 0;
-                const disabled = isItemFull || isDeadlinePassed || isNotYetOpen;
+              {(() => {
+                const translatedById = new Map(items.map((it) => [it.id, it]));
+                const groups = groupAgendaItems(rawItems);
+                return groups.map((group) => {
+                  if (!group.isGrouped) {
+                    const item = translatedById.get(group.variants[0].item.id) || group.variants[0].item;
+                    const filled = item.filled_count || 0;
+                    const hasQuota = typeof item.quota === "number";
+                    const isItemFull = hasQuota && filled >= item.quota!;
+                    const itemRemaining = hasQuota ? Math.max(0, item.quota! - filled) : null;
+                    const pct =
+                      hasQuota && item.quota! > 0
+                        ? Math.min(100, Math.round((filled / item.quota!) * 100))
+                        : 0;
+                    const disabled = isItemFull || isDeadlinePassed || isNotYetOpen;
 
-                return (
-                  <div
-                    key={item.id}
-                    className={`rounded-2xl border p-4 md:p-5 flex flex-col justify-between gap-4 transition-all ${
-                      disabled
-                        ? "bg-surface-variant/20 border-outline-variant/30 opacity-80"
-                        : "bg-background border-outline-variant/40 hover:border-primary/50 hover:shadow-md"
-                    }`}
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <h4 className="font-extrabold text-base text-on-surface leading-snug min-w-0 break-words">
-                          {item.name}
-                        </h4>
-                        <span
-                          className={`shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase ${
-                            isItemFull
-                              ? "bg-rose-100 text-rose-700"
-                              : isNotYetOpen
-                              ? "bg-amber-100 text-amber-800"
-                              : isDeadlinePassed
-                              ? "bg-surface-variant text-on-surface-variant"
-                              : "bg-emerald-100 text-emerald-700"
-                          }`}
-                        >
-                          {isItemFull
-                            ? t("quotaFull")
-                            : isNotYetOpen
-                            ? t("regNotOpenYet")
-                            : isDeadlinePassed
-                            ? t("regClosed")
-                            : hasQuota
-                            ? `${t("remainingLabel")} ${itemRemaining}`
-                            : t("openLabel")}
-                        </span>
-                      </div>
-
-                      {(agenda.type === "event" || agenda.type === "lomba") && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-primary/10 text-primary px-2.5 py-0.5 rounded-full">
-                            {item.participant_type === "tim" ? (
-                              <>
-                                <FiUsers size={11} /> {t("teamType")}
-                              </>
-                            ) : (
-                              <>
-                                <FiUser size={11} /> {t("individualType")}
-                              </>
-                            )}
-                          </span>
-                          {(() => {
-                            const safeRulebook = getSafeHttpsUrl(item.rulebook_url);
-                            if (!safeRulebook) return null;
-                            return (
-                              <a
-                                href={safeRulebook.href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-secondary hover:underline"
-                              >
-                                <FiExternalLink size={11} /> {t("rulebook")}
-                              </a>
-                            );
-                          })()}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="space-y-3 pt-2 border-t border-outline-variant/20">
-                      <div className="grid grid-cols-3 gap-2 text-center bg-surface rounded-xl p-2.5 border border-outline-variant/20">
-                        <div>
-                          <p className="text-[10px] text-on-surface-variant font-medium">
-                            {agenda.type === "volunteer" ? t("neededLabel") : t("quotaLabel")}
-                          </p>
-                          <p className="text-sm font-extrabold text-on-surface">
-                            {hasQuota ? item.quota : "∞"}
-                          </p>
-                        </div>
-                        <div className="border-x border-outline-variant/20">
-                          <p className="text-[10px] text-on-surface-variant font-medium">
-                            {t("filledLabel")}
-                          </p>
-                          <p className="text-sm font-extrabold text-primary">{filled}</p>
-                        </div>
-                        <div>
-                          <p className="text-[10px] text-on-surface-variant font-medium">
-                            {t("remainingLabel")}
-                          </p>
-                          <p
-                            className={`text-sm font-extrabold ${
-                              isItemFull ? "text-rose-600" : "text-emerald-600"
-                            }`}
-                          >
-                            {hasQuota ? itemRemaining : "∞"}
-                          </p>
-                        </div>
-                      </div>
-
-                      {hasQuota && (
-                        <div className="w-full h-2 rounded-full bg-surface-variant/50 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all ${
-                              isItemFull
-                                ? "bg-rose-500"
-                                : pct >= 80
-                                ? "bg-amber-500"
-                                : "bg-emerald-500"
-                            }`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      )}
-
-                      <Link
-                        href={disabled ? "#" : `/agenda/${agenda.id}/apply?item=${item.id}`}
-                        onClick={(e) => disabled && e.preventDefault()}
-                        className={`w-full py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-2xl border p-4 md:p-5 flex flex-col justify-between gap-4 transition-all ${
                           disabled
-                            ? "bg-surface-variant text-on-surface-variant cursor-not-allowed"
-                            : "bg-primary text-white hover:bg-primary/90 shadow-xs"
+                            ? "bg-surface-variant/20 border-outline-variant/30 opacity-80"
+                            : "bg-background border-outline-variant/40 hover:border-primary/50 hover:shadow-md"
                         }`}
                       >
-                        {isItemFull
-                          ? t("quotaFull")
-                          : isNotYetOpen
-                          ? t("regNotOpenYet")
-                          : isDeadlinePassed
-                          ? t("regClosed")
-                          : agenda.type === "volunteer"
-                          ? t("applyThisPosition")
-                          : t("registerThisCompetition")}
-                        {!disabled && <FiArrowRight size={13} />}
-                      </Link>
+                        <div className="space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="font-extrabold text-base text-on-surface leading-snug min-w-0 break-words">
+                              {item.name}
+                            </h4>
+                            <span
+                              className={`shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase ${
+                                isItemFull
+                                  ? "bg-rose-100 text-rose-700"
+                                  : isNotYetOpen
+                                  ? "bg-amber-100 text-amber-800"
+                                  : isDeadlinePassed
+                                  ? "bg-surface-variant text-on-surface-variant"
+                                  : "bg-emerald-100 text-emerald-700"
+                              }`}
+                            >
+                              {isItemFull
+                                ? t("quotaFull")
+                                : isNotYetOpen
+                                ? t("regNotOpenYet")
+                                : isDeadlinePassed
+                                ? t("regClosed")
+                                : hasQuota
+                                ? `${t("remainingLabel")} ${itemRemaining}`
+                                : t("openLabel")}
+                            </span>
+                          </div>
+
+                          {(agenda.type === "event" || agenda.type === "lomba") && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-primary/10 text-primary px-2.5 py-0.5 rounded-full">
+                                {item.participant_type === "tim" ? (
+                                  <>
+                                    <FiUsers size={11} /> {t("teamType")}
+                                  </>
+                                ) : (
+                                  <>
+                                    <FiUser size={11} /> {t("individualType")}
+                                  </>
+                                )}
+                              </span>
+                              {(() => {
+                                const safeRulebook = getSafeHttpsUrl(item.rulebook_url);
+                                if (!safeRulebook) return null;
+                                return (
+                                  <a
+                                    href={safeRulebook.href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold text-secondary hover:underline"
+                                  >
+                                    <FiExternalLink size={11} /> {t("rulebook")}
+                                  </a>
+                                );
+                              })()}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-3 pt-2 border-t border-outline-variant/20">
+                          <div className="grid grid-cols-3 gap-2 text-center bg-surface rounded-xl p-2.5 border border-outline-variant/20">
+                            <div>
+                              <p className="text-[10px] text-on-surface-variant font-medium">
+                                {agenda.type === "volunteer" ? t("neededLabel") : t("quotaLabel")}
+                              </p>
+                              <p className="text-sm font-extrabold text-on-surface">
+                                {hasQuota ? item.quota : "∞"}
+                              </p>
+                            </div>
+                            <div className="border-x border-outline-variant/20">
+                              <p className="text-[10px] text-on-surface-variant font-medium">
+                                {t("filledLabel")}
+                              </p>
+                              <p className="text-sm font-extrabold text-primary">{filled}</p>
+                            </div>
+                            <div>
+                              <p className="text-[10px] text-on-surface-variant font-medium">
+                                {t("remainingLabel")}
+                              </p>
+                              <p
+                                className={`text-sm font-extrabold ${
+                                  isItemFull ? "text-rose-600" : "text-emerald-600"
+                                }`}
+                              >
+                                {hasQuota ? itemRemaining : "∞"}
+                              </p>
+                            </div>
+                          </div>
+
+                          {hasQuota && (
+                            <div className="w-full h-2 rounded-full bg-surface-variant/50 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all ${
+                                  isItemFull
+                                    ? "bg-rose-500"
+                                    : pct >= 80
+                                    ? "bg-amber-500"
+                                    : "bg-emerald-500"
+                                }`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          )}
+
+                          <Link
+                            href={disabled ? "#" : `/agenda/${agenda.id}/apply?item=${item.id}`}
+                            onClick={(e) => disabled && e.preventDefault()}
+                            className={`w-full py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+                              disabled
+                                ? "bg-surface-variant text-on-surface-variant cursor-not-allowed"
+                                : "bg-primary text-white hover:bg-primary/90 shadow-xs"
+                            }`}
+                          >
+                            {isItemFull
+                              ? t("quotaFull")
+                              : isNotYetOpen
+                              ? t("regNotOpenYet")
+                              : isDeadlinePassed
+                              ? t("regClosed")
+                              : agenda.type === "volunteer"
+                              ? t("applyThisPosition")
+                              : t("registerThisCompetition")}
+                            {!disabled && <FiArrowRight size={13} />}
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const firstTr =
+                    translatedById.get(group.variants[0].item.id) || group.variants[0].item;
+                  const trSplit = splitItemVariantName(firstTr.name);
+                  const groupTitle = trSplit.baseName || group.baseName;
+                  const hasTotalQuota = group.totalQuota !== null;
+                  const allGroupFull = group.variants.every((v) => {
+                    const q = v.item.quota;
+                    return typeof q === "number" && (v.item.filled_count || 0) >= q;
+                  });
+                  const totalRemaining = hasTotalQuota
+                    ? Math.max(0, (group.totalQuota || 0) - group.totalFilled)
+                    : null;
+                  const totalPct =
+                    hasTotalQuota && (group.totalQuota || 0) > 0
+                      ? Math.min(100, Math.round((group.totalFilled / group.totalQuota!) * 100))
+                      : 0;
+                  const groupDisabled = allGroupFull || isDeadlinePassed || isNotYetOpen;
+
+                  return (
+                    <div
+                      key={group.key}
+                      className={`rounded-2xl border p-4 md:p-5 flex flex-col justify-between gap-4 transition-all ${
+                        groupDisabled
+                          ? "bg-surface-variant/20 border-outline-variant/30 opacity-80"
+                          : "bg-background border-outline-variant/40 hover:border-primary/50 hover:shadow-md"
+                      }`}
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <h4 className="font-extrabold text-base text-on-surface leading-snug min-w-0 break-words">
+                            {groupTitle}
+                          </h4>
+                          <span
+                            className={`shrink-0 text-[10px] font-extrabold px-2.5 py-1 rounded-full uppercase ${
+                              allGroupFull
+                                ? "bg-rose-100 text-rose-700"
+                                : isNotYetOpen
+                                ? "bg-amber-100 text-amber-800"
+                                : isDeadlinePassed
+                                ? "bg-surface-variant text-on-surface-variant"
+                                : "bg-emerald-100 text-emerald-700"
+                            }`}
+                          >
+                            {allGroupFull
+                              ? t("quotaFull")
+                              : isNotYetOpen
+                              ? t("regNotOpenYet")
+                              : isDeadlinePassed
+                              ? t("regClosed")
+                              : hasTotalQuota
+                              ? `${t("remainingLabel")} ${totalRemaining}`
+                              : t("openLabel")}
+                          </span>
+                        </div>
+
+                        {(agenda.type === "event" || agenda.type === "lomba") && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-primary/10 text-primary px-2.5 py-0.5 rounded-full">
+                              {firstTr.participant_type === "tim" ? (
+                                <>
+                                  <FiUsers size={11} /> {t("teamType")}
+                                </>
+                              ) : (
+                                <>
+                                  <FiUser size={11} /> {t("individualType")}
+                                </>
+                              )}
+                            </span>
+                            {(() => {
+                              const safeRulebook = getSafeHttpsUrl(firstTr.rulebook_url);
+                              if (!safeRulebook) return null;
+                              return (
+                                <a
+                                  href={safeRulebook.href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-secondary hover:underline"
+                                >
+                                  <FiExternalLink size={11} /> {t("rulebook")}
+                                </a>
+                              );
+                            })()}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-3 pt-2 border-t border-outline-variant/20">
+                        <div className="grid grid-cols-3 gap-2 text-center bg-surface rounded-xl p-2.5 border border-outline-variant/20">
+                          <div>
+                            <p className="text-[10px] text-on-surface-variant font-medium">
+                              {agenda.type === "volunteer" ? t("neededLabel") : t("quotaLabel")}
+                            </p>
+                            <p className="text-sm font-extrabold text-on-surface">
+                              {hasTotalQuota ? group.totalQuota : "∞"}
+                            </p>
+                          </div>
+                          <div className="border-x border-outline-variant/20">
+                            <p className="text-[10px] text-on-surface-variant font-medium">
+                              {t("filledLabel")}
+                            </p>
+                            <p className="text-sm font-extrabold text-primary">{group.totalFilled}</p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-on-surface-variant font-medium">
+                              {t("remainingLabel")}
+                            </p>
+                            <p
+                              className={`text-sm font-extrabold ${
+                                allGroupFull ? "text-rose-600" : "text-emerald-600"
+                              }`}
+                            >
+                              {hasTotalQuota ? totalRemaining : "∞"}
+                            </p>
+                          </div>
+                        </div>
+
+                        {hasTotalQuota && (
+                          <div className="w-full h-2 rounded-full bg-surface-variant/50 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                allGroupFull
+                                  ? "bg-rose-500"
+                                  : totalPct >= 80
+                                  ? "bg-amber-500"
+                                  : "bg-emerald-500"
+                              }`}
+                              style={{ width: `${totalPct}%` }}
+                            />
+                          </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                          {group.variants.map((v) => {
+                            const vTr = translatedById.get(v.item.id) || v.item;
+                            const vLabel =
+                              splitItemVariantName(vTr.name).variantLabel || v.variantLabel;
+                            const vFilled = vTr.filled_count || 0;
+                            const vHasQuota = typeof vTr.quota === "number";
+                            const vFull = vHasQuota && vFilled >= vTr.quota!;
+                            const vDisabled = vFull || isDeadlinePassed || isNotYetOpen;
+                            const vRem = vHasQuota ? Math.max(0, vTr.quota! - vFilled) : null;
+
+                            return (
+                              <Link
+                                key={vTr.id}
+                                href={vDisabled ? "#" : `/agenda/${agenda.id}/apply?item=${vTr.id}`}
+                                onClick={(e) => vDisabled && e.preventDefault()}
+                                className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition-all ${
+                                  vDisabled
+                                    ? "bg-surface-variant text-on-surface-variant cursor-not-allowed opacity-70"
+                                    : "bg-primary text-white hover:bg-primary/90 shadow-xs"
+                                }`}
+                              >
+                                <span className="truncate">{vLabel}</span>
+                                <span className="inline-flex items-center gap-1.5 shrink-0 text-[11px]">
+                                  <span>
+                                    {vFull
+                                      ? t("quotaFull")
+                                      : vHasQuota
+                                      ? `${vFilled}/${vTr.quota} (${t("remainingLabel")} ${vRem})`
+                                      : `${vFilled} • ${t("openLabel")}`}
+                                  </span>
+                                  {!vDisabled && <FiArrowRight size={12} />}
+                                </span>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                });
+              })()}
             </div>
           </motion.div>
         )}

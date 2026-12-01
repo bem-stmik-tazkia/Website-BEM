@@ -9,6 +9,7 @@ import {
   formatAgendaSaveErrorMessage,
   getRegistrationImagePreviewUrl,
   getSafeHttpsUrl,
+  groupAgendaItems,
   isMissingColumnError,
   isOwnRegistrationStorageUrl,
   isRegistrationPrivatePath,
@@ -16,6 +17,7 @@ import {
   parsePositiveQuota,
   parseRegistrationOpenInstant,
   splitDeadlineWib,
+  splitItemVariantName,
   splitRegistrationOpenWib,
 } from "../src/lib/registration-utils";
 import {
@@ -957,4 +959,39 @@ test("isMissingColumnError and registrationNotOpenYet i18n messages handle DB fa
     getSafeHttpsUrl("https://drive.google.com/file/d/rulebook123/view")?.href,
     "https://drive.google.com/file/d/rulebook123/view"
   );
+});
+
+test("groupAgendaItems combines paired gender variants and sums their quotas automatically", () => {
+  assert.deepEqual(splitItemVariantName("Badminton — Putra"), {
+    baseName: "Badminton",
+    variantLabel: "Putra",
+  });
+  assert.deepEqual(splitItemVariantName("Basket (Putri)"), {
+    baseName: "Basket",
+    variantLabel: "Putri",
+  });
+
+  const groups = groupAgendaItems([
+    { id: "1", name: "Badminton — Putra", quota: 8, filled_count: 3 },
+    { id: "2", name: "Badminton — Putri", quota: 8, filled_count: 2 },
+    { id: "3", name: "Futsal - Putra", quota: 8, filled_count: 1 },
+    { id: "4", name: "E-Sport | Mobile Legends", quota: 8, filled_count: 0 },
+  ]);
+
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0].isGrouped, true);
+  assert.equal(groups[0].baseName, "Badminton");
+  assert.equal(groups[0].totalQuota, 16);
+  assert.equal(groups[0].totalFilled, 5);
+  assert.equal(groups[0].variants.length, 2);
+  assert.equal(groups[0].variants[0].variantLabel, "Putra");
+  assert.equal(groups[0].variants[1].variantLabel, "Putri");
+
+  // Single item with dash stays standalone
+  assert.equal(groups[1].isGrouped, false);
+  assert.equal(groups[1].baseName, "Futsal - Putra");
+  assert.equal(groups[1].totalQuota, 8);
+
+  assert.equal(groups[2].isGrouped, false);
+  assert.equal(groups[2].baseName, "E-Sport | Mobile Legends");
 });
