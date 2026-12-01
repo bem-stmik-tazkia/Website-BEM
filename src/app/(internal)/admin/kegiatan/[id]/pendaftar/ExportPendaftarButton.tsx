@@ -415,9 +415,9 @@ export default function ExportPendaftarButton({
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="flex items-center gap-2 bg-primary text-on-primary px-4 py-2 rounded-xl text-sm font-bold hover:bg-primary/90 transition-colors shadow-sm"
+        className="inline-flex items-center gap-2 whitespace-nowrap bg-primary text-on-primary px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold hover:bg-primary/90 transition-colors shadow-sm"
       >
-        <FiDownload size={16} /> Export Excel
+        <FiDownload size={15} /> Export Excel
       </button>
 
       {isOpen && (

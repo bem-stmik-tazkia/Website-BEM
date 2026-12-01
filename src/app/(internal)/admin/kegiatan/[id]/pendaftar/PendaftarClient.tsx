@@ -311,61 +311,130 @@ function PrintableReportDocument({
   signedUrls?: Record<string, string>;
 }) {
   const resolvedLayout = resolveReportLayout(fields, includePhotos, layoutMode);
+  const acceptedCount = applications.filter(
+    (a) => a.status !== "pending" && a.status !== "rejected"
+  ).length;
+  const pendingCount = applications.filter((a) => a.status === "pending").length;
+  const rejectedCount = applications.filter((a) => a.status === "rejected").length;
+  const knownFieldIds = new Set(fields.map((f) => f.id));
+  const legacyKeys: string[] = [];
+  const seenLegacy = new Set<string>();
+  for (const app of applications) {
+    for (const [k, v] of Object.entries(app.responses || {})) {
+      if (!knownFieldIds.has(k) && !seenLegacy.has(k) && String(v ?? "").trim()) {
+        seenLegacy.add(k);
+        legacyKeys.push(k);
+      }
+    }
+  }
 
   return (
-    <div className="bg-white text-slate-900 space-y-5">
-      <div className="border-b-2 border-slate-800 pb-3 flex items-start justify-between gap-4">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-widest text-blue-800">
-            BEM STMIK TAZKIA — LAPORAN DATA PENDAFTAR
-          </p>
-          <h3 className="text-xl font-extrabold text-slate-900 mt-0.5">{agendaTitle}</h3>
-          <p className="text-xs text-slate-600 mt-0.5">
-            Total data: <strong>{applications.length}</strong> pendaftar
-            {onlyAccepted ? " (Status: Diterima)" : ""}
-          </p>
+    <div
+      className="bg-white text-slate-900 space-y-5"
+      style={{ WebkitPrintColorAdjust: "exact", printColorAdjust: "exact" }}
+    >
+      {/* Official Colored Header Banner */}
+      <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-2xs break-inside-avoid">
+        <div className="bg-[#1B4086] text-white px-5 py-4 border-b-4 border-amber-400 flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-300">
+              BEM STMIK TAZKIA — LAPORAN DATA PENDAFTAR
+            </p>
+            <h3 className="text-lg sm:text-xl font-extrabold text-white mt-1 leading-snug">
+              {agendaTitle}
+            </h3>
+          </div>
+          <div className="text-right shrink-0 bg-white/10 border border-white/20 rounded-xl px-3 py-1.5">
+            <p className="text-[9px] uppercase tracking-wider text-blue-100 font-semibold">
+              Tanggal Cetak
+            </p>
+            <p className="text-[11px] font-bold text-white">
+              {new Date().toLocaleDateString("id-ID", {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })}
+            </p>
+          </div>
         </div>
-        <div className="text-right text-[11px] text-slate-500 shrink-0">
-          Dicetak:{" "}
-          {new Date().toLocaleDateString("id-ID", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-          })}
+        <div className="bg-[#EFF6FF] px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#1B4086] text-white font-bold">
+              Total: {applications.length}
+            </span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold">
+              Diterima: {acceptedCount}
+            </span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-bold">
+              Menunggu: {pendingCount}
+            </span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 font-bold">
+              Ditolak: {rejectedCount}
+            </span>
+          </div>
+          {onlyAccepted && (
+            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+              Filter: Hanya Diterima
+            </span>
+          )}
         </div>
       </div>
 
       {itemStats.length > 0 && (
         <div className="break-inside-avoid">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
+          <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#1B4086] mb-2 flex items-center gap-1.5">
+            <span className="w-1.5 h-4 rounded-full bg-amber-400 inline-block" />
             Ringkasan Kuota per {itemLabel}
           </h4>
-          <table className="w-full text-xs border-collapse border border-slate-300">
-            <thead>
-              <tr className="bg-slate-100">
-                <th className="border border-slate-300 p-2 text-left">{itemLabel}</th>
-                <th className="border border-slate-300 p-2 text-center">Dibutuhkan</th>
-                <th className="border border-slate-300 p-2 text-center">Terisi</th>
-                <th className="border border-slate-300 p-2 text-center">Sisa</th>
-              </tr>
-            </thead>
-            <tbody>
-              {itemStats.map((it) => (
-                <tr key={it.id} className="break-inside-avoid">
-                  <td className="border border-slate-300 p-2 font-semibold">{it.name}</td>
-                  <td className="border border-slate-300 p-2 text-center">
-                    {it.quota ?? "Tanpa batas"}
-                  </td>
-                  <td className="border border-slate-300 p-2 text-center font-bold">
-                    {it.filled_count}
-                  </td>
-                  <td className="border border-slate-300 p-2 text-center">
-                    {it.remaining ?? "-"}
-                  </td>
+          <div className="rounded-xl overflow-hidden border border-slate-300">
+            <table className="w-full text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#1B4086] text-white">
+                  <th className="border-b-2 border-amber-400 px-3 py-2 text-left font-bold">
+                    {itemLabel}
+                  </th>
+                  <th className="border-b-2 border-amber-400 px-3 py-2 text-center font-bold">
+                    Dibutuhkan
+                  </th>
+                  <th className="border-b-2 border-amber-400 px-3 py-2 text-center font-bold">
+                    Terisi
+                  </th>
+                  <th className="border-b-2 border-amber-400 px-3 py-2 text-center font-bold">
+                    Sisa
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {itemStats.map((it, i) => (
+                  <tr
+                    key={it.id}
+                    className={`break-inside-avoid ${i % 2 === 1 ? "bg-blue-50/50" : "bg-white"}`}
+                  >
+                    <td className="border-t border-slate-200 px-3 py-2 font-bold text-slate-900">
+                      {it.name}
+                    </td>
+                    <td className="border-t border-slate-200 px-3 py-2 text-center text-slate-700">
+                      {it.quota ?? "Tanpa batas"}
+                    </td>
+                    <td className="border-t border-slate-200 px-3 py-2 text-center font-extrabold text-[#1B4086]">
+                      {it.filled_count}
+                    </td>
+                    <td className="border-t border-slate-200 px-3 py-2 text-center">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          it.remaining === 0
+                            ? "bg-rose-100 text-rose-700"
+                            : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        {it.remaining ?? "∞"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -385,10 +454,10 @@ function PrintableReportDocument({
                   : "Diterima";
             const statusBadgeClass =
               app.status === "rejected"
-                ? "bg-rose-100 text-rose-700 border-rose-200"
+                ? "bg-rose-100 text-rose-800 border-rose-300"
                 : app.status === "pending"
-                  ? "bg-amber-100 text-amber-800 border-amber-200"
-                  : "bg-emerald-100 text-emerald-700 border-emerald-200";
+                  ? "bg-amber-100 text-amber-900 border-amber-300"
+                  : "bg-emerald-100 text-emerald-800 border-emerald-300";
 
             const applicableFields = fields.filter(
               (field) => !(field.itemId && app.item_id !== field.itemId && !app.responses?.[field.id])
@@ -412,19 +481,22 @@ function PrintableReportDocument({
               );
             });
             const longFields = nonPhotoFields.filter((f) => !shortFields.includes(f));
+            const appLegacyEntries = legacyKeys
+              .map((lk) => [lk, app.responses?.[lk]] as const)
+              .filter(([, v]) => String(v ?? "").trim().length > 0);
 
             return (
               <div
                 key={app.id}
-                className="border border-slate-300 rounded-xl p-3.5 bg-white break-inside-avoid page-break-inside-avoid"
+                className="border border-slate-300 border-l-4 border-l-[#1B4086] rounded-xl overflow-hidden bg-white break-inside-avoid page-break-inside-avoid shadow-2xs"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md bg-slate-800 text-white text-[10px] font-bold">
+                <div className="bg-[#F8FAFC] px-3.5 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-md bg-[#1B4086] text-white text-[10px] font-extrabold">
                       #{idx + 1}
                     </span>
                     <div className="min-w-0">
-                      <p className="font-bold text-sm text-slate-900 leading-tight">{title}</p>
+                      <p className="font-extrabold text-sm text-slate-900 leading-tight">{title}</p>
                       <p className="text-[10px] text-slate-500">
                         Submit: {formatDateWithTime(app.created_at)}
                         {app.applicant_email ? ` • ${app.applicant_email}` : ""}
@@ -433,154 +505,245 @@ function PrintableReportDocument({
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {hasItems && (
-                      <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold">
+                      <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-[#1B4086] border border-blue-200 text-[10px] font-bold">
                         {app.item_name || "-"}
                       </span>
                     )}
-                    <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${statusBadgeClass}`}>
+                    <span className={`px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${statusBadgeClass}`}>
                       {statusText}
                     </span>
                   </div>
                 </div>
 
-                {shortFields.length > 0 && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 mb-2">
-                    {shortFields.map((field) => (
-                      <div key={field.id} className="min-w-0">
-                        <p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
-                          {field.label}
-                        </p>
-                        <p className="text-[11px] font-medium text-slate-900 break-words">
-                          {app.responses?.[field.id] || "-"}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div className="p-3.5 space-y-2.5">
+                  {shortFields.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2">
+                      {shortFields.map((field) => (
+                        <div key={field.id} className="min-w-0 bg-slate-50/70 rounded-lg px-2.5 py-1.5 border border-slate-200/70">
+                          <p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                            {field.label}
+                          </p>
+                          <p className="text-[11px] font-semibold text-slate-900 break-words mt-0.5">
+                            {app.responses?.[field.id] || "-"}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
-                {longFields.length > 0 && (
-                  <div className="space-y-1.5 mt-2">
-                    {longFields.map((field) => {
-                      const val = app.responses?.[field.id];
-                      const safeUrl = getSafeHttpsUrl(val);
-                      const displayVal =
-                        field.type === "repeater"
-                          ? formatRepeaterValueText(val, getRepeaterSubFields(field))
-                          : safeUrl
-                            ? safeUrl.href
-                            : val;
-                      return (
+                  {longFields.length > 0 && (
+                    <div className="space-y-2">
+                      {longFields.map((field) => {
+                        const val = app.responses?.[field.id];
+                        if (field.type === "repeater") {
+                          const subFields = getRepeaterSubFields(field);
+                          const parsed = parseRepeaterValue(val);
+                          const nonEmpty = parsed ? parsed.filter((r) => !isRepeaterRowEmpty(r)) : [];
+                          if (nonEmpty.length > 0) {
+                            return (
+                              <div key={field.id} className="rounded-lg overflow-hidden border border-emerald-300/80">
+                                <div className="bg-emerald-700 text-white px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider">
+                                  {field.label} ({nonEmpty.length})
+                                </div>
+                                <table className="w-full text-[10px] border-collapse">
+                                  <thead>
+                                    <tr className="bg-emerald-50 text-emerald-900">
+                                      <th className="border-b border-emerald-200 px-2 py-1 text-left w-7 font-bold">#</th>
+                                      {subFields.map((sf) => (
+                                        <th key={sf.key} className="border-b border-emerald-200 px-2 py-1 text-left font-bold">
+                                          {sf.label}
+                                        </th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {nonEmpty.map((row, rIdx) => (
+                                      <tr key={rIdx} className={rIdx % 2 === 1 ? "bg-emerald-50/40" : "bg-white"}>
+                                        <td className="border-t border-slate-200 px-2 py-1 font-bold text-emerald-800">
+                                          {rIdx + 1}
+                                        </td>
+                                        {subFields.map((sf) => (
+                                          <td key={sf.key} className="border-t border-slate-200 px-2 py-1 text-slate-800 break-words">
+                                            {row[sf.key]?.trim() || "-"}
+                                          </td>
+                                        ))}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            );
+                          }
+                        }
+
+                        const safeUrl = getSafeHttpsUrl(val);
+                        const displayVal =
+                          field.type === "repeater"
+                            ? formatRepeaterValueText(val, getRepeaterSubFields(field))
+                            : safeUrl
+                              ? safeUrl.href
+                              : val;
+                        return (
+                          <div
+                            key={field.id}
+                            className="bg-slate-50 border border-slate-200/80 rounded-lg px-2.5 py-1.5"
+                          >
+                            <p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                              {field.label}
+                            </p>
+                            <p className="text-[11px] text-slate-800 whitespace-pre-wrap break-words leading-snug mt-0.5">
+                              {displayVal || "-"}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {appLegacyEntries.length > 0 && (
+                    <div className="space-y-1.5">
+                      {appLegacyEntries.map(([lk, lv], lIdx) => (
                         <div
-                          key={field.id}
-                          className="bg-slate-50 border border-slate-200/80 rounded-lg px-2.5 py-1.5"
+                          key={lk}
+                          className="bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5"
                         >
-                          <p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
-                            {field.label}
+                          <p className="text-[9px] font-bold uppercase tracking-wider text-amber-800">
+                            Data Form Sebelumnya{appLegacyEntries.length > 1 ? ` #${lIdx + 1}` : ""}
                           </p>
-                          <p className="text-[11px] text-slate-800 whitespace-pre-wrap break-words leading-snug">
-                            {displayVal || "-"}
+                          <p className="text-[11px] text-slate-800 whitespace-pre-wrap break-words leading-snug mt-0.5">
+                            {formatRepeaterValueText(lv) || String(lv)}
                           </p>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
+                      ))}
+                    </div>
+                  )}
 
-                {photoFields.length > 0 && (
-                  <div className="flex flex-wrap gap-3 mt-2.5 pt-2 border-t border-slate-200/70">
-                    {photoFields.map((field) => {
-                      const val = app.responses?.[field.id];
-                      return (
-                        <div key={field.id} className="space-y-1">
-                          <p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
-                            {field.label}
-                          </p>
-                          <PrintPhotoCell
-                            url={val}
-                            signedUrl={typeof val === "string" ? signedUrls[val] : undefined}
-                            label={field.label}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                  {photoFields.length > 0 && (
+                    <div className="flex flex-wrap gap-3 pt-2 border-t border-slate-200/70">
+                      {photoFields.map((field) => {
+                        const val = app.responses?.[field.id];
+                        return (
+                          <div key={field.id} className="space-y-1">
+                            <p className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+                              {field.label}
+                            </p>
+                            <PrintPhotoCell
+                              url={val}
+                              signedUrl={typeof val === "string" ? signedUrls[val] : undefined}
+                              label={field.label}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })}
         </div>
       ) : (
-        <div className="overflow-x-auto print:overflow-visible">
-          <table className="w-full text-[10px] leading-snug border-collapse border border-slate-300">
+        <div className="overflow-x-auto print:overflow-visible rounded-xl border border-slate-300">
+          <table className="w-full text-[10px] leading-snug border-collapse">
             <thead>
-              <tr className="bg-slate-100">
-                <th className="border border-slate-300 p-1.5 text-left w-8">No</th>
-                <th className="border border-slate-300 p-1.5 text-left">Waktu</th>
-                {hasItems && <th className="border border-slate-300 p-1.5 text-left">{itemLabel}</th>}
-                <th className="border border-slate-300 p-1.5 text-left">Status</th>
+              <tr className="bg-[#1B4086] text-white">
+                <th className="border-b-2 border-amber-400 p-2 text-center w-8 font-bold">No</th>
+                <th className="border-b-2 border-amber-400 p-2 text-left font-bold">Waktu</th>
+                {hasItems && <th className="border-b-2 border-amber-400 p-2 text-left font-bold">{itemLabel}</th>}
+                <th className="border-b-2 border-amber-400 p-2 text-center font-bold">Status</th>
                 {fields.map((f) => (
-                  <th key={f.id} className="border border-slate-300 p-1.5 text-left">
+                  <th key={f.id} className="border-b-2 border-amber-400 p-2 text-left font-bold">
                     <div>{f.label}</div>
                     {f.itemTag && (
-                      <div className="text-[8px] font-semibold text-blue-700 mt-0.5">
+                      <div className="text-[8px] font-semibold text-amber-300 mt-0.5">
                         [{f.itemTag}]
                       </div>
                     )}
                   </th>
                 ))}
+                {legacyKeys.map((lk, lIdx) => (
+                  <th key={lk} className="border-b-2 border-amber-400 p-2 text-left font-bold bg-amber-800">
+                    Data Form Lama{legacyKeys.length > 1 ? ` #${lIdx + 1}` : ""}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {applications.map((app, idx) => (
-                <tr key={app.id} className="break-inside-avoid">
-                  <td className="border border-slate-300 p-1.5 align-top font-bold">{idx + 1}</td>
-                  <td className="border border-slate-300 p-1.5 align-top whitespace-nowrap">
-                    {formatDateWithTime(app.created_at)}
-                  </td>
-                  {hasItems && (
-                    <td className="border border-slate-300 p-1.5 align-top font-semibold">
-                      {app.item_name || "-"}
+              {applications.map((app, idx) => {
+                const statusBadge =
+                  app.status === "rejected"
+                    ? "bg-rose-100 text-rose-800"
+                    : app.status === "pending"
+                      ? "bg-amber-100 text-amber-900"
+                      : "bg-emerald-100 text-emerald-800";
+                return (
+                  <tr
+                    key={app.id}
+                    className={`break-inside-avoid ${idx % 2 === 1 ? "bg-blue-50/40" : "bg-white"}`}
+                  >
+                    <td className="border-t border-slate-200 p-2 align-top text-center font-bold text-[#1B4086]">
+                      {idx + 1}
                     </td>
-                  )}
-                  <td className="border border-slate-300 p-1.5 align-top whitespace-nowrap">
-                    {app.status === "rejected"
-                      ? "Ditolak"
-                      : app.status === "pending"
-                        ? "Menunggu"
-                        : "Diterima"}
-                  </td>
-                  {fields.map((field) => {
-                    const answer = app.responses?.[field.id];
-                    const notApplicable =
-                      !answer && Boolean(field.itemId) && app.item_id !== field.itemId;
-                    const isImg =
-                      includePhotos &&
-                      !notApplicable &&
-                      (field.type === "image" ||
-                        isRegistrationPrivatePath(answer) ||
-                        Boolean(getRegistrationImagePreviewUrl(answer)));
-                    return (
-                      <td key={field.id} className="border border-slate-300 p-1.5 align-top">
-                        {notApplicable ? (
-                          <span className="text-slate-300">—</span>
-                        ) : isImg ? (
-                          <PrintPhotoCell
-                            url={answer}
-                            signedUrl={typeof answer === "string" ? signedUrls[answer] : undefined}
-                            label={field.label}
-                          />
-                        ) : (
-                          <span className="break-words whitespace-pre-wrap">
-                            {field.type === "repeater"
-                              ? formatRepeaterValueText(answer, getRepeaterSubFields(field)) || "-"
-                              : answer || "-"}
-                          </span>
-                        )}
+                    <td className="border-t border-slate-200 p-2 align-top whitespace-nowrap text-slate-700">
+                      {formatDateWithTime(app.created_at)}
+                    </td>
+                    {hasItems && (
+                      <td className="border-t border-slate-200 p-2 align-top font-bold text-slate-900">
+                        {app.item_name || "-"}
                       </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                    )}
+                    <td className="border-t border-slate-200 p-2 align-top text-center whitespace-nowrap">
+                      <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-bold ${statusBadge}`}>
+                        {app.status === "rejected"
+                          ? "Ditolak"
+                          : app.status === "pending"
+                            ? "Menunggu"
+                            : "Diterima"}
+                      </span>
+                    </td>
+                    {fields.map((field) => {
+                      const answer = app.responses?.[field.id];
+                      const notApplicable =
+                        !answer && Boolean(field.itemId) && app.item_id !== field.itemId;
+                      const isImg =
+                        includePhotos &&
+                        !notApplicable &&
+                        (field.type === "image" ||
+                          isRegistrationPrivatePath(answer) ||
+                          Boolean(getRegistrationImagePreviewUrl(answer)));
+                      return (
+                        <td key={field.id} className="border-t border-slate-200 p-2 align-top">
+                          {notApplicable ? (
+                            <span className="text-slate-300">—</span>
+                          ) : isImg ? (
+                            <PrintPhotoCell
+                              url={answer}
+                              signedUrl={typeof answer === "string" ? signedUrls[answer] : undefined}
+                              label={field.label}
+                            />
+                          ) : (
+                            <span className="break-words whitespace-pre-wrap">
+                              {field.type === "repeater"
+                                ? formatRepeaterValueText(answer, getRepeaterSubFields(field)) || "-"
+                                : answer || "-"}
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    {legacyKeys.map((lk) => {
+                      const raw = app.responses?.[lk];
+                      return (
+                        <td key={lk} className="border-t border-slate-200 p-2 align-top bg-amber-50/40">
+                          <span className="break-words whitespace-pre-wrap">
+                            {formatRepeaterValueText(raw) || (raw ? String(raw) : "-")}
+                          </span>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -896,19 +1059,19 @@ export default function PendaftarClient({
       {/* ============================================================ */}
       <div className="space-y-6 print:hidden">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
             <Link
               href="/admin/kegiatan"
               className="w-10 h-10 flex items-center justify-center rounded-xl bg-surface border border-outline-variant/30 hover:bg-surface-variant/30 transition-colors shrink-0"
             >
               <FiArrowLeft />
             </Link>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold text-on-surface">
+            <div className="min-w-0">
+              <h1 className="text-2xl md:text-3xl font-bold text-on-surface leading-tight">
                 Data Pendaftar
               </h1>
-              <p className="text-sm text-on-surface-variant mt-1">
+              <p className="text-sm text-on-surface-variant mt-1 break-words">
                 {agenda.type === "volunteer"
                   ? "Open Recruitment"
                   : agenda.type === "lomba"
@@ -919,19 +1082,19 @@ export default function PendaftarClient({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Link
               href={`/admin/sertifikat?agendaId=${agenda.id}`}
-              className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-bold hover:bg-indigo-700 transition-colors shadow-sm"
+              className="inline-flex items-center gap-2 whitespace-nowrap bg-indigo-600 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold hover:bg-indigo-700 transition-colors shadow-sm"
             >
-              <FiAward size={16} /> E-Sertifikat
+              <FiAward size={15} /> E-Sertifikat
             </Link>
             <button
               type="button"
               onClick={() => setShowReportModal(true)}
-              className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-xl text-sm font-bold hover:bg-emerald-700 transition-colors shadow-sm"
+              className="inline-flex items-center gap-2 whitespace-nowrap bg-emerald-600 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold hover:bg-emerald-700 transition-colors shadow-sm"
             >
-              <FiPrinter size={16} /> Laporan PDF{hasImageFields ? " Berfoto" : ""}
+              <FiPrinter size={15} /> Laporan PDF{hasImageFields ? " Berfoto" : ""}
             </button>
             <ExportPendaftarButton
               applications={filteredApplications}
@@ -1011,7 +1174,13 @@ export default function PendaftarClient({
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <div
+              className={`grid grid-cols-1 sm:grid-cols-2 ${
+                itemStats.length === 4 || itemStats.length >= 7
+                  ? "lg:grid-cols-4"
+                  : "lg:grid-cols-3"
+              } gap-3.5`}
+            >
               {itemStats.map((it) => {
                 const isSelected = selectedItemId === it.id;
                 const pct =
