@@ -32,6 +32,7 @@ import {
 import {
   deleteVolunteerApplication,
   getRegistrationSignedUrls,
+  releaseItemSlotRules,
   updateVolunteerApplicationStatus,
 } from "../../actions";
 import ExportPendaftarButton from "./ExportPendaftarButton";
@@ -45,6 +46,12 @@ import {
   isRepeaterRowEmpty,
   parseRepeaterValue,
 } from "@/lib/registration-utils";
+import {
+  describeSlotBucket,
+  detectSlotMemberMismatch,
+  isSlotReleased,
+  isSlotRulesActive,
+} from "@/lib/slot-quota";
 import { hasAnyImageField } from "@/lib/registration-validation";
 
 interface DisplayFormField extends DynamicFormField {
@@ -1243,6 +1250,55 @@ export default function PendaftarClient({
                       </div>
                     )}
 
+                    {isSlotRulesActive(it.quota_rules) && (() => {
+                      const releasedNow = isSlotReleased(it.quota_rules);
+                      return (
+                        <div className="mt-2.5 pt-2 border-t border-outline-variant/20 flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                              releasedNow
+                                ? "bg-amber-100 text-amber-900"
+                                : "bg-indigo-100 text-indigo-800"
+                            }`}
+                          >
+                            {releasedNow ? "Slot Wajib Dilepas" : "Jatah Kelas Aktif"}
+                          </span>
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              const nextReleased = !it.quota_rules?.released;
+                              const res = await releaseItemSlotRules(
+                                agenda.id,
+                                it.id,
+                                nextReleased
+                              );
+                              if (res.ok) {
+                                success(
+                                  nextReleased
+                                    ? `Jatah wajib kosong pada "${it.name}" dilepas ke slot umum.`
+                                    : `Jatah wajib kelas pada "${it.name}" kembali dikunci.`
+                                );
+                                router.refresh();
+                              } else {
+                                showError(res.error);
+                              }
+                            }}
+                            onKeyDown={async (e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                (e.currentTarget as HTMLElement).click();
+                              }
+                            }}
+                            className="text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                          >
+                            {it.quota_rules?.released ? "Kunci Lagi" : "Lepas Jatah Kosong"}
+                          </span>
+                        </div>
+                      );
+                    })()}
+
                     {it.rejected_count > 0 && (
                       <p className="text-[11px] text-rose-600 mt-1.5 font-medium">
                         {it.rejected_count} ditolak
@@ -1719,6 +1775,57 @@ export default function PendaftarClient({
                       </p>
                     </div>
                   )}
+                  {detailApp.slot_bucket && (() => {
+                    const isTambahan = detailApp.slot_bucket.startsWith("tambahan:");
+                    const memberJurusanVals: string[] = [];
+                    for (const f of detailFields) {
+                      if (f.type !== "repeater") continue;
+                      const parsed = parseRepeaterValue(detailApp.responses?.[f.id]);
+                      if (!parsed) continue;
+                      const subFields = getRepeaterSubFields(f);
+                      const jurKeys = subFields
+                        .filter((sf) => /jurusan|prodi|department|major/i.test(`${sf.key} ${sf.label}`))
+                        .map((sf) => sf.key);
+                      for (const row of parsed) {
+                        for (const jk of jurKeys) {
+                          const v = (row[jk] || "").trim();
+                          if (v) memberJurusanVals.push(v);
+                        }
+                      }
+                    }
+                    const declaredMixed =
+                      detailApp.responses?.["__slot_jurusan"] === "Campuran";
+                    const isMismatch =
+                      !declaredMixed &&
+                      detectSlotMemberMismatch(
+                        detailApp.slot_bucket,
+                        memberJurusanVals
+                      );
+                    return (
+                      <div className="space-y-2">
+                        <div
+                          className={`p-3 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                            isTambahan
+                              ? "bg-amber-50 border-amber-200 text-amber-950"
+                              : "bg-emerald-50 border-emerald-200 text-emerald-900"
+                          }`}
+                        >
+                          <span className="font-bold">
+                            Jatah Slot: {describeSlotBucket(detailApp.slot_bucket)}
+                          </span>
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white/80">
+                            {isTambahan ? "Perlu Cek Koordinasi Angkatan" : "Slot Wajib Kelas"}
+                          </span>
+                        </div>
+                        {isMismatch && (
+                          <div className="p-3 rounded-2xl bg-rose-50 border border-rose-300 text-xs text-rose-900 font-semibold">
+                            ⚠ Peringatan: Mayoritas jurusan pada Daftar Anggota tidak sesuai dengan{" "}
+                            <strong>{describeSlotBucket(detailApp.slot_bucket)}</strong>. Silakan verifikasi sebelum menerima.
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {detailFields.map((field, idx) => {
                     const answer = detailApp.responses?.[field.id];
                     const safeLink = getSafeHttpsUrl(answer);

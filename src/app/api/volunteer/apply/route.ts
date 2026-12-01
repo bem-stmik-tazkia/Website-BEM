@@ -19,8 +19,15 @@ import {
   getRepeaterSubFields,
   isMissingColumnError,
 } from "@/lib/registration-utils";
-import type { DynamicFormField } from "@/types/agenda";
+import type { DynamicFormField, SlotQuotaRules } from "@/types/agenda";
 import { getLocaleFromRequest, getPublicApiMessage } from "@/lib/public-api-i18n";
+import {
+  SLOT_ANGKATAN_FIELD_ID,
+  SLOT_JURUSAN_FIELD_ID,
+  countSlotBuckets,
+  isSlotRulesActive,
+  resolveSlotAllocation,
+} from "@/lib/slot-quota";
 
 export { isHostnameAllowed };
 
@@ -200,12 +207,22 @@ export async function POST(req: Request) {
       ? agenda.form_schema
       : [];
 
-    // Ambil sub-items (posisi / cabang lomba) beserta extra_fields jika tersedia
-    const { data: agendaItems, error: itemsError } = await supabaseAdmin
+    // Ambil sub-items (posisi / cabang lomba) beserta extra_fields & quota_rules jika tersedia
+    let { data: agendaItems, error: itemsError } = await supabaseAdmin
       .from("agenda_items")
-      .select("id, name, quota, extra_fields")
+      .select("id, name, quota, extra_fields, quota_rules")
       .eq("agenda_id", agendaId)
       .order("sort_order", { ascending: true });
+
+    if (itemsError && isMissingColumnError(itemsError, "quota_rules")) {
+      const retry = await supabaseAdmin
+        .from("agenda_items")
+        .select("id, name, quota, extra_fields")
+        .eq("agenda_id", agendaId)
+        .order("sort_order", { ascending: true });
+      agendaItems = retry.data as typeof agendaItems;
+      itemsError = retry.error;
+    }
 
     if (itemsError) {
       console.error("[volunteer/apply] Error reading agenda_items:", itemsError.message);
@@ -220,6 +237,7 @@ export async function POST(req: Request) {
       name: string;
       quota: number | null;
       extra_fields?: DynamicFormField[] | null;
+      quota_rules?: SlotQuotaRules | null;
     }>;
 
     if (!hasAnyFormQuestions(formSchema, items)) {
@@ -310,6 +328,64 @@ export async function POST(req: Request) {
         });
     }
 
+    // 5b. Pre-validasi aturan jatah slot (Angkatan × Jurusan + Tambahan) sebelum RPC
+    const ruledSelectedItems = selectedItems.filter((it) => isSlotRulesActive(it.quota_rules));
+    if (ruledSelectedItems.length > 0) {
+      const { data: existingApps } = await supabaseAdmin
+        .from("volunteer_applications")
+        .select("item_id, slot_bucket, status")
+        .eq("agenda_id", agendaId)
+        .in(
+          "item_id",
+          ruledSelectedItems.map((it) => it.id)
+        )
+        .neq("status", "rejected");
+
+      const activeRows = Array.isArray(existingApps)
+        ? (existingApps as Array<{ item_id?: string | null; slot_bucket?: string | null; status?: string | null }>)
+        : [];
+      const slotMap = countSlotBuckets(activeRows);
+
+      for (const item of ruledSelectedItems) {
+        const rules = item.quota_rules!;
+        const angkatanVal = (responses[SLOT_ANGKATAN_FIELD_ID] || "").trim();
+        const jurusanVal = (responses[SLOT_JURUSAN_FIELD_ID] || "").trim();
+        const totalActive = activeRows.filter((r) => r.item_id === item.id).length;
+        const alloc = resolveSlotAllocation({
+          rules,
+          quota: item.quota,
+          counts: slotMap.get(item.id) || {},
+          totalActive,
+          angkatan: angkatanVal,
+          jurusan: jurusanVal,
+        });
+        if (alloc.kind === "blocked") {
+          const msg =
+            alloc.reason === "total_full"
+              ? getPublicApiMessage(locale, "quotaFull", { target: item.name })
+              : alloc.reason === "extra_locked_all"
+                ? locale === "en"
+                  ? `Extra slots for "${item.name}" are not open yet while mandatory class slots remain open.`
+                  : `Slot tambahan untuk "${item.name}" belum dibuka (menunggu seluruh jatah wajib kelas terisi).`
+                : alloc.reason === "angkatan_extra_limit"
+                  ? locale === "en"
+                    ? `Batch ${angkatanVal} has reached the maximum extra team limit (${rules.max_extra_per_angkatan}) for "${item.name}".`
+                    : `Angkatan ${angkatanVal} sudah mencapai batas maksimal tim tambahan (${rules.max_extra_per_angkatan} tim) pada "${item.name}".`
+                  : alloc.reason === "extra_full"
+                    ? locale === "en"
+                      ? `All extra slots for "${item.name}" are full.`
+                      : `Semua slot tambahan untuk "${item.name}" sudah terisi penuh.`
+                    : locale === "en"
+                      ? `Invalid batch/major selection for "${item.name}".`
+                      : `Pilihan angkatan / jurusan pada "${item.name}" tidak valid.`;
+          return NextResponse.json(
+            { error: msg },
+            { status: alloc.reason === "invalid" ? 400 : 409, headers: rateLimitResult.headers }
+          );
+        }
+      }
+    }
+
     // 6. Simpan Pendaftaran Secara Atomik (Lock Kuota via RPC lewat service_role setelah sesi & form terverifikasi)
     const { data: rpcResult, error: rpcError } = await supabaseAdmin.rpc(
       "submit_agenda_registration",
@@ -349,6 +425,51 @@ export async function POST(req: Request) {
         return NextResponse.json(
           { error: getPublicApiMessage(locale, "quotaFull", { target: fullTarget }) },
           { status: 409, headers: rateLimitResult.headers }
+        );
+      }
+      if (msg.includes("SLOT_EXTRA_LOCKED")) {
+        return NextResponse.json(
+          {
+            error:
+              locale === "en"
+                ? "Extra slots are not open yet while mandatory class slots remain open."
+                : "Slot tambahan belum dibuka (menunggu seluruh jatah wajib kelas terisi).",
+          },
+          { status: 409, headers: rateLimitResult.headers }
+        );
+      }
+      if (msg.includes("SLOT_EXTRA_FULL")) {
+        return NextResponse.json(
+          {
+            error:
+              locale === "en"
+                ? "All extra slots for this competition are full."
+                : "Semua slot tambahan untuk cabang ini sudah terisi penuh.",
+          },
+          { status: 409, headers: rateLimitResult.headers }
+        );
+      }
+      if (msg.includes("SLOT_ANGKATAN_EXTRA_LIMIT:")) {
+        const ang = msg.split("SLOT_ANGKATAN_EXTRA_LIMIT:")[1]?.trim() || "";
+        return NextResponse.json(
+          {
+            error:
+              locale === "en"
+                ? `Batch ${ang} has reached its maximum extra team limit.`
+                : `Angkatan ${ang} sudah mencapai batas maksimal tim tambahan.`,
+          },
+          { status: 409, headers: rateLimitResult.headers }
+        );
+      }
+      if (msg.includes("SLOT_INVALID")) {
+        return NextResponse.json(
+          {
+            error:
+              locale === "en"
+                ? "Invalid batch or major selection."
+                : "Pilihan angkatan atau jurusan tim tidak valid.",
+          },
+          { status: 400, headers: rateLimitResult.headers }
         );
       }
       if (msg.includes("REGISTRATION_NOT_OPEN")) {

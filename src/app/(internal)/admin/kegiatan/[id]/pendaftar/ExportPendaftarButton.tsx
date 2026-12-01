@@ -11,6 +11,7 @@ import {
   isRepeaterRowEmpty,
   parseRepeaterValue,
 } from "@/lib/registration-utils";
+import { describeSlotBucket } from "@/lib/slot-quota";
 import { getRegistrationSignedUrls } from "../../actions";
 
 const formatDateWithTime = (dateStr: string) => {
@@ -112,6 +113,11 @@ export default function ExportPendaftarButton({
     [applications]
   );
 
+  const hasSlotBuckets = useMemo(
+    () => applications.some((app) => Boolean(app.slot_bucket)),
+    [applications]
+  );
+
   // Detect any orphaned/legacy response keys from deleted/replaced form questions
   const legacyKeys = useMemo(() => {
     const knownIds = new Set(fields.map((f) => f.id));
@@ -140,6 +146,7 @@ export default function ExportPendaftarButton({
       "Waktu Submit",
       ...(hasAccountEmails ? ["Email Akun"] : []),
       ...(hasItems ? [itemLabel] : []),
+      ...(hasSlotBuckets ? ["Jatah Slot"] : []),
       "Status",
       ...fields.map((f) => (f.itemTag ? `${f.label} [${f.itemTag}]` : f.label)),
       ...legacyHeaders,
@@ -151,6 +158,7 @@ export default function ExportPendaftarButton({
         formatDateWithTime(app.created_at),
         ...(hasAccountEmails ? [app.applicant_email || "-"] : []),
         ...(hasItems ? [app.item_name || "-"] : []),
+        ...(hasSlotBuckets ? [describeSlotBucket(app.slot_bucket)] : []),
         getStatusLabel(app.status),
       ];
 
@@ -180,7 +188,7 @@ export default function ExportPendaftarButton({
     });
 
     return { headers: cols, rows: mappedRows };
-  }, [applications, fields, legacyKeys, hasItems, itemLabel, hasAccountEmails]);
+  }, [applications, fields, legacyKeys, hasItems, itemLabel, hasAccountEmails, hasSlotBuckets]);
 
   const baseFilename = `Data_Pendaftar_${agendaTitle.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "Kegiatan"}`;
 

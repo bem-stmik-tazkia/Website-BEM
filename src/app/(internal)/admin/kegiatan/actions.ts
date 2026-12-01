@@ -26,6 +26,7 @@ import {
 } from "@/lib/registration-validation";
 import type { SupabaseServerClient } from "@/lib/auth";
 import { DEFAULT_POSTERS, isDefaultPosterPath } from "@/lib/default-posters";
+import { normalizeSlotQuotaRules, syncSlotRuleFields } from "@/lib/slot-quota";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -147,16 +148,21 @@ async function syncAgendaItems(
   const dbClient = getAdminWriteClient(fallbackClient);
 
   const normalized = incomingItems
-    .map((item, idx) => ({
-      id: item.id && UUID_REGEX.test(item.id) ? item.id : undefined,
-      name: (item.name || "").trim(),
-      description: item.description?.trim() || null,
-      quota: parsePositiveQuota(item.quota),
-      participant_type: item.participant_type === "tim" ? "tim" : "individu",
-      rulebook_url: getSafeHttpsUrl(item.rulebook_url)?.href || null,
-      extra_fields: sanitizeFormFields(item.extra_fields),
-      sort_order: idx,
-    }))
+    .map((item, idx) => {
+      const quotaRules = normalizeSlotQuotaRules(item.quota_rules);
+      const cleanExtra = syncSlotRuleFields(sanitizeFormFields(item.extra_fields), quotaRules);
+      return {
+        id: item.id && UUID_REGEX.test(item.id) ? item.id : undefined,
+        name: (item.name || "").trim(),
+        description: item.description?.trim() || null,
+        quota: parsePositiveQuota(item.quota),
+        participant_type: item.participant_type === "tim" ? "tim" : "individu",
+        rulebook_url: getSafeHttpsUrl(item.rulebook_url)?.href || null,
+        extra_fields: cleanExtra,
+        quota_rules: quotaRules?.enabled ? quotaRules : null,
+        sort_order: idx,
+      };
+    })
     .filter((item) => item.name.length > 0);
 
   const { data: existingRows, error: fetchErr } = await dbClient
@@ -189,6 +195,7 @@ async function syncAgendaItems(
   }
 
   const hasAnyExtraFields = normalized.some((item) => item.extra_fields.length > 0);
+  const hasAnyQuotaRules = normalized.some((item) => Boolean(item.quota_rules?.enabled));
 
   // Update item yang sudah ada
   for (const item of normalized) {
@@ -204,9 +211,22 @@ async function syncAgendaItems(
       };
       let { error: updErr } = await dbClient
         .from("agenda_items")
-        .update({ ...baseUpdate, extra_fields: item.extra_fields })
+        .update({
+          ...baseUpdate,
+          extra_fields: item.extra_fields,
+          quota_rules: item.quota_rules,
+        })
         .eq("id", item.id)
         .eq("agenda_id", agendaId);
+
+      if (updErr && isMissingColumnError(updErr, "quota_rules") && !hasAnyQuotaRules) {
+        const retry = await dbClient
+          .from("agenda_items")
+          .update({ ...baseUpdate, extra_fields: item.extra_fields })
+          .eq("id", item.id)
+          .eq("agenda_id", agendaId);
+        updErr = retry.error;
+      }
 
       if (updErr && isMissingColumnError(updErr, "extra_fields") && !hasAnyExtraFields) {
         const retry = await dbClient
@@ -232,11 +252,26 @@ async function syncAgendaItems(
       participant_type: item.participant_type,
       rulebook_url: item.rulebook_url,
       extra_fields: item.extra_fields,
+      quota_rules: item.quota_rules,
       sort_order: item.sort_order,
     }));
 
   if (toInsert.length > 0) {
     let { error: insErr } = await dbClient.from("agenda_items").insert(toInsert);
+    if (insErr && isMissingColumnError(insErr, "quota_rules") && !hasAnyQuotaRules) {
+      const withoutRules = toInsert.map((row) => ({
+        agenda_id: row.agenda_id,
+        name: row.name,
+        description: row.description,
+        quota: row.quota,
+        participant_type: row.participant_type,
+        rulebook_url: row.rulebook_url,
+        extra_fields: row.extra_fields,
+        sort_order: row.sort_order,
+      }));
+      const retry = await dbClient.from("agenda_items").insert(withoutRules);
+      insErr = retry.error;
+    }
     if (insErr && isMissingColumnError(insErr, "extra_fields") && !hasAnyExtraFields) {
       const legacyInsert = toInsert.map((row) => ({
         agenda_id: row.agenda_id,
@@ -812,5 +847,55 @@ export async function fetchRecentVolunteerApplicationsForBell(
   } catch (err) {
     console.warn("[actions:fetchRecentVolunteerApplicationsForBell] Error:", err);
     return [];
+  }
+}
+
+export async function releaseItemSlotRules(
+  agendaId: string,
+  itemId: string,
+  released: boolean
+): Promise<{ ok: true; released: boolean } | { ok: false; error: string }> {
+  try {
+    await requireAdmin();
+    if (!UUID_REGEX.test(agendaId) || !UUID_REGEX.test(itemId)) {
+      return { ok: false, error: "ID kegiatan atau cabang tidak valid." };
+    }
+    const service = getServiceRoleClient();
+    const { data: item, error: fetchErr } = await service
+      .from("agenda_items")
+      .select("id, quota_rules")
+      .eq("id", itemId)
+      .eq("agenda_id", agendaId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      return { ok: false, error: fetchErr.message };
+    }
+    if (!item || !item.quota_rules) {
+      return { ok: false, error: "Cabang ini tidak memiliki aturan jatah slot aktif." };
+    }
+
+    const updatedRules = normalizeSlotQuotaRules({
+      ...(item.quota_rules as Record<string, unknown>),
+      released,
+    });
+
+    const { error: updErr } = await service
+      .from("agenda_items")
+      .update({
+        quota_rules: updatedRules,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", itemId)
+      .eq("agenda_id", agendaId);
+
+    if (updErr) {
+      return { ok: false, error: updErr.message };
+    }
+
+    revalidateVolunteerApplicationPaths(agendaId);
+    return { ok: true, released };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "Gagal memperbarui status slot." };
   }
 }

@@ -47,6 +47,30 @@ export interface AgendaItem {
   updated_at?: string;
   filled_count?: number;
   rejected_count?: number;
+  quota_rules?: SlotQuotaRules | null; // Aturan jatah wajib per Angkatan × Jurusan + slot tambahan
+  slot_counts?: Record<string, number>; // Live active count per slot bucket (diisi server)
+}
+
+/**
+ * Aturan jatah slot per cabang lomba:
+ * - Setiap kombinasi Angkatan × Jurusan mendapat jatah wajib (per_class_quota).
+ * - Sisa kuota (quota - total jatah wajib) menjadi Slot Tambahan.
+ * - Pendaftar otomatis diarahkan ke jatah wajib kelasnya dulu (tidak bisa memilih sendiri).
+ */
+export interface SlotQuotaRules {
+  enabled: boolean;
+  angkatan_options: string[];
+  jurusan_options: string[];
+  per_class_quota: number;
+  /** after_own_class: tambahan terbuka begitu jatah wajib kelas sendiri penuh.
+   *  after_all_classes: tambahan terbuka setelah SEMUA jatah wajib penuh / dilepas. */
+  extra_mode: "after_own_class" | "after_all_classes";
+  max_extra_per_angkatan: number | null;
+  allow_mixed: boolean;
+  /** Batas waktu fase wajib (ISO, WIB). Setelah lewat, jatah wajib yang kosong otomatis dilepas. */
+  release_at: string | null;
+  /** Dilepas manual oleh admin sekarang juga. */
+  released: boolean;
 }
 
 export interface AgendaItemInput {
@@ -58,6 +82,7 @@ export interface AgendaItemInput {
   rulebook_url?: string | null;
   extra_fields?: DynamicFormField[];
   sort_order?: number;
+  quota_rules?: SlotQuotaRules | null;
 }
 
 export interface AgendaKegiatan {
@@ -113,4 +138,5 @@ export interface VolunteerApplication {
   responses: Record<string, string>; // Maps field ID to the response value (or file/image URL)
   portofolio_url?: string | null;
   created_at: string;
+  slot_bucket?: string | null; // "wajib:<angkatan>:<jurusan>" | "tambahan:<angkatan>"
 }

@@ -6,7 +6,7 @@ import { FiSave, FiArrowLeft, FiAlertCircle, FiUpload, FiPlus, FiTrash2, FiChevr
 import Link from "next/link";
 import { getKegiatanById, saveKegiatan } from "../actions";
 import { motion, AnimatePresence } from "framer-motion";
-import { AgendaItemInput, KegiatanFormInput } from "@/types/agenda";
+import { AgendaItemInput, KegiatanFormInput, SlotQuotaRules } from "@/types/agenda";
 import ImageUpload from "@/components/ui/ImageUpload";
 import { useToast } from "@/components/ui/Toast";
 import FormBuilder from "./FormBuilder";
@@ -20,6 +20,11 @@ import {
   splitItemVariantName,
   splitRegistrationOpenWib,
 } from "@/lib/registration-utils";
+import {
+  DEFAULT_SLOT_QUOTA_RULES,
+  computeSlotCapacity,
+  isSlotRuleFieldId,
+} from "@/lib/slot-quota";
 import { isAnswerableFormField, isRegistrationWindowValid } from "@/lib/registration-validation";
 import { formatDeadlineWib } from "@/utils/dateFormatter";
 import { DEFAULT_POSTERS, getDefaultPosterBgClass, getDefaultPosterPath, isDefaultPosterPath } from "@/lib/default-posters";
@@ -258,7 +263,10 @@ export default function KegiatanFormPage() {
                 quota: it.quota ?? null,
                 participant_type: it.participant_type === "tim" ? "tim" : "individu",
                 rulebook_url: it.rulebook_url || "",
-                extra_fields: Array.isArray(it.extra_fields) ? it.extra_fields : [],
+                extra_fields: Array.isArray(it.extra_fields)
+                  ? it.extra_fields.filter((ef) => !isSlotRuleFieldId(ef.id))
+                  : [],
+                quota_rules: it.quota_rules ?? null,
                 sort_order: it.sort_order ?? idx,
               }))
             : [];
@@ -1536,6 +1544,7 @@ export default function KegiatanFormPage() {
                                   participant_type: target.participant_type || "individu",
                                   rulebook_url: target.rulebook_url || "",
                                   extra_fields: clonedExtra,
+                                  quota_rules: target.quota_rules ? { ...target.quota_rules } : null,
                                   sort_order: targetIdx + 1,
                                 });
                                 setFormData((prev) => ({ ...prev, items: arr }));
@@ -1559,6 +1568,7 @@ export default function KegiatanFormPage() {
                                   participant_type: target.participant_type || "individu",
                                   rulebook_url: target.rulebook_url || "",
                                   extra_fields: clonedExtra,
+                                  quota_rules: target.quota_rules ? { ...target.quota_rules } : null,
                                   sort_order: targetIdx + 1,
                                 });
                                 setFormData((prev) => ({ ...prev, items: arr }));
@@ -1791,6 +1801,229 @@ export default function KegiatanFormPage() {
                                     </div>
                                   )}
                                 </div>
+
+                                {/* Aturan Jatah Slot (Angkatan × Jurusan + Slot Tambahan) */}
+                                {(formData.type === "event" || formData.type === "lomba") && (() => {
+                                  const rules = item.quota_rules;
+                                  const enabled = Boolean(rules?.enabled);
+                                  const updateRules = (nextRules: SlotQuotaRules | null) => {
+                                    const arr = [...(formData.items || [])];
+                                    arr[idx] = { ...arr[idx], quota_rules: nextRules };
+                                    setFormData((prev) => ({ ...prev, items: arr }));
+                                  };
+                                  const cap = enabled && rules ? computeSlotCapacity(rules, item.quota) : null;
+                                  return (
+                                    <div className="pt-2 border-t border-outline-variant/30 space-y-2.5">
+                                      <label className="flex items-start justify-between gap-3 p-3 rounded-xl bg-indigo-50/50 border border-indigo-200/70 cursor-pointer">
+                                        <div className="flex items-start gap-2.5">
+                                          <input
+                                            type="checkbox"
+                                            checked={enabled}
+                                            onChange={(e) => {
+                                              if (e.target.checked) {
+                                                updateRules({
+                                                  ...(rules || DEFAULT_SLOT_QUOTA_RULES),
+                                                  enabled: true,
+                                                });
+                                              } else {
+                                                updateRules(
+                                                  rules ? { ...rules, enabled: false } : null
+                                                );
+                                              }
+                                            }}
+                                            className="mt-0.5 w-4 h-4 text-primary focus:ring-primary rounded"
+                                          />
+                                          <div>
+                                            <span className="text-xs font-bold text-indigo-950 block">
+                                              Aktifkan Aturan Jatah per Angkatan & Jurusan + Slot Tambahan
+                                            </span>
+                                            <span className="text-[11px] text-indigo-900/75">
+                                              Tiap kelas otomatis dapat jatah wajib dulu; sisa kuota jadi Slot Tambahan (peserta tidak bisa lompat ke tambahan sebelum wajibnya terisi).
+                                            </span>
+                                          </div>
+                                        </div>
+                                      </label>
+
+                                      {enabled && rules && (
+                                        <div className="p-3.5 rounded-xl bg-surface border border-indigo-200/80 space-y-3">
+                                          {cap && (
+                                            <div
+                                              className={`text-[11px] font-semibold px-3 py-2 rounded-lg border ${
+                                                cap.overQuota
+                                                  ? "bg-amber-50 border-amber-300 text-amber-900"
+                                                  : "bg-emerald-50 border-emerald-200 text-emerald-900"
+                                              }`}
+                                            >
+                                              {cap.overQuota ? (
+                                                <>
+                                                  ⚠ Total jatah wajib ({cap.wajibTotal} slot) melebihi Kuota Cabang ({item.quota}). Naikkan Kuota Cabang minimal ke <strong>{cap.wajibTotal}</strong>.
+                                                </>
+                                              ) : (
+                                                <>
+                                                  Simulasi Kuota: <strong>{cap.wajibTotal} Slot Wajib</strong> ({rules.angkatan_options.length} angkatan × {rules.jurusan_options.length} jurusan × {rules.per_class_quota})
+                                                  {cap.extraSlots !== null ? (
+                                                    <> + <strong>{cap.extraSlots} Slot Tambahan</strong> = Total <strong>{item.quota} slot</strong></>
+                                                  ) : (
+                                                    <> + <strong>Slot Tambahan tanpa batas</strong></>
+                                                  )}
+                                                </>
+                                              )}
+                                            </div>
+                                          )}
+
+                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                            <div className="space-y-1">
+                                              <label className="text-[11px] font-bold text-on-surface block">
+                                                Daftar Angkatan (pisahkan koma)
+                                              </label>
+                                              <input
+                                                type="text"
+                                                value={rules.angkatan_options.join(", ")}
+                                                onChange={(e) => {
+                                                  const list = e.target.value
+                                                    .split(",")
+                                                    .map((s) => s.trim())
+                                                    .filter(Boolean);
+                                                  updateRules({ ...rules, angkatan_options: list });
+                                                }}
+                                                placeholder="2023, 2024, 2025"
+                                                className="w-full bg-background border border-outline-variant/50 rounded-lg px-3 py-1.5 text-xs focus:border-primary outline-none"
+                                              />
+                                            </div>
+                                            <div className="space-y-1">
+                                              <label className="text-[11px] font-bold text-on-surface block">
+                                                Daftar Jurusan / Kelas (pisahkan koma)
+                                              </label>
+                                              <input
+                                                type="text"
+                                                value={rules.jurusan_options.join(", ")}
+                                                onChange={(e) => {
+                                                  const list = e.target.value
+                                                    .split(",")
+                                                    .map((s) => s.trim())
+                                                    .filter(Boolean);
+                                                  updateRules({ ...rules, jurusan_options: list });
+                                                }}
+                                                placeholder="TI, SI"
+                                                className="w-full bg-background border border-outline-variant/50 rounded-lg px-3 py-1.5 text-xs focus:border-primary outline-none"
+                                              />
+                                            </div>
+                                          </div>
+
+                                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                            <div className="space-y-1">
+                                              <label className="text-[11px] font-bold text-on-surface block">
+                                                Jatah Wajib per Kelas
+                                              </label>
+                                              <input
+                                                type="number"
+                                                min={1}
+                                                max={20}
+                                                value={rules.per_class_quota}
+                                                onChange={(e) =>
+                                                  updateRules({
+                                                    ...rules,
+                                                    per_class_quota: Math.max(
+                                                      1,
+                                                      parseInt(e.target.value || "1", 10) || 1
+                                                    ),
+                                                  })
+                                                }
+                                                className="w-full bg-background border border-outline-variant/50 rounded-lg px-3 py-1.5 text-xs focus:border-primary outline-none"
+                                              />
+                                            </div>
+                                            <div className="space-y-1">
+                                              <label className="text-[11px] font-bold text-on-surface block">
+                                                Maks. Tambahan / Angkatan
+                                              </label>
+                                              <input
+                                                type="number"
+                                                min={0}
+                                                max={20}
+                                                value={
+                                                  rules.max_extra_per_angkatan === null
+                                                    ? ""
+                                                    : rules.max_extra_per_angkatan
+                                                }
+                                                onChange={(e) => {
+                                                  const v = e.target.value.trim();
+                                                  updateRules({
+                                                    ...rules,
+                                                    max_extra_per_angkatan:
+                                                      v === ""
+                                                        ? null
+                                                        : Math.max(0, parseInt(v, 10) || 0),
+                                                  });
+                                                }}
+                                                placeholder="Bebas (rebutan)"
+                                                className="w-full bg-background border border-outline-variant/50 rounded-lg px-3 py-1.5 text-xs focus:border-primary outline-none"
+                                              />
+                                            </div>
+                                            <div className="space-y-1">
+                                              <label className="text-[11px] font-bold text-on-surface block">
+                                                Aturan Buka Slot Tambahan
+                                              </label>
+                                              <select
+                                                value={rules.extra_mode}
+                                                onChange={(e) =>
+                                                  updateRules({
+                                                    ...rules,
+                                                    extra_mode:
+                                                      e.target.value === "after_all_classes"
+                                                        ? "after_all_classes"
+                                                        : "after_own_class",
+                                                  })
+                                                }
+                                                className="w-full bg-background border border-outline-variant/50 rounded-lg px-2.5 py-1.5 text-xs focus:border-primary outline-none"
+                                              >
+                                                <option value="after_own_class">
+                                                  Setelah wajib kelasnya penuh
+                                                </option>
+                                                <option value="after_all_classes">
+                                                  Setelah SEMUA kelas wajib penuh
+                                                </option>
+                                              </select>
+                                            </div>
+                                          </div>
+
+                                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center pt-1">
+                                            <label className="flex items-center gap-2 cursor-pointer text-xs font-semibold text-on-surface">
+                                              <input
+                                                type="checkbox"
+                                                checked={rules.allow_mixed}
+                                                onChange={(e) =>
+                                                  updateRules({
+                                                    ...rules,
+                                                    allow_mixed: e.target.checked,
+                                                  })
+                                                }
+                                                className="w-4 h-4 text-primary rounded"
+                                              />
+                                              Izinkan Tim Campuran antar jurusan (dalam 1 angkatan)
+                                            </label>
+
+                                            <div className="space-y-1">
+                                              <label className="text-[11px] font-bold text-on-surface block">
+                                                Batas Fase Wajib — Otomatis Lepas Slot Kosong (Opsional)
+                                              </label>
+                                              <WibDateTimeField
+                                                mode="close"
+                                                optional
+                                                value={rules.release_at || ""}
+                                                onChange={(val) =>
+                                                  updateRules({
+                                                    ...rules,
+                                                    release_at: val || null,
+                                                  })
+                                                }
+                                              />
+                                            </div>
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
 
                                 {/* Pertanyaan Khusus per Lomba / Posisi */}
                                 <div className="pt-2 border-t border-outline-variant/30">

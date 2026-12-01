@@ -46,6 +46,53 @@ import {
   parseRepeaterValue,
   splitItemVariantName,
 } from "@/lib/registration-utils";
+import {
+  MIXED_JURUSAN_VALUE,
+  SLOT_ANGKATAN_FIELD_ID,
+  SLOT_JURUSAN_FIELD_ID,
+  getWajibBucketKey,
+  isSlotRuleFieldId,
+  isSlotRulesActive,
+  resolveSlotAllocation,
+} from "@/lib/slot-quota";
+
+function matchSlotOptionValue(
+  slotVal: string,
+  sfType: "text" | "select" | undefined,
+  sfOptions: string[]
+): string | null {
+  const clean = slotVal.trim();
+  if (!clean) return null;
+  if (sfType === "select" && sfOptions.length > 0) {
+    const exact = sfOptions.find((o) => o.toLowerCase() === clean.toLowerCase());
+    if (exact) return exact;
+    const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wordRe = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i");
+    const wordMatch = sfOptions.find((o) => wordRe.test(o));
+    if (wordMatch) return wordMatch;
+    return null;
+  }
+  return clean;
+}
+
+function getAutoLockedRepeaterValue(
+  sf: { key: string; label: string; type?: "text" | "select"; options?: string[] },
+  lockedJurusan: string,
+  lockedAngkatan: string
+): string | null {
+  const sfOptions =
+    sf.type === "select" && Array.isArray(sf.options)
+      ? sf.options.map((o) => o.trim()).filter(Boolean)
+      : [];
+  const meta = `${sf.key} ${sf.label}`;
+  if (lockedJurusan && /jurusan|prodi|department|major/i.test(meta)) {
+    return matchSlotOptionValue(lockedJurusan, sf.type, sfOptions);
+  }
+  if (lockedAngkatan && /angkatan|batch/i.test(meta)) {
+    return matchSlotOptionValue(lockedAngkatan, sf.type, sfOptions);
+  }
+  return null;
+}
 
 function getRemainingCooldownMinutes(keys: string[], cooldownMinutes: number): number | null {
   const now = Date.now();
@@ -472,6 +519,7 @@ export default function ApplyClientForm({
     (it) =>
       Boolean(it.description?.trim()) ||
       Boolean(it.rulebook_url?.trim()) ||
+      isSlotRulesActive(it.quota_rules) ||
       (it.extra_fields || []).length > 0
   );
   const hasConfiguredQuestions = hasAnyFormQuestions(fields, translatedItems);
@@ -487,7 +535,7 @@ export default function ApplyClientForm({
     }
     for (const item of selectedItems) {
       for (const ef of item.extra_fields || []) {
-        if (isAnswerableFormField(ef)) {
+        if (isAnswerableFormField(ef) && !isSlotRuleFieldId(ef.id)) {
           num += 1;
           map[ef.id] = num;
         }
@@ -499,10 +547,11 @@ export default function ApplyClientForm({
   const selectedItemSections = selectedItems.reduce<
     Array<{ item: AgendaItem; extra: DynamicFormField[]; questionCount: number }>
   >((acc, item) => {
-    const extra = item.extra_fields || [];
+    const extra = (item.extra_fields || []).filter((ef) => !isSlotRuleFieldId(ef.id));
     const hasDesc = Boolean(item.description?.trim());
     const hasRulebook = Boolean(getSafeHttpsUrl(item.rulebook_url));
-    if (extra.length === 0 && !hasDesc && !hasRulebook) return acc;
+    const hasSlotRules = isSlotRulesActive(item.quota_rules);
+    if (extra.length === 0 && !hasDesc && !hasRulebook && !hasSlotRules) return acc;
     acc.push({
       item,
       extra,
@@ -736,6 +785,59 @@ export default function ApplyClientForm({
       return;
     }
 
+    // Validate slot quota rules for any selected item with active quota_rules
+    for (const item of selectedItems) {
+      if (!isSlotRulesActive(item.quota_rules)) continue;
+      const angkatanVal = (responses[SLOT_ANGKATAN_FIELD_ID] || "").trim();
+      const jurusanVal = (responses[SLOT_JURUSAN_FIELD_ID] || "").trim();
+      if (!angkatanVal || !jurusanVal) {
+        const msg =
+          locale === "en"
+            ? `Please select your team's Batch and Major for ${item.name}.`
+            : `Silakan pilih Angkatan & Jurusan tim kamu pada cabang ${item.name}.`;
+        showErrorToast(msg);
+        document
+          .getElementById(`slot-rule-box-${item.id}`)
+          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      const alloc = resolveSlotAllocation({
+        rules: item.quota_rules,
+        quota: item.quota,
+        counts: item.slot_counts || {},
+        totalActive: item.filled_count || 0,
+        angkatan: angkatanVal,
+        jurusan: jurusanVal,
+      });
+      if (alloc.kind === "blocked") {
+        const errText =
+          alloc.reason === "total_full"
+            ? locale === "en"
+              ? `Quota for ${item.name} is full.`
+              : `Kuota untuk ${item.name} sudah penuh.`
+            : alloc.reason === "extra_locked_all"
+              ? locale === "en"
+                ? `Extra slots for ${item.name} are not open yet while mandatory class slots are still open.`
+                : `Slot tambahan untuk ${item.name} belum dibuka (menunggu jatah wajib semua kelas terisi).`
+              : alloc.reason === "angkatan_extra_limit"
+                ? locale === "en"
+                  ? `Batch ${angkatanVal} has reached its maximum extra teams (${item.quota_rules.max_extra_per_angkatan}).`
+                  : `Angkatan ${angkatanVal} sudah mencapai batas maksimal tim tambahan (${item.quota_rules.max_extra_per_angkatan} tim).`
+                : alloc.reason === "extra_full"
+                  ? locale === "en"
+                    ? `All extra slots for ${item.name} are full.`
+                    : `Semua slot tambahan untuk ${item.name} sudah terisi penuh.`
+                  : locale === "en"
+                    ? `Invalid Batch / Major selection for ${item.name}.`
+                    : `Pilihan Angkatan / Jurusan pada ${item.name} tidak valid.`;
+        showErrorToast(errText);
+        document
+          .getElementById(`slot-rule-box-${item.id}`)
+          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+    }
+
     // Validate required fields and formats
     const newInvalidFields: Record<string, string> = {};
     let firstInvalidId: string | null = null;
@@ -865,6 +967,19 @@ export default function ApplyClientForm({
     setInvalidFields({});
 
     try {
+      const hasActiveSlotRulesForSubmit = selectedItems.some((it) =>
+        isSlotRulesActive(it.quota_rules)
+      );
+      const submitLockedJurusan =
+        hasActiveSlotRulesForSubmit &&
+        responses[SLOT_JURUSAN_FIELD_ID] &&
+        responses[SLOT_JURUSAN_FIELD_ID] !== MIXED_JURUSAN_VALUE
+          ? responses[SLOT_JURUSAN_FIELD_ID]
+          : "";
+      const submitLockedAngkatan = hasActiveSlotRulesForSubmit
+        ? responses[SLOT_ANGKATAN_FIELD_ID] || ""
+        : "";
+
       const activeFieldMap = new Map(allActiveFields.map((f) => [f.id, f]));
       const filteredResponses: Record<string, string> = {};
       for (const [key, val] of Object.entries(responses)) {
@@ -872,7 +987,23 @@ export default function ApplyClientForm({
         if (!activeField) continue;
         if (activeField.type === "repeater") {
           const parsed = parseRepeaterValue(val) || [];
-          const cleaned = parsed.filter((r) => !isRepeaterRowEmpty(r));
+          const subFields = getRepeaterSubFields(activeField);
+          const cleaned = parsed
+            .filter((r) => !isRepeaterRowEmpty(r))
+            .map((row) => {
+              const nextRow = { ...row };
+              for (const sf of subFields) {
+                const locked = getAutoLockedRepeaterValue(
+                  sf,
+                  submitLockedJurusan,
+                  submitLockedAngkatan
+                );
+                if (locked !== null) {
+                  nextRow[sf.key] = locked;
+                }
+              }
+              return nextRow;
+            });
           filteredResponses[key] = cleaned.length > 0 ? JSON.stringify(cleaned) : "";
         } else {
           filteredResponses[key] = val;
@@ -1117,15 +1248,48 @@ export default function ApplyClientForm({
           const maxItems = Math.min(30, Math.max(minItems || 1, field.max_items ?? 10));
           const initialCount = Math.max(1, minItems);
           const itemLabel = field.item_label?.trim() || t("repeaterDefaultLabel");
+          const hasActiveSlotRules = selectedItems.some((it) =>
+            isSlotRulesActive(it.quota_rules)
+          );
+          const lockedJurusan =
+            hasActiveSlotRules &&
+            responses[SLOT_JURUSAN_FIELD_ID] &&
+            responses[SLOT_JURUSAN_FIELD_ID] !== MIXED_JURUSAN_VALUE
+              ? responses[SLOT_JURUSAN_FIELD_ID]
+              : "";
+          const lockedAngkatan = hasActiveSlotRules
+            ? responses[SLOT_ANGKATAN_FIELD_ID] || ""
+            : "";
+
+          const applyLocksToRow = (row: Record<string, string>) => {
+            const next = { ...row };
+            for (const sf of subFields) {
+              const locked = getAutoLockedRepeaterValue(sf, lockedJurusan, lockedAngkatan);
+              if (locked !== null) next[sf.key] = locked;
+            }
+            return next;
+          };
+
           const parsedRows = parseRepeaterValue(responses[field.id]);
           const rows: Record<string, string>[] =
             parsedRows && parsedRows.length > 0
-              ? parsedRows
-              : Array.from({ length: initialCount }, () => createEmptyRepeaterRow(subFields));
+              ? parsedRows.map(applyLocksToRow)
+              : Array.from({ length: initialCount }, () =>
+                  applyLocksToRow(createEmptyRepeaterRow(subFields))
+                );
 
           const commitRows = (nextRows: Record<string, string>[]) => {
-            const allEmpty = nextRows.every((r) => isRepeaterRowEmpty(r));
-            handleChange(field.id, allEmpty ? "" : JSON.stringify(nextRows));
+            const hasEditableContent = nextRows.some((r) =>
+              subFields.some((sf) => {
+                const locked = getAutoLockedRepeaterValue(sf, lockedJurusan, lockedAngkatan);
+                if (locked !== null) return false;
+                return Boolean((r[sf.key] || "").trim());
+              })
+            );
+            handleChange(
+              field.id,
+              hasEditableContent ? JSON.stringify(nextRows.map(applyLocksToRow)) : ""
+            );
           };
 
           const updateCell = (rowIndex: number, key: string, val: string) => {
@@ -1137,7 +1301,10 @@ export default function ApplyClientForm({
 
           const addRow = () => {
             if (rows.length >= maxItems) return;
-            const nextRows = [...rows, createEmptyRepeaterRow(subFields)];
+            const nextRows = [
+              ...rows,
+              applyLocksToRow(createEmptyRepeaterRow(subFields)),
+            ];
             handleChange(field.id, JSON.stringify(nextRows));
           };
 
@@ -1198,15 +1365,34 @@ export default function ApplyClientForm({
                           sf.type === "select" && Array.isArray(sf.options)
                             ? sf.options.map((o) => o.trim()).filter(Boolean)
                             : [];
+                        const lockedVal = getAutoLockedRepeaterValue(
+                          sf,
+                          lockedJurusan,
+                          lockedAngkatan
+                        );
                         return (
                           <div key={sf.key} className="space-y-1">
-                            <label className="text-xs font-semibold text-on-surface-variant block">
-                              {sf.label}
-                              {sf.required !== false && (
-                                <span className="text-red-500 ml-0.5">*</span>
+                            <label className="text-xs font-semibold text-on-surface-variant flex items-center justify-between gap-1">
+                              <span>
+                                {sf.label}
+                                {sf.required !== false && (
+                                  <span className="text-red-500 ml-0.5">*</span>
+                                )}
+                              </span>
+                              {lockedVal !== null && (
+                                <span className="text-[10px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded">
+                                  {locale === "en" ? "Auto" : "Otomatis"}
+                                </span>
                               )}
                             </label>
-                            {sf.type === "select" && sfOptions.length > 0 ? (
+                            {lockedVal !== null ? (
+                              <input
+                                type="text"
+                                readOnly
+                                value={lockedVal}
+                                className="w-full bg-surface-variant/30 border border-outline-variant/40 text-on-surface font-semibold rounded-xl px-3.5 py-2.5 text-sm outline-none cursor-not-allowed"
+                              />
+                            ) : sf.type === "select" && sfOptions.length > 0 ? (
                               <select
                                 value={row[sf.key] || ""}
                                 onChange={(e) => updateCell(rowIdx, sf.key, e.target.value)}
@@ -1925,6 +2111,203 @@ export default function ApplyClientForm({
                           {item.description}
                         </div>
                       )}
+                      {isSlotRulesActive(item.quota_rules) && (() => {
+                        const rules = item.quota_rules;
+                        const counts = item.slot_counts || {};
+                        const selectedAngkatan = responses[SLOT_ANGKATAN_FIELD_ID] || "";
+                        const selectedJurusan = responses[SLOT_JURUSAN_FIELD_ID] || "";
+                        const alloc =
+                          selectedAngkatan && selectedJurusan
+                            ? resolveSlotAllocation({
+                                rules,
+                                quota: item.quota,
+                                counts,
+                                totalActive: item.filled_count || 0,
+                                angkatan: selectedAngkatan,
+                                jurusan: selectedJurusan,
+                              })
+                            : null;
+
+                        return (
+                          <div
+                            id={`slot-rule-box-${item.id}`}
+                            className="p-4 rounded-xl bg-surface border border-indigo-200/80 space-y-3.5"
+                          >
+                            <div>
+                              <p className="text-xs font-extrabold text-indigo-950">
+                                {locale === "en"
+                                  ? "Team Batch & Major (Automatic Slot Check)"
+                                  : "Asal Angkatan & Jurusan Tim (Penentuan Slot Otomatis)"}
+                                <span className="text-red-500 ml-1">*</span>
+                              </p>
+                              <p className="text-[11px] text-on-surface-variant mt-0.5">
+                                {locale === "en"
+                                  ? "Simply pick your team's batch and major — the system automatically places you in your class's mandatory slot first, or an extra slot if already filled."
+                                  : "Cukup pilih angkatan dan jurusan tim kamu — sistem otomatis memasukkan ke jatah wajib kelasmu dulu, atau ke slot tambahan jika jatah wajib kelas sudah terisi."}
+                              </p>
+                            </div>
+
+                            <div className="space-y-2">
+                              <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                                1. {locale === "en" ? "Select Batch" : "Pilih Angkatan"}
+                              </p>
+                              <div className="flex flex-wrap gap-2">
+                                {rules.angkatan_options.map((ang) => {
+                                  const active = selectedAngkatan === ang;
+                                  return (
+                                    <button
+                                      key={ang}
+                                      type="button"
+                                      onClick={() => handleChange(SLOT_ANGKATAN_FIELD_ID, ang)}
+                                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                                        active
+                                          ? "bg-primary text-white border-primary shadow-2xs"
+                                          : "bg-background text-on-surface border-outline-variant/60 hover:border-primary/60"
+                                      }`}
+                                    >
+                                      {locale === "en" ? `Batch ${ang}` : `Angkatan ${ang}`}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="space-y-2">
+                              <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-wider">
+                                2. {locale === "en" ? "Select Team Major" : "Pilih Jurusan Tim"}
+                              </p>
+                              <div className="flex flex-wrap gap-2">
+                                {rules.jurusan_options.map((jur) => {
+                                  const active = selectedJurusan === jur;
+                                  const wajibUsed = selectedAngkatan
+                                    ? counts[getWajibBucketKey(selectedAngkatan, jur)] || 0
+                                    : 0;
+                                  const wajibRem = Math.max(0, rules.per_class_quota - wajibUsed);
+                                  return (
+                                    <button
+                                      key={jur}
+                                      type="button"
+                                      onClick={() => handleChange(SLOT_JURUSAN_FIELD_ID, jur)}
+                                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all inline-flex items-center gap-2 ${
+                                        active
+                                          ? "bg-primary text-white border-primary shadow-2xs"
+                                          : "bg-background text-on-surface border-outline-variant/60 hover:border-primary/60"
+                                      }`}
+                                    >
+                                      <span>{jur}</span>
+                                      {selectedAngkatan && (
+                                        <span
+                                          className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${
+                                            active
+                                              ? "bg-white/20 text-white"
+                                              : wajibRem > 0
+                                                ? "bg-emerald-100 text-emerald-800"
+                                                : "bg-amber-100 text-amber-900"
+                                          }`}
+                                        >
+                                          {wajibRem > 0
+                                            ? locale === "en"
+                                              ? `${wajibRem} left`
+                                              : `Wajib sisa ${wajibRem}`
+                                            : locale === "en"
+                                              ? "Mandatory full"
+                                              : "Wajib penuh"}
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })}
+
+                                {rules.allow_mixed && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleChange(SLOT_JURUSAN_FIELD_ID, MIXED_JURUSAN_VALUE)
+                                    }
+                                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all inline-flex items-center gap-1.5 ${
+                                      selectedJurusan === MIXED_JURUSAN_VALUE
+                                        ? "bg-primary text-white border-primary shadow-2xs"
+                                        : "bg-background text-on-surface border-outline-variant/60 hover:border-primary/60"
+                                    }`}
+                                  >
+                                    <FiUsers size={12} />
+                                    <span>
+                                      {locale === "en"
+                                        ? `Mixed (${rules.jurusan_options.join(" + ")})`
+                                        : `Campuran (${rules.jurusan_options.join(" + ")})`}
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {alloc && (
+                              <div
+                                className={`p-3 rounded-xl border text-xs leading-relaxed ${
+                                  alloc.kind === "wajib"
+                                    ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                                    : alloc.kind === "tambahan"
+                                      ? "bg-amber-50 border-amber-200 text-amber-950"
+                                      : "bg-rose-50 border-rose-200 text-rose-900"
+                                }`}
+                              >
+                                {alloc.kind === "wajib" ? (
+                                  <p>
+                                    <strong>
+                                      ✅{" "}
+                                      {locale === "en"
+                                        ? `Automatic Slot: Mandatory ${alloc.angkatan} · ${alloc.jurusan}`
+                                        : `Slot Otomatis: Jatah Wajib Angkatan ${alloc.angkatan} · ${alloc.jurusan}`}
+                                    </strong>
+                                    {selectedJurusan === MIXED_JURUSAN_VALUE && (
+                                      <span className="block mt-1 text-[11px] opacity-90">
+                                        {locale === "en"
+                                          ? `Your mixed team will fill the open mandatory slot for Batch ${alloc.angkatan} (${alloc.jurusan}). Please make sure both majors in your batch have coordinated.`
+                                          : `Tim campuran kamu akan mengisi jatah wajib Angkatan ${alloc.angkatan} (${alloc.jurusan}) yang masih kosong. Pastikan sudah berkoordinasi antar jurusan di angkatanmu.`}
+                                      </span>
+                                    )}
+                                  </p>
+                                ) : alloc.kind === "tambahan" ? (
+                                  <p>
+                                    <strong>
+                                      ⚡{" "}
+                                      {locale === "en"
+                                        ? `Automatic Slot: Extra Slot (Batch ${alloc.angkatan})`
+                                        : `Slot Otomatis: Slot Tambahan (Angkatan ${alloc.angkatan})`}
+                                    </strong>
+                                    <span className="block mt-1 text-[11px] opacity-90">
+                                      {locale === "en"
+                                        ? "Your class's mandatory slot is already filled. This registration enters the Extra Slot pool — please coordinate with your batch representatives."
+                                        : "Jatah wajib kelas sudah terisi. Tim ini otomatis masuk ke Slot Tambahan — pastikan sudah berkoordinasi dengan perwakilan jurusan di angkatanmu."}
+                                    </span>
+                                  </p>
+                                ) : (
+                                  <p>
+                                    <strong>
+                                      ⛔{" "}
+                                      {alloc.reason === "total_full"
+                                        ? locale === "en"
+                                          ? "This competition's total quota is full."
+                                          : "Kuota total cabang lomba ini sudah penuh."
+                                        : alloc.reason === "extra_locked_all"
+                                          ? locale === "en"
+                                            ? "Extra slots are not open yet — waiting for all mandatory class slots to be filled or released."
+                                            : "Slot tambahan belum dibuka — menunggu seluruh jatah wajib kelas terisi atau dilepas panitia."
+                                          : alloc.reason === "angkatan_extra_limit"
+                                            ? locale === "en"
+                                              ? `Batch ${selectedAngkatan} has reached the maximum extra team limit (${rules.max_extra_per_angkatan}).`
+                                              : `Angkatan ${selectedAngkatan} sudah mencapai batas maksimal tim tambahan (${rules.max_extra_per_angkatan} tim).`
+                                            : locale === "en"
+                                              ? "All extra slots are currently full."
+                                              : "Semua slot tambahan pada cabang ini sudah terisi penuh."}
+                                    </strong>
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                       {extra.map((field) => renderFormField(field))}
                     </div>
                   ))}

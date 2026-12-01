@@ -44,6 +44,13 @@ import {
   validateRegistrationResponses,
 } from "../src/lib/registration-validation";
 import { getPublicApiMessage } from "../src/lib/public-api-i18n";
+import {
+  DEFAULT_SLOT_QUOTA_RULES,
+  MIXED_JURUSAN_VALUE,
+  computeSlotCapacity,
+  detectSlotMemberMismatch,
+  resolveSlotAllocation,
+} from "../src/lib/slot-quota";
 import type { AgendaItem, AgendaKegiatan, DynamicFormField } from "../src/types/agenda";
 
 // -----------------------------------------------------------------------------
@@ -994,4 +1001,116 @@ test("groupAgendaItems combines paired gender variants and sums their quotas aut
 
   assert.equal(groups[2].isGrouped, false);
   assert.equal(groups[2].baseName, "E-Sport | Mobile Legends");
+});
+
+test("resolveSlotAllocation enforces mandatory class slot first, extra slots, mixed teams, and release", () => {
+  const rules = {
+    ...DEFAULT_SLOT_QUOTA_RULES,
+    angkatan_options: ["2023", "2024", "2025"],
+    jurusan_options: ["TI", "SI"],
+    per_class_quota: 1,
+    extra_mode: "after_own_class" as const,
+    max_extra_per_angkatan: 1,
+    allow_mixed: true,
+    release_at: null,
+    released: false,
+  };
+
+  // 3 * 2 * 1 = 6 wajib + 2 extra = 8 total
+  const cap = computeSlotCapacity(rules, 8);
+  assert.equal(cap.wajibTotal, 6);
+  assert.equal(cap.extraSlots, 2);
+  assert.equal(cap.overQuota, false);
+
+  // 1) Empty class always routes to mandatory slot first
+  const r1 = resolveSlotAllocation({
+    rules,
+    quota: 8,
+    counts: {},
+    totalActive: 0,
+    angkatan: "2024",
+    jurusan: "TI",
+  });
+  assert.deepEqual(r1, {
+    kind: "wajib",
+    bucket: "wajib:2024:TI",
+    angkatan: "2024",
+    jurusan: "TI",
+  });
+
+  // 2) Once 2024:TI is 1/1, next 2024:TI routes to tambahan:2024
+  const r2 = resolveSlotAllocation({
+    rules,
+    quota: 8,
+    counts: { "wajib:2024:TI": 1 },
+    totalActive: 1,
+    angkatan: "2024",
+    jurusan: "TI",
+  });
+  assert.equal(r2.kind, "tambahan");
+  if (r2.kind === "tambahan") assert.equal(r2.bucket, "tambahan:2024");
+
+  // 3) Third 2024:TI hits max_extra_per_angkatan = 1
+  const r3 = resolveSlotAllocation({
+    rules,
+    quota: 8,
+    counts: { "wajib:2024:TI": 1, "tambahan:2024": 1 },
+    totalActive: 2,
+    angkatan: "2024",
+    jurusan: "TI",
+  });
+  assert.deepEqual(r3, {
+    kind: "blocked",
+    reason: "angkatan_extra_limit",
+    angkatan: "2024",
+  });
+
+  // 4) Mixed team in 2024 fills empty wajib:2024:SI first
+  const rMixed = resolveSlotAllocation({
+    rules,
+    quota: 8,
+    counts: { "wajib:2024:TI": 1 },
+    totalActive: 1,
+    angkatan: "2024",
+    jurusan: MIXED_JURUSAN_VALUE,
+  });
+  assert.deepEqual(rMixed, {
+    kind: "wajib",
+    bucket: "wajib:2024:SI",
+    angkatan: "2024",
+    jurusan: "SI",
+  });
+
+  // 5) after_all_classes locks extra until released
+  const strictRules = { ...rules, extra_mode: "after_all_classes" as const };
+  const rLocked = resolveSlotAllocation({
+    rules: strictRules,
+    quota: 8,
+    counts: { "wajib:2024:TI": 1 },
+    totalActive: 1,
+    angkatan: "2024",
+    jurusan: "TI",
+  });
+  assert.equal(rLocked.kind, "blocked");
+  if (rLocked.kind === "blocked") assert.equal(rLocked.reason, "extra_locked_all");
+
+  const rReleased = resolveSlotAllocation({
+    rules: { ...strictRules, released: true },
+    quota: 8,
+    counts: { "wajib:2024:TI": 1 },
+    totalActive: 1,
+    angkatan: "2024",
+    jurusan: "TI",
+  });
+  assert.equal(rReleased.kind, "tambahan");
+
+  // 6) Mismatch detector flags SI slot filled with mostly TI members
+  assert.equal(
+    detectSlotMemberMismatch("wajib:2024:SI", ["Teknik Informatika (TI)", "TI", "SI"]),
+    true
+  );
+  assert.equal(
+    detectSlotMemberMismatch("wajib:2024:SI", ["Sistem Informasi (SI)", "SI", "TI"]),
+    false
+  );
 });
