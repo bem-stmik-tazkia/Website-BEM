@@ -14,7 +14,11 @@ import {
   validateMultiItemRegistrationResponses,
   validateRegistrationResponses,
 } from "@/lib/registration-validation";
-import { isMissingColumnError } from "@/lib/registration-utils";
+import {
+  formatRepeaterValueText,
+  getRepeaterSubFields,
+  isMissingColumnError,
+} from "@/lib/registration-utils";
 import type { DynamicFormField } from "@/types/agenda";
 import { getLocaleFromRequest, getPublicApiMessage } from "@/lib/public-api-i18n";
 
@@ -292,10 +296,18 @@ export async function POST(req: Request) {
         );
       }
       extractedPortofolioUrl = singleCheck.extractedPortofolioUrl;
-      formattedFieldsForTelegram = formSchema.map((field) => ({
-        label: field.label,
-        value: typeof responses[field.id] === "string" ? responses[field.id].trim() : "",
-      }));
+      formattedFieldsForTelegram = formSchema
+        .filter((f) => f.type !== "info_image")
+        .map((field) => {
+          const raw = typeof responses[field.id] === "string" ? responses[field.id].trim() : "";
+          return {
+            label: field.label,
+            value:
+              field.type === "repeater"
+                ? formatRepeaterValueText(raw, getRepeaterSubFields(field))
+                : raw,
+          };
+        });
     }
 
     // 6. Simpan Pendaftaran Secara Atomik (Lock Kuota via RPC lewat service_role setelah sesi & form terverifikasi)

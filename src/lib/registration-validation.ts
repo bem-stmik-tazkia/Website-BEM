@@ -239,13 +239,24 @@ export function sanitizeFormFields(fields?: DynamicFormField[] | null): DynamicF
                         key = `${rawKey}_${suffix++}`;
                       }
                       seenKeys.add(key);
+                      const subType: "text" | "select" = sf.type === "select" ? "select" : "text";
+                      const subOptions =
+                        subType === "select" && Array.isArray(sf.options)
+                          ? sf.options
+                              .filter((o): o is string => typeof o === "string")
+                              .map((o) => o.trim().slice(0, 100))
+                              .filter(Boolean)
+                              .slice(0, 30)
+                          : undefined;
                       return {
                         key,
                         label: sf.label.trim().slice(0, 80),
+                        type: subType,
                         placeholder:
                           typeof sf.placeholder === "string"
                             ? sf.placeholder.trim().slice(0, 120)
                             : "",
+                        ...(subType === "select" ? { options: subOptions || [] } : {}),
                         required: sf.required !== false,
                       };
                     })
@@ -474,27 +485,21 @@ function validateSingleFieldValue(
     if (value.length > 12000) {
       return {
         valid: false,
-        error:
-          locale === "en"
-            ? `${prefix}Field '${field.label}' exceeds maximum allowed size`
-            : `${prefix}Kolom '${field.label}' melebihi batas ukuran maksimal`,
+        error: getPublicApiMessage(locale, "repeaterTooLarge", { prefix, label: field.label }),
       };
     }
     const parsed = parseRepeaterValue(value);
     if (!parsed) {
       return {
         valid: false,
-        error:
-          locale === "en"
-            ? `${prefix}Invalid list format for '${field.label}'`
-            : `${prefix}Format daftar pada kolom '${field.label}' tidak valid`,
+        error: getPublicApiMessage(locale, "repeaterInvalidFormat", { prefix, label: field.label }),
       };
     }
     const subFields = getRepeaterSubFields(field);
     const nonEmptyRows = parsed.filter((r) => !isRepeaterRowEmpty(r));
     const minItems = Math.max(field.required ? 1 : 0, field.min_items ?? (field.required ? 1 : 0));
     const maxItems = Math.min(30, Math.max(minItems || 1, field.max_items ?? 15));
-    const itemLabel = field.item_label?.trim() || (locale === "en" ? "Member" : "Anggota");
+    const itemLabel = field.item_label?.trim() || "Anggota";
 
     if (field.required && nonEmptyRows.length === 0) {
       return {
@@ -508,19 +513,23 @@ function validateSingleFieldValue(
     if (nonEmptyRows.length < minItems) {
       return {
         valid: false,
-        error:
-          locale === "en"
-            ? `${prefix}${field.label}: at least ${minItems} ${itemLabel.toLowerCase()} required`
-            : `${prefix}${field.label}: minimal ${minItems} ${itemLabel.toLowerCase()} harus diisi`,
+        error: getPublicApiMessage(locale, "repeaterMinItems", {
+          prefix,
+          label: field.label,
+          min: minItems,
+          itemLabel: itemLabel.toLowerCase(),
+        }),
       };
     }
     if (nonEmptyRows.length > maxItems) {
       return {
         valid: false,
-        error:
-          locale === "en"
-            ? `${prefix}${field.label}: maximum ${maxItems} ${itemLabel.toLowerCase()} allowed`
-            : `${prefix}${field.label}: maksimal ${maxItems} ${itemLabel.toLowerCase()}`,
+        error: getPublicApiMessage(locale, "repeaterMaxItems", {
+          prefix,
+          label: field.label,
+          max: maxItems,
+          itemLabel: itemLabel.toLowerCase(),
+        }),
       };
     }
 
@@ -531,20 +540,43 @@ function validateSingleFieldValue(
         if (sf.required !== false && !cell) {
           return {
             valid: false,
-            error:
-              locale === "en"
-                ? `${prefix}${field.label} (${itemLabel} #${i + 1}): '${sf.label}' is required`
-                : `${prefix}${field.label} (${itemLabel} #${i + 1}): kolom '${sf.label}' wajib diisi`,
+            error: getPublicApiMessage(locale, "repeaterSubRequired", {
+              prefix,
+              label: field.label,
+              itemLabel,
+              index: i + 1,
+              colLabel: sf.label,
+            }),
           };
         }
         if (cell.length > 200) {
           return {
             valid: false,
-            error:
-              locale === "en"
-                ? `${prefix}${field.label} (${itemLabel} #${i + 1}): '${sf.label}' exceeds 200 characters`
-                : `${prefix}${field.label} (${itemLabel} #${i + 1}): kolom '${sf.label}' maksimal 200 karakter`,
+            error: getPublicApiMessage(locale, "repeaterSubMaxLength", {
+              prefix,
+              label: field.label,
+              itemLabel,
+              index: i + 1,
+              colLabel: sf.label,
+            }),
           };
+        }
+        if (sf.type === "select" && cell) {
+          const sfOpts = Array.isArray(sf.options)
+            ? sf.options.map((o) => o.trim()).filter(Boolean)
+            : [];
+          if (sfOpts.length > 0 && !sfOpts.includes(cell)) {
+            return {
+              valid: false,
+              error: getPublicApiMessage(locale, "repeaterSubInvalidSelect", {
+                prefix,
+                label: field.label,
+                itemLabel,
+                index: i + 1,
+                colLabel: sf.label,
+              }),
+            };
+          }
         }
       }
     }

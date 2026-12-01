@@ -1021,7 +1021,15 @@
     "competitionRules": "Ketentuan Cabang Lomba",
     "selectedPositionDetails": "Detail Posisi Dipilih",
     "rulebook": "Juknis",
-    "clickToZoom": "Klik untuk memperbesar gambar"
+    "clickToZoom": "Klik untuk memperbesar gambar",
+    "repeaterDefaultLabel": "Anggota",
+    "repeaterAddBtn": "Tambah {label}",
+    "repeaterRemoveBtn": "Hapus",
+    "repeaterMaxReached": "Sudah mencapai batas maksimal ({max} {label}).",
+    "repeaterMinHint": "Min. {min}",
+    "repeaterErrMin": "Minimal {min} {label} harus diisi.",
+    "repeaterErrMax": "Maksimal {max} {label}.",
+    "repeaterErrSubRequired": "{itemLabel} #{index}: kolom \"{colLabel}\" wajib diisi."
   },
   "NewsDetail": {
     "share": "Bagikan",

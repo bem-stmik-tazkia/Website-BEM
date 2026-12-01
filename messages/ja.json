@@ -1021,7 +1021,15 @@
     "competitionRules": "競技部門の規定",
     "selectedPositionDetails": "選択したポジションの詳細",
     "rulebook": "規約・ガイド",
-    "clickToZoom": "クリックして画像を拡大"
+    "clickToZoom": "クリックして画像を拡大",
+    "repeaterDefaultLabel": "メンバー",
+    "repeaterAddBtn": "{label}を追加",
+    "repeaterRemoveBtn": "削除",
+    "repeaterMaxReached": "上限（{max} {label}）に達しました。",
+    "repeaterMinHint": "最小 {min}",
+    "repeaterErrMin": "最低{min}件の{label}を入力してください。",
+    "repeaterErrMax": "最大{max}件の{label}まで入力できます。",
+    "repeaterErrSubRequired": "{itemLabel} #{index}：「{colLabel}」は必須項目です。"
   },
   "NewsDetail": {
     "share": "シェア",

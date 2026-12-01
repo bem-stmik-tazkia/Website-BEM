@@ -1021,7 +1021,15 @@
     "competitionRules": "Règlement de la catégorie",
     "selectedPositionDetails": "Détails du poste sélectionné",
     "rulebook": "Règlement",
-    "clickToZoom": "Cliquer pour agrandir l'image"
+    "clickToZoom": "Cliquer pour agrandir l'image",
+    "repeaterDefaultLabel": "Membre",
+    "repeaterAddBtn": "Ajouter {label}",
+    "repeaterRemoveBtn": "Supprimer",
+    "repeaterMaxReached": "Maximum de {max} {label} atteint.",
+    "repeaterMinHint": "Min. {min}",
+    "repeaterErrMin": "Veuillez renseigner au moins {min} {label}.",
+    "repeaterErrMax": "Maximum {max} {label} autorisés.",
+    "repeaterErrSubRequired": "{itemLabel} #{index} : le champ « {colLabel} » est obligatoire."
   },
   "NewsDetail": {
     "share": "Partager",

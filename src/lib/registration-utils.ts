@@ -343,9 +343,16 @@ export function combineRegistrationOpenWib(
 }
 
 export const DEFAULT_REPEATER_SUB_FIELDS: RepeaterSubField[] = [
-  { key: "nama", label: "Nama Lengkap", placeholder: "Contoh: Ahmad Fauzi", required: true },
-  { key: "jurusan", label: "Jurusan / Prodi", placeholder: "Contoh: TI / SI", required: true },
-  { key: "kelas", label: "Kelas", placeholder: "Contoh: 24A", required: true },
+  { key: "nama", label: "Nama Lengkap", type: "text", placeholder: "Contoh: Ahmad Fauzi", required: true },
+  {
+    key: "jurusan",
+    label: "Jurusan / Prodi",
+    type: "select",
+    placeholder: "Pilih Jurusan / Prodi",
+    options: ["Teknik Informatika (TI)", "Sistem Informasi (SI)"],
+    required: true,
+  },
+  { key: "kelas", label: "Kelas / Angkatan", type: "text", placeholder: "Contoh: 24A", required: true },
 ];
 
 export function getRepeaterSubFields(

@@ -1021,7 +1021,15 @@
     "competitionRules": "شروط المسابقة",
     "selectedPositionDetails": "تفاصيل المنصب المختار",
     "rulebook": "دليل القواعد",
-    "clickToZoom": "انقر لتكبير الصورة"
+    "clickToZoom": "انقر لتكبير الصورة",
+    "repeaterDefaultLabel": "عضو",
+    "repeaterAddBtn": "إضافة {label}",
+    "repeaterRemoveBtn": "حذف",
+    "repeaterMaxReached": "تم الوصول إلى الحد الأقصى ({max} {label}).",
+    "repeaterMinHint": "الحد الأدنى {min}",
+    "repeaterErrMin": "يجب ملء {min} {label} على الأقل.",
+    "repeaterErrMax": "الحد الأقصى المسموح به هو {max} {label}.",
+    "repeaterErrSubRequired": "{itemLabel} #{index}: حقل \"{colLabel}\" مطلوب."
   },
   "NewsDetail": {
     "share": "مشاركة",

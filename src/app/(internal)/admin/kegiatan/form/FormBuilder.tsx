@@ -742,70 +742,203 @@ export default function FormBuilder({
                         {(field.sub_fields && field.sub_fields.length > 0
                           ? field.sub_fields
                           : DEFAULT_REPEATER_SUB_FIELDS
-                        ).map((sf, sfIdx, arr) => (
-                          <div
-                            key={sf.key || sfIdx}
-                            className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white/80 p-2 rounded-lg border border-emerald-200/70"
-                          >
-                            <div className="sm:col-span-5">
-                              <input
-                                type="text"
-                                value={sf.label}
-                                onChange={(e) => {
-                                  const next = arr.map((item, i) =>
-                                    i === sfIdx ? { ...item, label: e.target.value } : item
-                                  );
-                                  updateField(field.id, { sub_fields: next });
-                                }}
-                                placeholder={`Nama Kolom ${sfIdx + 1}`}
-                                className="w-full bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:border-primary outline-none"
-                              />
-                            </div>
-                            <div className="sm:col-span-5">
-                              <input
-                                type="text"
-                                value={sf.placeholder || ""}
-                                onChange={(e) => {
-                                  const next = arr.map((item, i) =>
-                                    i === sfIdx ? { ...item, placeholder: e.target.value } : item
-                                  );
-                                  updateField(field.id, { sub_fields: next });
-                                }}
-                                placeholder="Contoh isian (opsional)"
-                                className="w-full bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 text-xs focus:border-primary outline-none"
-                              />
-                            </div>
-                            <div className="sm:col-span-2 flex items-center justify-between sm:justify-end gap-2">
-                              <label className="flex items-center gap-1 cursor-pointer text-[11px] font-semibold text-emerald-900">
-                                <input
-                                  type="checkbox"
-                                  checked={sf.required !== false}
-                                  onChange={(e) => {
-                                    const next = arr.map((item, i) =>
-                                      i === sfIdx ? { ...item, required: e.target.checked } : item
-                                    );
-                                    updateField(field.id, { sub_fields: next });
-                                  }}
-                                  className="w-3.5 h-3.5 text-primary rounded"
-                                />
-                                Wajib
-                              </label>
-                              {arr.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const next = arr.filter((_, i) => i !== sfIdx);
-                                    updateField(field.id, { sub_fields: next });
-                                  }}
-                                  className="p-1 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                                  title="Hapus Kolom"
-                                >
-                                  <FiX size={14} />
-                                </button>
+                        ).map((sf, sfIdx, arr) => {
+                          const sfType = sf.type === "select" ? "select" : "text";
+                          return (
+                            <div
+                              key={sf.key || sfIdx}
+                              className="space-y-2 bg-white/80 p-2.5 rounded-lg border border-emerald-200/70"
+                            >
+                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                                <div className="sm:col-span-4">
+                                  <input
+                                    type="text"
+                                    value={sf.label}
+                                    onChange={(e) => {
+                                      const next = arr.map((item, i) =>
+                                        i === sfIdx ? { ...item, label: e.target.value } : item
+                                      );
+                                      updateField(field.id, { sub_fields: next });
+                                    }}
+                                    placeholder={`Nama Kolom ${sfIdx + 1}`}
+                                    className="w-full bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:border-primary outline-none"
+                                  />
+                                </div>
+                                <div className="sm:col-span-2">
+                                  <select
+                                    value={sfType}
+                                    onChange={(e) => {
+                                      const nextType = e.target.value as "text" | "select";
+                                      const next = arr.map((item, i) => {
+                                        if (i !== sfIdx) return item;
+                                        return {
+                                          ...item,
+                                          type: nextType,
+                                          ...(nextType === "select" &&
+                                          (!item.options || item.options.length === 0)
+                                            ? {
+                                                options: [
+                                                  "Teknik Informatika (TI)",
+                                                  "Sistem Informasi (SI)",
+                                                ],
+                                              }
+                                            : {}),
+                                        };
+                                      });
+                                      updateField(field.id, { sub_fields: next });
+                                    }}
+                                    className="w-full bg-white border border-emerald-200 rounded-lg px-2 py-1.5 text-xs font-semibold text-emerald-900 focus:border-primary outline-none"
+                                  >
+                                    <option value="text">Teks</option>
+                                    <option value="select">Pilihan</option>
+                                  </select>
+                                </div>
+                                <div className="sm:col-span-4">
+                                  <input
+                                    type="text"
+                                    value={sf.placeholder || ""}
+                                    onChange={(e) => {
+                                      const next = arr.map((item, i) =>
+                                        i === sfIdx ? { ...item, placeholder: e.target.value } : item
+                                      );
+                                      updateField(field.id, { sub_fields: next });
+                                    }}
+                                    placeholder={
+                                      sfType === "select"
+                                        ? "Teks default dropdown (opsional)"
+                                        : "Contoh isian (opsional)"
+                                    }
+                                    className="w-full bg-white border border-emerald-200 rounded-lg px-2.5 py-1.5 text-xs focus:border-primary outline-none"
+                                  />
+                                </div>
+                                <div className="sm:col-span-2 flex items-center justify-between sm:justify-end gap-2">
+                                  <label className="flex items-center gap-1 cursor-pointer text-[11px] font-semibold text-emerald-900">
+                                    <input
+                                      type="checkbox"
+                                      checked={sf.required !== false}
+                                      onChange={(e) => {
+                                        const next = arr.map((item, i) =>
+                                          i === sfIdx ? { ...item, required: e.target.checked } : item
+                                        );
+                                        updateField(field.id, { sub_fields: next });
+                                      }}
+                                      className="w-3.5 h-3.5 text-primary rounded"
+                                    />
+                                    Wajib
+                                  </label>
+                                  {arr.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const next = arr.filter((_, i) => i !== sfIdx);
+                                        updateField(field.id, { sub_fields: next });
+                                      }}
+                                      className="p-1 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                                      title="Hapus Kolom"
+                                    >
+                                      <FiX size={14} />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {sfType === "select" && (
+                                <div className="p-2.5 rounded-lg bg-amber-50/70 border border-amber-200/80 space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-[11px] font-bold text-amber-900">
+                                      Opsi Pilihan untuk &ldquo;{sf.label || `Kolom ${sfIdx + 1}`}&rdquo;
+                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const next = arr.map((item, i) =>
+                                            i === sfIdx
+                                              ? {
+                                                  ...item,
+                                                  options: [
+                                                    "Teknik Informatika (TI)",
+                                                    "Sistem Informasi (SI)",
+                                                  ],
+                                                }
+                                              : item
+                                          );
+                                          updateField(field.id, { sub_fields: next });
+                                        }}
+                                        className="text-[11px] font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 px-2 py-0.5 rounded-md transition-colors"
+                                        title="Isi cepat opsi TI / SI"
+                                      >
+                                        Preset TI / SI
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const currentOpts = sf.options || [];
+                                          const next = arr.map((item, i) =>
+                                            i === sfIdx
+                                              ? {
+                                                  ...item,
+                                                  options: [
+                                                    ...currentOpts,
+                                                    `Opsi ${currentOpts.length + 1}`,
+                                                  ],
+                                                }
+                                              : item
+                                          );
+                                          updateField(field.id, { sub_fields: next });
+                                        }}
+                                        className="text-[11px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 px-2 py-0.5 rounded-md transition-colors flex items-center gap-0.5"
+                                      >
+                                        <FiPlus size={11} /> Opsi
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                    {(sf.options || []).map((opt, optIdx) => (
+                                      <div key={optIdx} className="flex items-center gap-1.5">
+                                        <span className="text-[10px] font-bold text-amber-700 w-4 text-center">
+                                          {optIdx + 1}.
+                                        </span>
+                                        <input
+                                          type="text"
+                                          value={opt}
+                                          onChange={(e) => {
+                                            const nextOpts = [...(sf.options || [])];
+                                            nextOpts[optIdx] = e.target.value;
+                                            const next = arr.map((item, i) =>
+                                              i === sfIdx ? { ...item, options: nextOpts } : item
+                                            );
+                                            updateField(field.id, { sub_fields: next });
+                                          }}
+                                          placeholder={`Opsi ${optIdx + 1}`}
+                                          className="flex-1 min-w-0 bg-white border border-amber-200 rounded-md px-2.5 py-1 text-xs focus:border-primary outline-none"
+                                        />
+                                        {(sf.options || []).length > 1 && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const nextOpts = (sf.options || []).filter(
+                                                (_, oi) => oi !== optIdx
+                                              );
+                                              const next = arr.map((item, i) =>
+                                                i === sfIdx ? { ...item, options: nextOpts } : item
+                                              );
+                                              updateField(field.id, { sub_fields: next });
+                                            }}
+                                            className="p-1 text-red-500 hover:bg-red-50 rounded-md transition-colors"
+                                            title="Hapus Opsi"
+                                          >
+                                            <FiX size={12} />
+                                          </button>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
                               )}
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   </div>

@@ -13,7 +13,9 @@ export type DynamicFieldType =
 export interface RepeaterSubField {
   key: string;
   label: string;
+  type?: "text" | "select";
   placeholder?: string;
+  options?: string[]; // Used when type === 'select'
   required?: boolean;
 }
 

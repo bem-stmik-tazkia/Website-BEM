@@ -358,10 +358,9 @@ export default function ApplyClientForm({
     rawCommonFields,
     "agenda_form_fields",
     locale,
-    ["label", "placeholder"],
+    ["label", "placeholder", "item_label"],
     "_tid"
   );
-  const fields: DynamicFormField[] = translatedCommonFields;
 
   const rawAllExtraFields = React.useMemo(
     () =>
@@ -377,16 +376,80 @@ export default function ApplyClientForm({
     rawAllExtraFields,
     "agenda_form_fields",
     locale,
+    ["label", "placeholder", "item_label"],
+    "_tid"
+  );
+
+  const rawRepeaterSubFields = React.useMemo(() => {
+    const commonSubs = (agenda.form_schema || [])
+      .filter((f) => f.type === "repeater")
+      .flatMap((f) =>
+        getRepeaterSubFields(f).map((sf) => ({
+          ...sf,
+          _tid: `${agenda.id}_${f.id}_sub_${sf.key}`,
+        }))
+      );
+    const extraSubs = rawItems.flatMap((it) =>
+      (it.extra_fields || [])
+        .filter((ef) => ef.type === "repeater")
+        .flatMap((ef) =>
+          getRepeaterSubFields(ef).map((sf) => ({
+            ...sf,
+            _tid: `${agenda.id}_${it.id}_${ef.id}_sub_${sf.key}`,
+          }))
+        )
+    );
+    return [...commonSubs, ...extraSubs];
+  }, [agenda.form_schema, agenda.id, rawItems]);
+
+  const { data: translatedRepeaterSubFields } = useTranslatedList(
+    rawRepeaterSubFields,
+    "agenda_form_subfields",
+    locale,
     ["label", "placeholder"],
     "_tid"
   );
+
+  const translatedSubFieldMap = React.useMemo(() => {
+    const map = new Map<string, { label: string; placeholder?: string }>();
+    for (const sf of translatedRepeaterSubFields) {
+      map.set(sf._tid, { label: sf.label, placeholder: sf.placeholder });
+    }
+    return map;
+  }, [translatedRepeaterSubFields]);
+
+  const fields: DynamicFormField[] = React.useMemo(
+    () =>
+      translatedCommonFields.map((f) => {
+        if (f.type !== "repeater") return f;
+        return {
+          ...f,
+          sub_fields: getRepeaterSubFields(f).map((sf) => {
+            const tr = translatedSubFieldMap.get(`${agenda.id}_${f.id}_sub_${sf.key}`);
+            return tr ? { ...sf, label: tr.label, placeholder: tr.placeholder } : sf;
+          }),
+        };
+      }),
+    [translatedCommonFields, translatedSubFieldMap, agenda.id]
+  );
+
   const translatedExtraMap = React.useMemo(() => {
     const map = new Map<string, DynamicFormField>();
     for (const ef of translatedAllExtraFields) {
-      map.set(ef._tid, ef);
+      if (ef.type === "repeater") {
+        map.set(ef._tid, {
+          ...ef,
+          sub_fields: getRepeaterSubFields(ef).map((sf) => {
+            const tr = translatedSubFieldMap.get(`${ef._tid}_sub_${sf.key}`);
+            return tr ? { ...sf, label: tr.label, placeholder: tr.placeholder } : sf;
+          }),
+        });
+      } else {
+        map.set(ef._tid, ef);
+      }
     }
     return map;
-  }, [translatedAllExtraFields]);
+  }, [translatedAllExtraFields, translatedSubFieldMap]);
 
   const translatedItems: AgendaItem[] = React.useMemo(
     () =>
@@ -682,7 +745,7 @@ export default function ApplyClientForm({
         const subFields = getRepeaterSubFields(field);
         const minItems = Math.max(field.required ? 1 : 0, field.min_items ?? (field.required ? 1 : 0));
         const maxItems = Math.min(30, Math.max(minItems || 1, field.max_items ?? 10));
-        const itemLabel = field.item_label?.trim() || (locale === "en" ? "Member" : "Anggota");
+        const itemLabel = field.item_label?.trim() || t("repeaterDefaultLabel");
         const parsedRows = parseRepeaterValue(value) || [];
         const nonEmptyRows = parsedRows.filter((r) => !isRepeaterRowEmpty(r));
 
@@ -692,18 +755,18 @@ export default function ApplyClientForm({
           continue;
         }
         if (nonEmptyRows.length > 0 && nonEmptyRows.length < minItems) {
-          newInvalidFields[field.id] =
-            locale === "en"
-              ? `At least ${minItems} ${itemLabel.toLowerCase()} must be filled in.`
-              : `Minimal ${minItems} ${itemLabel.toLowerCase()} harus diisi.`;
+          newInvalidFields[field.id] = t("repeaterErrMin", {
+            min: minItems,
+            label: itemLabel.toLowerCase(),
+          });
           if (!firstInvalidId) firstInvalidId = field.id;
           continue;
         }
         if (nonEmptyRows.length > maxItems) {
-          newInvalidFields[field.id] =
-            locale === "en"
-              ? `Maximum ${maxItems} ${itemLabel.toLowerCase()} allowed.`
-              : `Maksimal ${maxItems} ${itemLabel.toLowerCase()}.`;
+          newInvalidFields[field.id] = t("repeaterErrMax", {
+            max: maxItems,
+            label: itemLabel.toLowerCase(),
+          });
           if (!firstInvalidId) firstInvalidId = field.id;
           continue;
         }
@@ -713,10 +776,11 @@ export default function ApplyClientForm({
           for (const sf of subFields) {
             const cell = (row[sf.key] || "").trim();
             if (sf.required !== false && !cell) {
-              rowError =
-                locale === "en"
-                  ? `${itemLabel} #${i + 1}: "${sf.label}" is required.`
-                  : `${itemLabel} #${i + 1}: kolom "${sf.label}" wajib diisi.`;
+              rowError = t("repeaterErrSubRequired", {
+                itemLabel,
+                index: i + 1,
+                colLabel: sf.label,
+              });
               break;
             }
           }
@@ -1050,7 +1114,7 @@ export default function ApplyClientForm({
           const minItems = Math.max(field.required ? 1 : 0, field.min_items ?? (field.required ? 1 : 0));
           const maxItems = Math.min(30, Math.max(minItems || 1, field.max_items ?? 10));
           const initialCount = Math.max(1, minItems);
-          const itemLabel = field.item_label?.trim() || (locale === "en" ? "Member" : "Anggota");
+          const itemLabel = field.item_label?.trim() || t("repeaterDefaultLabel");
           const parsedRows = parseRepeaterValue(responses[field.id]);
           const rows: Record<string, string>[] =
             parsedRows && parsedRows.length > 0
@@ -1118,33 +1182,56 @@ export default function ApplyClientForm({
                           type="button"
                           onClick={() => removeRow(rowIdx)}
                           className="inline-flex items-center gap-1 text-[11px] font-bold text-red-600 hover:bg-red-50 px-2 py-1 rounded-lg transition-colors"
-                          title={locale === "en" ? `Remove ${itemLabel}` : `Hapus ${itemLabel}`}
+                          title={t("repeaterRemoveBtn")}
                         >
                           <FiTrash2 size={13} />
-                          <span>{locale === "en" ? "Remove" : "Hapus"}</span>
+                          <span>{t("repeaterRemoveBtn")}</span>
                         </button>
                       )}
                     </div>
 
                     <div className={`grid ${gridColsClass} gap-2.5`}>
-                      {subFields.map((sf) => (
-                        <div key={sf.key} className="space-y-1">
-                          <label className="text-xs font-semibold text-on-surface-variant block">
-                            {sf.label}
-                            {sf.required !== false && (
-                              <span className="text-red-500 ml-0.5">*</span>
+                      {subFields.map((sf) => {
+                        const sfOptions =
+                          sf.type === "select" && Array.isArray(sf.options)
+                            ? sf.options.map((o) => o.trim()).filter(Boolean)
+                            : [];
+                        return (
+                          <div key={sf.key} className="space-y-1">
+                            <label className="text-xs font-semibold text-on-surface-variant block">
+                              {sf.label}
+                              {sf.required !== false && (
+                                <span className="text-red-500 ml-0.5">*</span>
+                              )}
+                            </label>
+                            {sf.type === "select" && sfOptions.length > 0 ? (
+                              <select
+                                value={row[sf.key] || ""}
+                                onChange={(e) => updateCell(rowIdx, sf.key, e.target.value)}
+                                className="w-full bg-background border border-outline-variant/50 focus:border-primary rounded-xl px-3.5 py-2.5 text-sm outline-none transition-colors"
+                              >
+                                <option value="">
+                                  {sf.placeholder || t("selectPlaceholder")}
+                                </option>
+                                {sfOptions.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type="text"
+                                maxLength={200}
+                                value={row[sf.key] || ""}
+                                onChange={(e) => updateCell(rowIdx, sf.key, e.target.value)}
+                                placeholder={sf.placeholder || sf.label}
+                                className="w-full bg-background border border-outline-variant/50 focus:border-primary rounded-xl px-3.5 py-2.5 text-sm outline-none transition-colors"
+                              />
                             )}
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={200}
-                            value={row[sf.key] || ""}
-                            onChange={(e) => updateCell(rowIdx, sf.key, e.target.value)}
-                            placeholder={sf.placeholder || sf.label}
-                            className="w-full bg-background border border-outline-variant/50 focus:border-primary rounded-xl px-3.5 py-2.5 text-sm outline-none transition-colors"
-                          />
-                        </div>
-                      ))}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 ))}
@@ -1158,25 +1245,20 @@ export default function ApplyClientForm({
                     className="inline-flex items-center gap-1.5 text-xs font-bold text-primary bg-primary/10 hover:bg-primary/15 px-3.5 py-2 rounded-xl transition-colors"
                   >
                     <FiPlus size={14} />
-                    <span>
-                      {locale === "en" ? `Add ${itemLabel}` : `Tambah ${itemLabel}`}
-                    </span>
+                    <span>{t("repeaterAddBtn", { label: itemLabel })}</span>
                   </button>
                 ) : (
                   <span className="text-xs text-on-surface-variant">
-                    {locale === "en"
-                      ? `Maximum ${maxItems} ${itemLabel.toLowerCase()} reached.`
-                      : `Sudah mencapai batas maksimal (${maxItems} ${itemLabel.toLowerCase()}).`}
+                    {t("repeaterMaxReached", {
+                      max: maxItems,
+                      label: itemLabel.toLowerCase(),
+                    })}
                   </span>
                 )}
 
                 <span className="text-[11px] font-semibold text-on-surface-variant">
                   {rows.length} / {maxItems}
-                  {minItems > 1
-                    ? locale === "en"
-                      ? ` (Min. ${minItems})`
-                      : ` (Min. ${minItems})`
-                    : ""}
+                  {minItems > 1 ? ` (${t("repeaterMinHint", { min: minItems })})` : ""}
                 </span>
               </div>
             </div>

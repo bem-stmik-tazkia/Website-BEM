@@ -1021,7 +1021,15 @@
     "competitionRules": "Competition Rules",
     "selectedPositionDetails": "Selected Position Details",
     "rulebook": "Rulebook",
-    "clickToZoom": "Click to enlarge image"
+    "clickToZoom": "Click to enlarge image",
+    "repeaterDefaultLabel": "Member",
+    "repeaterAddBtn": "Add {label}",
+    "repeaterRemoveBtn": "Remove",
+    "repeaterMaxReached": "Maximum {max} {label} reached.",
+    "repeaterMinHint": "Min. {min}",
+    "repeaterErrMin": "At least {min} {label} must be filled in.",
+    "repeaterErrMax": "Maximum {max} {label} allowed.",
+    "repeaterErrSubRequired": "{itemLabel} #{index}: \"{colLabel}\" is required."
   },
   "NewsDetail": {
     "share": "Share",
