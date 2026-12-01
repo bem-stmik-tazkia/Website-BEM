@@ -563,3 +563,36 @@ export function groupAgendaItems<
 
   return groups;
 }
+
+const VARIANT_TRANSLATIONS: Record<string, Record<string, string>> = {
+  putra: { en: "Men's", ar: "الرجال", fr: "Hommes", ja: "男子" },
+  pria: { en: "Men's", ar: "الرجال", fr: "Hommes", ja: "男子" },
+  "laki-laki": { en: "Men's", ar: "الرجال", fr: "Hommes", ja: "男子" },
+  "laki laki": { en: "Men's", ar: "الرجال", fr: "Hommes", ja: "男子" },
+  putri: { en: "Women's", ar: "السيدات", fr: "Femmes", ja: "女子" },
+  wanita: { en: "Women's", ar: "السيدات", fr: "Femmes", ja: "女子" },
+  perempuan: { en: "Women's", ar: "السيدات", fr: "Femmes", ja: "女子" },
+  campuran: { en: "Mixed", ar: "مختلط", fr: "Mixte", ja: "混合" },
+  "tunggal putra": { en: "Men's Singles", ar: "فردي رجال", fr: "Simple Hommes", ja: "男子シングルス" },
+  "tunggal putri": { en: "Women's Singles", ar: "فردي سيدات", fr: "Simple Femmes", ja: "女子シングルス" },
+  "ganda putra": { en: "Men's Doubles", ar: "زوجي رجال", fr: "Double Hommes", ja: "男子ダブルス" },
+  "ganda putri": { en: "Women's Doubles", ar: "زوجي سيدات", fr: "Double Femmes", ja: "女子ダブルス" },
+  "ganda campuran": { en: "Mixed Doubles", ar: "زوجي مختلط", fr: "Double Mixte", ja: "混合ダブルス" },
+};
+
+/**
+ * Localizes common Indonesian competition variant labels ("Putra", "Putri", "Campuran", etc.)
+ * accurately so machine translation never turns them into literal "Son" / "Princess".
+ */
+export function localizeVariantLabel(
+  rawVariant: string,
+  locale: string,
+  fallbackTranslated?: string | null
+): string {
+  const baseLoc = (locale || "id").toLowerCase().split("-")[0];
+  if (baseLoc === "id") return rawVariant;
+  const key = rawVariant.trim().toLowerCase().replace(/\s+/g, " ");
+  const mapped = VARIANT_TRANSLATIONS[key]?.[baseLoc];
+  if (mapped) return mapped;
+  return fallbackTranslated?.trim() || rawVariant;
+}

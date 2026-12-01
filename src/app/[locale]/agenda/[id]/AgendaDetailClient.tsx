@@ -43,6 +43,7 @@ import { formatDateToIndo, formatDateLocalized, formatDeadlineWib } from "@/util
 import {
   getSafeHttpsUrl,
   groupAgendaItems,
+  localizeVariantLabel,
   splitItemVariantName,
 } from "@/lib/registration-utils";
 import { translateContent } from "@/utils/translate";
@@ -1175,8 +1176,11 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                         <div className="space-y-1.5">
                           {group.variants.map((v) => {
                             const vTr = translatedById.get(v.item.id) || v.item;
-                            const vLabel =
-                              splitItemVariantName(vTr.name).variantLabel || v.variantLabel;
+                            const vLabel = localizeVariantLabel(
+                              v.variantLabel,
+                              locale,
+                              splitItemVariantName(vTr.name).variantLabel
+                            );
                             const vFilled = vTr.filled_count || 0;
                             const vHasQuota = typeof vTr.quota === "number";
                             const vFull = vHasQuota && vFilled >= vTr.quota!;

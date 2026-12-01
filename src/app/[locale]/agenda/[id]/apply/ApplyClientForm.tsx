@@ -43,6 +43,7 @@ import {
   groupAgendaItems,
   isRegistrationPrivatePath,
   isRepeaterRowEmpty,
+  localizeVariantLabel,
   parseRepeaterValue,
   splitItemVariantName,
 } from "@/lib/registration-utils";
@@ -1979,7 +1980,11 @@ export default function ApplyClientForm({
                               {group.variants.map((v) => {
                                 const trItem = translatedById.get(v.item.id) || v.item;
                                 const vSplit = splitItemVariantName(trItem.name);
-                                const vLabel = vSplit.variantLabel || v.variantLabel;
+                                const vLabel = localizeVariantLabel(
+                                  v.variantLabel,
+                                  locale,
+                                  vSplit.variantLabel
+                                );
                                 const vFilled = trItem.filled_count || 0;
                                 const vHasQuota = typeof trItem.quota === "number";
                                 const vFull = vHasQuota && vFilled >= trItem.quota!;
