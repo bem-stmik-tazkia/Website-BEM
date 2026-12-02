@@ -11,7 +11,7 @@ import { useTranslatedList } from "@/hooks/useTranslatedContent";
 
 
 import { AgendaKegiatan } from "@/types/agenda";
-import { formatDateToIndo, formatDeadlineWib } from "@/utils/dateFormatter";
+import { formatDateLocalized, formatDeadlineWib } from "@/utils/dateFormatter";
 import {
   dedupeCategoryLabel,
   getDefaultPosterBgClass,
@@ -19,6 +19,108 @@ import {
   isDefaultPosterPath,
   isSvgImageUrl,
 } from "@/lib/default-posters";
+
+const CATEGORY_TRANSLATIONS: Record<string, Record<string, string>> = {
+  "kompetisi & lomba": {
+    en: "Competition",
+    ar: "مسابقة",
+    fr: "Compétition",
+    ja: "競技・大会",
+  },
+  olahraga: {
+    en: "Sports",
+    ar: "رياضة",
+    fr: "Sports",
+    ja: "スポーツ",
+  },
+  teknologi: {
+    en: "Technology",
+    ar: "تكنولوجيا",
+    fr: "Technologie",
+    ja: "テクノロジー",
+  },
+  kaderisasi: {
+    en: "Leadership",
+    ar: "تأهيل قيادي",
+    fr: "Formation",
+    ja: "リーダー育成",
+  },
+  "sosial masyarakat": {
+    en: "Social & Community",
+    ar: "اجتماعي ومجتمعي",
+    fr: "Action sociale",
+    ja: "社会貢献",
+  },
+  "akademik & pendidikan": {
+    en: "Academic & Education",
+    ar: "أكاديمي وتعليمي",
+    fr: "Académique",
+    ja: "学術・教育",
+  },
+  "seni & budaya": {
+    en: "Arts & Culture",
+    ar: "فنون وثقافة",
+    fr: "Arts & Culture",
+    ja: "芸術・文化",
+  },
+  keagamaan: {
+    en: "Religious",
+    ar: "ديني",
+    fr: "Religieux",
+    ja: "宗教・精神",
+  },
+  kewirausahaan: {
+    en: "Entrepreneurship",
+    ar: "ريادة الأعمال",
+    fr: "Entrepreneuriat",
+    ja: "起業・ビジネス",
+  },
+  kepanitiaan: {
+    en: "Committee",
+    ar: "لجنة منظمة",
+    fr: "Comité",
+    ja: "実行委員",
+  },
+  "pengurus bem": {
+    en: "BEM Staff",
+    ar: "إدارة اتحاد الطلاب",
+    fr: "Bureau BEM",
+    ja: "学生会役員",
+  },
+  "relawan / volunteer": {
+    en: "Volunteer",
+    ar: "متطوع",
+    fr: "Bénévole",
+    ja: "ボランティア",
+  },
+  "magang / internship": {
+    en: "Internship",
+    ar: "تدريب",
+    fr: "Stage",
+    ja: "インターンシップ",
+  },
+  "delegasi / lomba": {
+    en: "Delegation / Competition",
+    ar: "وفد / مسابقة",
+    fr: "Délégation / Concours",
+    ja: "代表・大会",
+  },
+  lainnya: {
+    en: "Other",
+    ar: "أخرى",
+    fr: "Autre",
+    ja: "その他",
+  },
+};
+
+function localizeCategoryBadge(category: string | null | undefined, locale: string): string {
+  const cleaned = dedupeCategoryLabel(category);
+  if (!cleaned) return "";
+  const baseLoc = (locale || "id").toLowerCase().split("-")[0];
+  if (baseLoc === "id") return cleaned;
+  const hit = CATEGORY_TRANSLATIONS[cleaned.trim().toLowerCase()]?.[baseLoc];
+  return hit || cleaned;
+}
 
 // --- CAROUSEL POSTER ARROWS ---
 function CarouselPosterArrows({ onPrev, onNext }: { onPrev: () => void; onNext: () => void }) {
@@ -402,13 +504,13 @@ export default function EventVolunteer({
                     {/* Content */}
                     <div className="relative z-10 w-full md:w-3/4">
                       <span className="bg-surface/20 text-white text-xs font-bold px-3 py-1 rounded-full backdrop-blur-sm w-fit border border-white/30 mb-3 inline-block">
-                        {dedupeCategoryLabel((translatedLive[activeLive] ?? liveEvents[activeLive]).category)}
+                        {localizeCategoryBadge((translatedLive[activeLive] ?? liveEvents[activeLive]).category, locale)}
                       </span>
 
                       <h3 className="text-white text-xl sm:text-2xl md:text-3xl font-bold mb-3 leading-tight drop-shadow-md">{(translatedLive[activeLive] ?? liveEvents[activeLive]).title}</h3>
 
                       <div className="flex flex-col gap-1 text-white/90 text-xs sm:text-sm mb-5 font-medium">
-                        <span className="flex items-center gap-2"><FiCalendar size={14} className="text-white/70" /> {formatDateToIndo(liveEvents[activeLive].date)}</span>
+                        <span className="flex items-center gap-2"><FiCalendar size={14} className="text-white/70" /> {formatDateLocalized(liveEvents[activeLive].date, locale)}</span>
                         <span className="flex items-center gap-2"><FiClock size={14} className="text-white/70" /> {liveEvents[activeLive].time_range}</span>
                         <span className="flex items-center gap-2"><FiMapPin size={14} className="text-white/70" /> {(translatedLive[activeLive] ?? liveEvents[activeLive]).location || "Online"}</span>
                       </div>
@@ -502,7 +604,7 @@ export default function EventVolunteer({
                       <div className="flex flex-wrap items-center gap-2 mb-2">
                         {item.category && (
                           <span className="text-[11px] font-bold text-secondary uppercase tracking-wider bg-secondary/10 px-2.5 py-0.5 rounded-full">
-                            {dedupeCategoryLabel(item.category)}
+                            {localizeCategoryBadge(item.category, locale)}
                           </span>
                         )}
                         {rawItem.items && rawItem.items.length > 0 && (() => {
@@ -540,7 +642,7 @@ export default function EventVolunteer({
                         ) : (
                           <>
                             <FiCalendar size={13} className="text-primary shrink-0" />
-                            <strong className="text-on-background">{formatDateToIndo(rawItem.date)}</strong>
+                            <strong className="text-on-background">{formatDateLocalized(rawItem.date, locale)}</strong>
                           </>
                         )}
                       </div>
@@ -698,13 +800,13 @@ export default function EventVolunteer({
                       })()}
                       <div className="p-4 flex-1 flex flex-col gap-2">
                         <span className="text-[10px] font-bold text-secondary uppercase tracking-wider">
-                          {dedupeCategoryLabel((translatedUpcoming[active] ?? upcomingEvents[active]).category)}
+                          {localizeCategoryBadge((translatedUpcoming[active] ?? upcomingEvents[active]).category, locale)}
                         </span>
                         <h3 className="font-extrabold text-sm text-on-background leading-snug line-clamp-2">
                           {(translatedUpcoming[active] ?? upcomingEvents[active]).title}
                         </h3>
                         <div className="flex flex-col gap-1 text-on-surface-variant text-[11px]">
-                          <span className="flex items-center gap-1.5"><FiCalendar size={12} className="text-primary shrink-0" /> {formatDateToIndo(upcomingEvents[active].date)}</span>
+                          <span className="flex items-center gap-1.5"><FiCalendar size={12} className="text-primary shrink-0" /> {formatDateLocalized(upcomingEvents[active].date, locale)}</span>
                           {upcomingEvents[active].time_range && (
                             <span className="flex items-center gap-1.5"><FiClock size={12} className="text-primary shrink-0" /> {upcomingEvents[active].time_range}</span>
                           )}
@@ -1016,7 +1118,7 @@ export default function EventVolunteer({
                         </p>
                         {pastEvents[activePast].date && (
                           <span className="flex items-center gap-1.5 text-on-surface-variant text-[11px]">
-                            <FiCalendar size={12} className="text-primary shrink-0" /> {formatDateToIndo(pastEvents[activePast].date)}
+                            <FiCalendar size={12} className="text-primary shrink-0" /> {formatDateLocalized(pastEvents[activePast].date, locale)}
                           </span>
                         )}
                         <div className="mt-auto pt-2">

@@ -1279,6 +1279,7 @@ export default function PendaftarClient({
                             rules={it.quota_rules}
                             quota={it.quota}
                             counts={it.slot_counts}
+                            extraDetails={it.slot_extra_details}
                             locale="id"
                             compact
                             stopPropagation

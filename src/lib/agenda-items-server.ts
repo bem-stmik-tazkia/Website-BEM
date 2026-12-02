@@ -3,7 +3,7 @@ import { getServiceRoleClient } from "@/lib/auth";
 import { AgendaItem, AgendaKegiatan } from "@/types/agenda";
 import { aggregateAgendaItemsAndCounts } from "@/lib/registration-validation";
 import { isMissingColumnError } from "@/lib/registration-utils";
-import { countSlotBuckets, isSlotRulesActive } from "@/lib/slot-quota";
+import { countSlotBuckets, countSlotExtraDetails, isSlotRulesActive } from "@/lib/slot-quota";
 
 /**
  * Enriches agenda rows with their `agenda_items` (positions / competitions)
@@ -77,17 +77,26 @@ export async function enrichAgendasWithItemsAndCounts<T extends Partial<AgendaKe
   if (ruledItemIds.length > 0) {
     const { data: bucketRows, error: bucketErr } = await serviceClient
       .from("volunteer_applications")
-      .select("item_id, slot_bucket, status")
+      .select("item_id, slot_bucket, status, responses")
       .in("item_id", ruledItemIds)
       .neq("status", "rejected");
 
     if (!bucketErr && Array.isArray(bucketRows)) {
-      const slotMap = countSlotBuckets(
-        bucketRows as Array<{ item_id?: string | null; slot_bucket?: string | null; status?: string | null }>
-      );
+      const typedRows = bucketRows as Array<{
+        item_id?: string | null;
+        slot_bucket?: string | null;
+        status?: string | null;
+        responses?: Record<string, string> | null;
+      }>;
+      const slotMap = countSlotBuckets(typedRows);
+      const extraDetailsMap = countSlotExtraDetails(typedRows);
       items = items.map((it) =>
         isSlotRulesActive(it.quota_rules)
-          ? { ...it, slot_counts: slotMap.get(it.id) || {} }
+          ? {
+              ...it,
+              slot_counts: slotMap.get(it.id) || {},
+              slot_extra_details: extraDetailsMap.get(it.id) || [],
+            }
           : it
       );
     }

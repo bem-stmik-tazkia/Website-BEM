@@ -34,6 +34,7 @@ import { SiWhatsapp } from "react-icons/si";
 import { useToast } from "@/components/ui/Toast";
 import UserAvatar from "@/components/ui/UserAvatar";
 import SlotBreakdownPanel from "@/components/agenda/SlotBreakdownPanel";
+import { isSlotRulesActive } from "@/lib/slot-quota";
 import { AgendaKegiatan } from "@/types/agenda";
 import {
   hasAnyFormQuestions,
@@ -1022,6 +1023,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                             rules={item.quota_rules}
                             quota={item.quota}
                             counts={item.slot_counts}
+                            extraDetails={item.slot_extra_details}
                             locale={locale}
                           />
 
@@ -1195,15 +1197,26 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                             const vDisabled = vFull || isDeadlinePassed || isNotYetOpen;
                             const vRem = vHasQuota ? Math.max(0, vTr.quota! - vFilled) : null;
 
+                            const hasVariantSlotRules = isSlotRulesActive(vTr.quota_rules);
+
                             return (
-                              <div key={vTr.id} className="space-y-1.5">
+                              <div
+                                key={vTr.id}
+                                className={
+                                  hasVariantSlotRules
+                                    ? "rounded-xl border border-outline-variant/40 overflow-hidden bg-surface"
+                                    : undefined
+                                }
+                              >
                                 <Link
                                   href={vDisabled ? "#" : `/agenda/${agenda.id}/apply?item=${vTr.id}`}
                                   onClick={(e) => vDisabled && e.preventDefault()}
-                                  className={`w-full py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-between gap-2 transition-all ${
+                                  className={`w-full py-2 px-3 ${
+                                    hasVariantSlotRules ? "rounded-none" : "rounded-xl shadow-xs"
+                                  } text-xs font-bold flex items-center justify-between gap-2 transition-all ${
                                     vDisabled
                                       ? "bg-surface-variant text-on-surface-variant cursor-not-allowed opacity-70"
-                                      : "bg-primary text-white hover:bg-primary/90 shadow-xs"
+                                      : "bg-primary text-white hover:bg-primary/90"
                                   }`}
                                 >
                                   <span className="truncate">{vLabel}</span>
@@ -1218,13 +1231,17 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                                     {!vDisabled && <FiArrowRight size={12} />}
                                   </span>
                                 </Link>
-                                <SlotBreakdownPanel
-                                  rules={vTr.quota_rules}
-                                  quota={vTr.quota}
-                                  counts={vTr.slot_counts}
-                                  locale={locale}
-                                  compact
-                                />
+                                {hasVariantSlotRules && (
+                                  <SlotBreakdownPanel
+                                    rules={vTr.quota_rules}
+                                    quota={vTr.quota}
+                                    counts={vTr.slot_counts}
+                                    extraDetails={vTr.slot_extra_details}
+                                    locale={locale}
+                                    compact
+                                    attached
+                                  />
+                                )}
                               </div>
                             );
                           })}

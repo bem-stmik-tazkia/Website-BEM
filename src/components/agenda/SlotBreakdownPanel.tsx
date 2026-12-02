@@ -6,12 +6,12 @@ import {
   FiChevronDown,
   FiChevronUp,
   FiInfo,
-  FiLayers,
   FiUsers,
   FiZap,
 } from "react-icons/fi";
-import type { SlotQuotaRules } from "@/types/agenda";
+import type { SlotExtraOccupant, SlotQuotaRules } from "@/types/agenda";
 import {
+  MIXED_JURUSAN_VALUE,
   computeSlotCapacity,
   getExtraTeamMode,
   getWajibBucketKey,
@@ -29,6 +29,7 @@ interface SlotBreakdownLabels {
   extraInfoAria: string;
   extraInfoBtn: string;
   filledBy: string;
+  mixedTag: string;
   noExtraYet: string;
   remainingSlot: (n: number) => string;
   ruleAfterOwnClass: string;
@@ -47,12 +48,13 @@ const LABELS: Record<string, SlotBreakdownLabels> = {
     wajib: "Wajib",
     extra: "Tambahan",
     released: "Dilepas",
-    details: "Rincian Slot",
+    details: "Rincian",
     hide: "Tutup",
     extraSlotTitle: "Slot Tambahan (Rebutan)",
     extraInfoAria: "Info aturan slot tambahan",
     extraInfoBtn: "Info",
     filledBy: "Terisi oleh",
+    mixedTag: "Campuran",
     noExtraYet: "Belum ada tim di slot tambahan",
     remainingSlot: (n) => `Sisa ${n} slot`,
     ruleAfterOwnClass:
@@ -71,12 +73,13 @@ const LABELS: Record<string, SlotBreakdownLabels> = {
     wajib: "Mandatory",
     extra: "Extra",
     released: "Open",
-    details: "Slot Details",
+    details: "Details",
     hide: "Hide",
     extraSlotTitle: "Extra Slots (First-Come)",
     extraInfoAria: "Extra slot rules info",
     extraInfoBtn: "Info",
     filledBy: "Filled by",
+    mixedTag: "Mixed",
     noExtraYet: "No teams in extra slots yet",
     remainingSlot: (n) => `${n} left`,
     ruleAfterOwnClass:
@@ -101,6 +104,7 @@ const LABELS: Record<string, SlotBreakdownLabels> = {
     extraInfoAria: "معلومات قواعد المقاعد الإضافية",
     extraInfoBtn: "معلومات",
     filledBy: "مسجل من",
+    mixedTag: "مختلط",
     noExtraYet: "لا توجد فرق في المقاعد الإضافية بعد",
     remainingSlot: (n) => `متبقي ${n}`,
     ruleAfterOwnClass:
@@ -125,6 +129,7 @@ const LABELS: Record<string, SlotBreakdownLabels> = {
     extraInfoAria: "Infos sur les places supplémentaires",
     extraInfoBtn: "Infos",
     filledBy: "Occupé par",
+    mixedTag: "Mixte",
     noExtraYet: "Aucune équipe en place supplémentaire",
     remainingSlot: (n) => `${n} restante${n > 1 ? "s" : ""}`,
     ruleAfterOwnClass:
@@ -149,6 +154,7 @@ const LABELS: Record<string, SlotBreakdownLabels> = {
     extraInfoAria: "追加枠のルール情報",
     extraInfoBtn: "詳細",
     filledBy: "登録済み",
+    mixedTag: "混合",
     noExtraYet: "追加枠の登録はまだありません",
     remainingSlot: (n) => `残り ${n} 枠`,
     ruleAfterOwnClass:
@@ -169,15 +175,19 @@ export default function SlotBreakdownPanel({
   rules,
   quota,
   counts = {},
+  extraDetails,
   locale = "id",
   compact = false,
+  attached = false,
   stopPropagation = false,
 }: {
   rules?: SlotQuotaRules | null;
   quota?: number | null;
   counts?: Record<string, number>;
+  extraDetails?: SlotExtraOccupant[];
   locale?: string;
   compact?: boolean;
+  attached?: boolean;
   stopPropagation?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -206,20 +216,32 @@ export default function SlotBreakdownPanel({
     }
   }
 
-  const extraEntries = Object.entries(counts)
-    .filter(([k, v]) => k.startsWith("tambahan:") && (v || 0) > 0)
-    .map(([k, v]) => ({
-      angkatan: k.slice("tambahan:".length).trim(),
-      count: v || 0,
-    }))
-    .sort((a, b) => {
-      const idxA = rules.angkatan_options.indexOf(a.angkatan);
-      const idxB = rules.angkatan_options.indexOf(b.angkatan);
-      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-      if (idxA !== -1) return -1;
-      if (idxB !== -1) return 1;
-      return a.angkatan.localeCompare(b.angkatan);
-    });
+  const extraEntries: SlotExtraOccupant[] =
+    extraDetails && extraDetails.length > 0
+      ? [...extraDetails].sort((a, b) => {
+          const idxA = rules.angkatan_options.indexOf(a.angkatan);
+          const idxB = rules.angkatan_options.indexOf(b.angkatan);
+          if (idxA !== -1 && idxB !== -1 && idxA !== idxB) return idxA - idxB;
+          if (idxA !== -1 && idxB === -1) return -1;
+          if (idxA === -1 && idxB !== -1) return 1;
+          const cmpA = a.angkatan.localeCompare(b.angkatan);
+          return cmpA !== 0 ? cmpA : a.jurusan.localeCompare(b.jurusan);
+        })
+      : Object.entries(counts)
+          .filter(([k, v]) => k.startsWith("tambahan:") && (v || 0) > 0)
+          .map(([k, v]) => ({
+            angkatan: k.slice("tambahan:".length).trim(),
+            jurusan: "",
+            count: v || 0,
+          }))
+          .sort((a, b) => {
+            const idxA = rules.angkatan_options.indexOf(a.angkatan);
+            const idxB = rules.angkatan_options.indexOf(b.angkatan);
+            if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+            if (idxA !== -1) return -1;
+            if (idxB !== -1) return 1;
+            return a.angkatan.localeCompare(b.angkatan);
+          });
 
   const extraUsed = extraEntries.reduce((sum, entry) => sum + entry.count, 0);
   const extraRemaining =
@@ -232,50 +254,63 @@ export default function SlotBreakdownPanel({
 
   return (
     <div
-      className={`rounded-xl border border-indigo-200/70 bg-indigo-50/40 ${
-        compact ? "p-2" : "p-2.5"
-      } space-y-2 text-left`}
+      className={
+        attached
+          ? "bg-slate-50/90 text-left"
+          : "rounded-xl border border-outline-variant/40 bg-slate-50/80 text-left overflow-hidden"
+      }
       onClick={stopPropagation ? (e) => e.stopPropagation() : undefined}
     >
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-indigo-200/80 text-indigo-900">
-            <FiLayers size={10} className="text-indigo-600 shrink-0" />
-            {l.wajib}: {wajibUsed}/{wajibTotal}
+      <button
+        type="button"
+        onClick={handleToggle}
+        aria-expanded={open}
+        className={`w-full flex items-center justify-between gap-2 transition-colors hover:bg-indigo-50/60 cursor-pointer select-none ${
+          compact ? "px-2.5 py-1.5" : "px-3 py-2"
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0 text-[11px] leading-none truncate">
+          <span className="inline-flex items-center gap-1 text-slate-700 font-semibold shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" />
+            <span>{l.wajib}</span>
+            <strong className="font-extrabold text-slate-900">
+              {wajibUsed}/{wajibTotal}
+            </strong>
           </span>
           {(extraSlots === null || extraSlots > 0 || extraUsed > 0) && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100/80 border border-amber-200 text-amber-900">
-              <FiZap size={10} className="text-amber-600 shrink-0" />
-              {l.extra}: {extraUsed}
-              {extraSlots !== null ? `/${extraSlots}` : ""}
-            </span>
+            <>
+              <span className="text-slate-300 font-bold" aria-hidden="true">
+                ·
+              </span>
+              <span className="inline-flex items-center gap-1 text-amber-800 font-semibold shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                <span>{l.extra}</span>
+                <strong className="font-extrabold text-amber-950">
+                  {extraUsed}
+                  {extraSlots !== null ? `/${extraSlots}` : ""}
+                </strong>
+              </span>
+            </>
           )}
           {released && (
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800">
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold shrink-0">
               {l.released}
             </span>
           )}
         </div>
 
-        <span
-          role="button"
-          tabIndex={0}
-          onClick={handleToggle}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              handleToggle(e);
-            }
-          }}
-          className="inline-flex items-center gap-1 text-[10px] font-extrabold text-primary hover:underline cursor-pointer select-none whitespace-nowrap"
-        >
+        <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-primary shrink-0 whitespace-nowrap">
           <span>{open ? l.hide : l.details}</span>
           {open ? <FiChevronUp size={12} /> : <FiChevronDown size={12} />}
         </span>
-      </div>
+      </button>
 
       {open && (
-        <div className="pt-2 border-t border-indigo-200/60 space-y-2">
+        <div
+          className={`border-t border-outline-variant/30 space-y-2 ${
+            compact ? "p-2" : "p-2.5"
+          }`}
+        >
           <div className="space-y-1.5">
             {rules.angkatan_options.map((ang) => (
               <div
@@ -377,18 +412,46 @@ export default function SlotBreakdownPanel({
                     <span className="text-[10px] font-semibold text-amber-900/75">
                       {l.filledBy}:
                     </span>
-                    {extraEntries.map((entry) => (
-                      <span
-                        key={entry.angkatan}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-amber-200/90 text-amber-950 font-bold"
-                      >
-                        <FiUsers size={10} className="text-amber-600 shrink-0" />
-                        <span>{entry.angkatan}</span>
-                        <span className="px-1 rounded bg-amber-100 text-amber-900 text-[9px] font-extrabold">
-                          {entry.count}
+                    {extraEntries.map((entry) => {
+                      const isMixedEntry =
+                        entry.jurusan.toLowerCase() ===
+                        MIXED_JURUSAN_VALUE.toLowerCase();
+                      const jurusanLabel = isMixedEntry
+                        ? l.mixedTag
+                        : entry.jurusan;
+                      return (
+                        <span
+                          key={`${entry.angkatan}||${entry.jurusan}`}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-bold max-w-full ${
+                            isMixedEntry
+                              ? "bg-indigo-50 border-indigo-200/90 text-indigo-950"
+                              : "bg-white border-amber-200/90 text-amber-950"
+                          }`}
+                        >
+                          <FiUsers
+                            size={10}
+                            className={`shrink-0 ${
+                              isMixedEntry ? "text-indigo-600" : "text-amber-600"
+                            }`}
+                          />
+                          <span className="truncate">
+                            {entry.angkatan}
+                            {jurusanLabel ? ` · ${jurusanLabel}` : ""}
+                          </span>
+                          {entry.count > 1 && (
+                            <span
+                              className={`px-1 rounded text-[9px] font-extrabold shrink-0 ${
+                                isMixedEntry
+                                  ? "bg-indigo-100 text-indigo-900"
+                                  : "bg-amber-100 text-amber-900"
+                              }`}
+                            >
+                              ×{entry.count}
+                            </span>
+                          )}
                         </span>
-                      </span>
-                    ))}
+                      );
+                    })}
                     {extraRemaining !== null && extraRemaining > 0 && (
                       <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-dashed border-amber-300 text-amber-800 font-semibold">
                         {l.remainingSlot(extraRemaining)}

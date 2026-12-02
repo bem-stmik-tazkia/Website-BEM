@@ -49,6 +49,13 @@ export interface AgendaItem {
   rejected_count?: number;
   quota_rules?: SlotQuotaRules | null; // Aturan jatah wajib per Angkatan × Jurusan + slot tambahan
   slot_counts?: Record<string, number>; // Live active count per slot bucket (diisi server)
+  slot_extra_details?: SlotExtraOccupant[]; // Rincian angkatan + jurusan/Campuran pengisi Slot Tambahan (non-PII)
+}
+
+export interface SlotExtraOccupant {
+  angkatan: string;
+  jurusan: string;
+  count: number;
 }
 
 /**

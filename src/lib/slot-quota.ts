@@ -12,7 +12,7 @@
  * 4. Lewat batas waktu fase wajib (release_at) atau dilepas manual (released),
  *    jatah wajib yang kosong otomatis ikut terbuka sebagai slot tambahan.
  */
-import type { DynamicFormField, SlotQuotaRules } from "../types/agenda";
+import type { DynamicFormField, SlotExtraOccupant, SlotQuotaRules } from "../types/agenda";
 import { parseDeadlineInstant, parseRegistrationOpenInstant } from "./registration-utils";
 
 export const SLOT_ANGKATAN_FIELD_ID = "__slot_angkatan";
@@ -341,6 +341,55 @@ export function countSlotBuckets(
     map.set(row.item_id, rec);
   }
   return map;
+}
+
+/**
+ * Rincian pengisi Slot Tambahan (non-PII: hanya angkatan + jurusan / Campuran)
+ * agar publik & panitia bisa melihat siapa yang mengisi slot rebutan.
+ */
+export function countSlotExtraDetails(
+  rows: Array<{
+    item_id?: string | null;
+    slot_bucket?: string | null;
+    status?: string | null;
+    responses?: Record<string, string> | null;
+  }>
+): Map<string, SlotExtraOccupant[]> {
+  const nested = new Map<string, Map<string, SlotExtraOccupant>>();
+  for (const row of rows) {
+    if (
+      !row.item_id ||
+      !row.slot_bucket ||
+      !row.slot_bucket.startsWith("tambahan:") ||
+      row.status === "rejected"
+    ) {
+      continue;
+    }
+    const angkatan = row.slot_bucket.slice("tambahan:".length).trim();
+    if (!angkatan) continue;
+    const rawJurusan =
+      typeof row.responses?.[SLOT_JURUSAN_FIELD_ID] === "string"
+        ? row.responses[SLOT_JURUSAN_FIELD_ID].trim()
+        : "";
+    const jurusan = rawJurusan || "";
+    const key = `${angkatan}||${jurusan}`;
+    let itemMap = nested.get(row.item_id);
+    if (!itemMap) {
+      itemMap = new Map<string, SlotExtraOccupant>();
+      nested.set(row.item_id, itemMap);
+    }
+    const existing = itemMap.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      itemMap.set(key, { angkatan, jurusan, count: 1 });
+    }
+  }
+  const out = new Map<string, SlotExtraOccupant[]>();
+  for (const [itemId, itemMap] of nested.entries()) {
+    out.set(itemId, Array.from(itemMap.values()));
+  }
+  return out;
 }
 
 /**
