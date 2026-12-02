@@ -113,6 +113,12 @@ const CATEGORY_TRANSLATIONS: Record<string, Record<string, string>> = {
   },
 };
 
+const LONG_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+};
+
 function localizeCategoryBadge(category: string | null | undefined, locale: string): string {
   const cleaned = dedupeCategoryLabel(category);
   if (!cleaned) return "";
@@ -510,7 +516,7 @@ export default function EventVolunteer({
                       <h3 className="text-white text-xl sm:text-2xl md:text-3xl font-bold mb-3 leading-tight drop-shadow-md">{(translatedLive[activeLive] ?? liveEvents[activeLive]).title}</h3>
 
                       <div className="flex flex-col gap-1 text-white/90 text-xs sm:text-sm mb-5 font-medium">
-                        <span className="flex items-center gap-2"><FiCalendar size={14} className="text-white/70" /> {formatDateLocalized(liveEvents[activeLive].date, locale)}</span>
+                        <span className="flex items-center gap-2"><FiCalendar size={14} className="text-white/70" /> {formatDateLocalized(liveEvents[activeLive].date, locale, LONG_DATE_OPTIONS)}</span>
                         <span className="flex items-center gap-2"><FiClock size={14} className="text-white/70" /> {liveEvents[activeLive].time_range}</span>
                         <span className="flex items-center gap-2"><FiMapPin size={14} className="text-white/70" /> {(translatedLive[activeLive] ?? liveEvents[activeLive]).location || "Online"}</span>
                       </div>
@@ -642,7 +648,7 @@ export default function EventVolunteer({
                         ) : (
                           <>
                             <FiCalendar size={13} className="text-primary shrink-0" />
-                            <strong className="text-on-background">{formatDateLocalized(rawItem.date, locale)}</strong>
+                            <strong className="text-on-background">{formatDateLocalized(rawItem.date, locale, LONG_DATE_OPTIONS)}</strong>
                           </>
                         )}
                       </div>
@@ -806,7 +812,7 @@ export default function EventVolunteer({
                           {(translatedUpcoming[active] ?? upcomingEvents[active]).title}
                         </h3>
                         <div className="flex flex-col gap-1 text-on-surface-variant text-[11px]">
-                          <span className="flex items-center gap-1.5"><FiCalendar size={12} className="text-primary shrink-0" /> {formatDateLocalized(upcomingEvents[active].date, locale)}</span>
+                          <span className="flex items-center gap-1.5"><FiCalendar size={12} className="text-primary shrink-0" /> {formatDateLocalized(upcomingEvents[active].date, locale, LONG_DATE_OPTIONS)}</span>
                           {upcomingEvents[active].time_range && (
                             <span className="flex items-center gap-1.5"><FiClock size={12} className="text-primary shrink-0" /> {upcomingEvents[active].time_range}</span>
                           )}
@@ -1118,7 +1124,7 @@ export default function EventVolunteer({
                         </p>
                         {pastEvents[activePast].date && (
                           <span className="flex items-center gap-1.5 text-on-surface-variant text-[11px]">
-                            <FiCalendar size={12} className="text-primary shrink-0" /> {formatDateLocalized(pastEvents[activePast].date, locale)}
+                            <FiCalendar size={12} className="text-primary shrink-0" /> {formatDateLocalized(pastEvents[activePast].date, locale, LONG_DATE_OPTIONS)}
                           </span>
                         )}
                         <div className="mt-auto pt-2">
