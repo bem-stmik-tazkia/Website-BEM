@@ -1216,13 +1216,20 @@ export default function PendaftarClient({
                     ? Math.min(100, Math.round((it.filled_count / it.quota) * 100))
                     : 0;
                 return (
-                  <button
-                    type="button"
+                  <div
+                    role="button"
+                    tabIndex={0}
                     key={it.id}
                     onClick={() =>
                       setSelectedItemId(isSelected ? "all" : it.id)
                     }
-                    className={`text-left p-4 rounded-2xl border transition-all ${
+                    onKeyDown={(e) => {
+                      if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                        e.preventDefault();
+                        setSelectedItemId(isSelected ? "all" : it.id);
+                      }
+                    }}
+                    className={`text-left p-4 rounded-2xl border transition-all cursor-pointer ${
                       isSelected
                         ? "bg-primary/5 border-primary ring-2 ring-primary/20"
                         : "bg-surface border-outline-variant/30 hover:border-primary/40"
@@ -1336,7 +1343,7 @@ export default function PendaftarClient({
                         {it.rejected_count} ditolak
                       </p>
                     )}
-                  </button>
+                  </div>
                 );
               })}
             </div>
