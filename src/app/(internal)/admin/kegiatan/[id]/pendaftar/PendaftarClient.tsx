@@ -52,6 +52,7 @@ import {
   describeSlotBucket,
   detectSlotMemberMismatch,
   isSlotReleased,
+  isSlotRuleFieldId,
   isSlotRulesActive,
 } from "@/lib/slot-quota";
 import { hasAnyImageField } from "@/lib/registration-validation";
@@ -69,6 +70,7 @@ function buildDisplayFields(
   const answerableCommon = commonFields.filter((f) => f.type !== "info_image");
   const result: DisplayFormField[] = [...answerableCommon];
   const seenIds = new Set(answerableCommon.map((f) => f.id));
+  const extraIndexById = new Map<string, number>();
 
   const targetItems =
     filterItemId === "all"
@@ -77,13 +79,30 @@ function buildDisplayFields(
 
   for (const item of targetItems) {
     for (const extra of item.extra_fields || []) {
-      if (extra.type !== "info_image" && !seenIds.has(extra.id)) {
+      if (extra.type === "info_image") continue;
+      if (!seenIds.has(extra.id)) {
         seenIds.add(extra.id);
+        const isSharedSlotField =
+          filterItemId === "all" && isSlotRuleFieldId(extra.id);
+        extraIndexById.set(extra.id, result.length);
         result.push({
           ...extra,
-          itemId: item.id,
-          itemTag: filterItemId === "all" ? item.name : undefined,
+          itemId: isSharedSlotField ? undefined : item.id,
+          itemTag:
+            filterItemId === "all" && !isSharedSlotField
+              ? item.name
+              : undefined,
         });
+      } else if (extraIndexById.has(extra.id)) {
+        // Field dipakai di lebih dari 1 cabang -> jadikan kolom bersama (tanpa tag 1 cabang saja)
+        const existingIdx = extraIndexById.get(extra.id)!;
+        if (result[existingIdx]?.itemId !== item.id) {
+          result[existingIdx] = {
+            ...result[existingIdx],
+            itemId: undefined,
+            itemTag: undefined,
+          };
+        }
       }
     }
   }
