@@ -84,7 +84,12 @@ export function normalizeSlotQuotaRules(raw: unknown): SlotQuotaRules | null {
     angkatan_options: angkatan,
     jurusan_options: jurusan,
     per_class_quota: per,
-    extra_mode: r.extra_mode === "after_all_classes" ? "after_all_classes" : "after_own_class",
+    extra_mode:
+      r.extra_mode === "after_all_classes"
+        ? "after_all_classes"
+        : r.extra_mode === "always_open"
+          ? "always_open"
+          : "after_own_class",
     extra_team_mode: extraTeamMode,
     max_extra_per_angkatan: maxExtra,
     allow_mixed: r.allow_mixed !== false,
@@ -132,6 +137,7 @@ export function isMixedOptionAvailable(
   if (isMixedAllowedForAngkatan(rules, angkatan)) return true;
   const extraTeamMode = getExtraTeamMode(rules);
   if (extraTeamMode === "per_jurusan") return false;
+  if (rules.extra_mode === "always_open") return true;
   if (isSlotReleased(rules, now)) return true;
   return rules.jurusan_options.some(
     (j) => (counts[getWajibBucketKey(angkatan, j)] || 0) >= rules.per_class_quota

@@ -1191,4 +1191,34 @@ test("resolveSlotAllocation enforces mandatory class slot first, extra slots, mi
     }).kind,
     "tambahan"
   );
+
+  // 9) extra_mode: always_open allows mixed teams for non-wajib batches to enter Slot Tambahan from the start
+  //    while single-major teams still fill their own mandatory slot first
+  const alwaysOpenRules = {
+    ...rules,
+    extra_mode: "always_open" as const,
+    mixed_allowed_angkatan: ["2023"],
+  };
+  assert.deepEqual(
+    resolveSlotAllocation({
+      rules: alwaysOpenRules,
+      quota: 8,
+      counts: {},
+      totalActive: 0,
+      angkatan: "2024",
+      jurusan: MIXED_JURUSAN_VALUE,
+    }),
+    { kind: "tambahan", bucket: "tambahan:2024", angkatan: "2024", released: false }
+  );
+  assert.deepEqual(
+    resolveSlotAllocation({
+      rules: alwaysOpenRules,
+      quota: 8,
+      counts: {},
+      totalActive: 0,
+      angkatan: "2024",
+      jurusan: "TI",
+    }),
+    { kind: "wajib", bucket: "wajib:2024:TI", angkatan: "2024", jurusan: "TI" }
+  );
 });

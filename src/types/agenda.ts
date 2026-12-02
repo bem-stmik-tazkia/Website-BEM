@@ -70,8 +70,9 @@ export interface SlotQuotaRules {
   jurusan_options: string[];
   per_class_quota: number;
   /** after_own_class: tambahan terbuka begitu jatah wajib kelas sendiri penuh.
-   *  after_all_classes: tambahan terbuka setelah SEMUA jatah wajib penuh / dilepas. */
-  extra_mode: "after_own_class" | "after_all_classes";
+   *  after_all_classes: tambahan terbuka setelah SEMUA jatah wajib penuh / dilepas.
+   *  always_open: tambahan terbuka sejak awal tanpa menunggu jatah wajib penuh (tim 1 jurusan tetap prioritaskan wajibnya dulu). */
+  extra_mode: "after_own_class" | "after_all_classes" | "always_open";
   /** Aturan jenis tim yang boleh masuk Slot Tambahan (Rebutan):
    *  - "any": Bebas (Per Jurusan maupun Campuran) [default]
    *  - "per_jurusan": Hanya tim per jurusan (TI / SI), tidak boleh Campuran

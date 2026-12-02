@@ -34,6 +34,7 @@ interface SlotBreakdownLabels {
   remainingSlot: (n: number) => string;
   ruleAfterOwnClass: string;
   ruleAfterAllClasses: string;
+  ruleAlwaysOpen: string;
   ruleLimitPerBatch: (max: number) => string;
   ruleLimitFree: string;
   ruleTeamAny: string;
@@ -61,6 +62,8 @@ const LABELS: Record<string, SlotBreakdownLabels> = {
       "Slot rebutan (siapa cepat dia dapat) — terbuka setelah jatah wajib kelas kamu terisi.",
     ruleAfterAllClasses:
       "Slot rebutan (siapa cepat dia dapat) — terbuka setelah seluruh jatah wajib semua kelas terisi.",
+    ruleAlwaysOpen:
+      "Slot rebutan (siapa cepat dia dapat) — terbuka sejak awal tanpa harus menunggu jatah wajib penuh.",
     ruleLimitPerBatch: (max) => `Maksimal ${max} tim tambahan per angkatan.`,
     ruleLimitFree: "Bebas rebutan antar angkatan (tanpa batas per angkatan).",
     ruleTeamAny: "Jenis tim: bebas per jurusan maupun campuran.",
@@ -86,6 +89,8 @@ const LABELS: Record<string, SlotBreakdownLabels> = {
       "First-come, first-served — unlocks once your class's mandatory slot is filled.",
     ruleAfterAllClasses:
       "First-come, first-served — unlocks once all classes' mandatory slots are filled.",
+    ruleAlwaysOpen:
+      "First-come, first-served — open from the start without waiting for mandatory slots to fill.",
     ruleLimitPerBatch: (max) => `Maximum ${max} extra team(s) per batch.`,
     ruleLimitFree: "Open competition across all batches (no per-batch cap).",
     ruleTeamAny: "Team type: single-major or mixed teams allowed.",
@@ -111,6 +116,8 @@ const LABELS: Record<string, SlotBreakdownLabels> = {
       "بأسبقية التسجيل — يُفتح بعد امتلاء المقعد الإلزامي لقسمك.",
     ruleAfterAllClasses:
       "بأسبقية التسجيل — يُفتح بعد امتلاء جميع المقاعد الإلزامية لكل الأقسام.",
+    ruleAlwaysOpen:
+      "بأسبقية التسجيل — مفتوح منذ البداية دون انتظار امتلاء المقاعد الإلزامية.",
     ruleLimitPerBatch: (max) => `الحد الأقصى ${max} فريق إضافي لكل دفعة.`,
     ruleLimitFree: "مفتوح للتنافس بين جميع الدفعات دون حد لكل دفعة.",
     ruleTeamAny: "نوع الفريق: تخصص واحد أو مختلط.",
@@ -136,6 +143,8 @@ const LABELS: Record<string, SlotBreakdownLabels> = {
       "Premier arrivé, premier servi — ouvert dès que le quota obligatoire de votre classe est rempli.",
     ruleAfterAllClasses:
       "Premier arrivé, premier servi — ouvert une fois tous les quotas obligatoires remplis.",
+    ruleAlwaysOpen:
+      "Premier arrivé, premier servi — ouvert dès le début sans attendre les places obligatoires.",
     ruleLimitPerBatch: (max) => `Maximum ${max} équipe(s) suppl. par promotion.`,
     ruleLimitFree: "Libre entre promotions (sans limite par promotion).",
     ruleTeamAny: "Type d'équipe : filière unique ou mixte autorisée.",
@@ -161,6 +170,8 @@ const LABELS: Record<string, SlotBreakdownLabels> = {
       "先着順 — 自クラスの必須枠が埋まると申し込み可能になります。",
     ruleAfterAllClasses:
       "先着順 — 全クラスの必須枠が埋まると申し込み可能になります。",
+    ruleAlwaysOpen:
+      "先着順 — 必須枠が埋まるのを待たずに最初から申し込み可能です。",
     ruleLimitPerBatch: (max) => `学年あたり最大 ${max} チームまで。`,
     ruleLimitFree: "学年制限なし（全学年で先着順）。",
     ruleTeamAny: "チーム構成：単一学科・混合チームどちらも可。",
@@ -389,7 +400,9 @@ export default function SlotBreakdownPanel({
                   <p>
                     {rules.extra_mode === "after_all_classes"
                       ? l.ruleAfterAllClasses
-                      : l.ruleAfterOwnClass}
+                      : rules.extra_mode === "always_open"
+                        ? l.ruleAlwaysOpen
+                        : l.ruleAfterOwnClass}
                   </p>
                   <p>
                     {effectiveMaxExtra !== null

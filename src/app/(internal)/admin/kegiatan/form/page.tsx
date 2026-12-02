@@ -2070,7 +2070,9 @@ export default function KegiatanFormPage() {
                                                     extra_mode:
                                                       e.target.value === "after_all_classes"
                                                         ? "after_all_classes"
-                                                        : "after_own_class",
+                                                        : e.target.value === "always_open"
+                                                          ? "always_open"
+                                                          : "after_own_class",
                                                   })
                                                 }
                                                 className="w-full bg-background border border-outline-variant/50 rounded-lg px-2.5 py-1.5 text-xs focus:border-primary outline-none"
@@ -2080,6 +2082,9 @@ export default function KegiatanFormPage() {
                                                 </option>
                                                 <option value="after_all_classes">
                                                   Setelah SEMUA kelas wajib penuh
+                                                </option>
+                                                <option value="always_open">
+                                                  Terbuka sejak awal (tanpa tunggu wajib)
                                                 </option>
                                               </select>
                                             </div>
