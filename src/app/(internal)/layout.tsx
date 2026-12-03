@@ -59,6 +59,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 5,
   userScalable: true,
+  colorScheme: "light",
 };
 
 import { NextIntlClientProvider } from 'next-intl';
@@ -73,7 +74,10 @@ export default async function RootLayout({
 
   return (
     <html lang="id" className={`light ${plusJakartaSans.variable} ${outfit.variable}`} suppressHydrationWarning>
-      <head />
+      <head>
+        <meta name="color-scheme" content="light only" />
+        <meta name="supported-color-schemes" content="light only" />
+      </head>
       <body className={`${plusJakartaSans.className} bg-background text-on-background font-sans antialiased transition-colors duration-300`} suppressHydrationWarning>
         <NextTopLoader
           color="#1b4086"

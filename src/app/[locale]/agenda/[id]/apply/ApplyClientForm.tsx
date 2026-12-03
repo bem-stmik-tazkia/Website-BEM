@@ -381,7 +381,7 @@ export default function ApplyClientForm({
   const turnstileRef = useRef<any>(null);
   const turnstileOptions = useMemo(
     () => ({
-      theme: "auto" as const,
+      theme: "light" as const,
       retry: "auto" as const,
       retryInterval: 3000,
       refreshExpired: "auto" as const,

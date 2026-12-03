@@ -92,6 +92,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 5,
   userScalable: true,
+  colorScheme: "light",
 };
 
 const websiteJsonLd = {
@@ -156,6 +157,8 @@ export default async function RootLayout({
   return (
     <html lang={locale} dir="ltr" className={`light ${plusJakartaSans.variable} ${outfit.variable}`} suppressHydrationWarning>
       <head>
+        <meta name="color-scheme" content="light only" />
+        <meta name="supported-color-schemes" content="light only" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: safeJsonLdStringify(websiteJsonLd) }}
