@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { createClient } from "@/utils/supabase/client";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslations, useLocale } from "next-intl";
@@ -10,6 +10,7 @@ import {
   FiCheckCircle,
   FiChevronDown,
   FiMessageSquare,
+  FiRefreshCw,
   FiSend,
   FiUser,
 } from "react-icons/fi";
@@ -62,7 +63,46 @@ export default function SaranAduan() {
   }, [isFormFocused]);
 
   const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileFailed, setTurnstileFailed] = useState(false);
+  const [turnstileKey, setTurnstileKey] = useState(0);
   const turnstileRef = React.useRef<any>(null);
+  const turnstileOptions = useMemo(
+    () => ({
+      theme: "auto" as const,
+      retry: "auto" as const,
+      retryInterval: 3000,
+      refreshExpired: "auto" as const,
+      refreshTimeout: "auto" as const,
+    }),
+    []
+  );
+  const handleTurnstileSuccess = useCallback(
+    (token: string) => {
+      setTurnstileToken(token);
+      setTurnstileFailed(false);
+      setErrorMsg((prev) => (prev === t("errorCaptcha") ? "" : prev));
+    },
+    [t]
+  );
+  const handleTurnstileError = useCallback(() => {
+    setTurnstileToken("");
+    setTurnstileFailed(true);
+    setErrorMsg(t("errorCaptcha"));
+  }, [t]);
+  const handleTurnstileExpire = useCallback(() => {
+    setTurnstileToken("");
+  }, []);
+  const handleTurnstileReset = useCallback(() => {
+    setTurnstileToken("");
+    setTurnstileFailed(false);
+    setErrorMsg((prev) => (prev === t("errorCaptcha") ? "" : prev));
+    try {
+      turnstileRef.current?.reset();
+    } catch {
+      // Fallback via remount below
+    }
+    setTurnstileKey((prev) => prev + 1);
+  }, [t]);
   
   interface Bubble {
     id: number;
@@ -330,22 +370,31 @@ export default function SaranAduan() {
               )}
 
             {/* Cloudflare Turnstile (Lazy Loaded) */}
-            <div className="flex justify-center w-full my-2 min-h-[65px]">
-              {hasInteracted || nama || kategori || deskripsi ? (
-                <Turnstile
-                  ref={turnstileRef}
-                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ""}
-                  onSuccess={(token) => {
-                    setTurnstileToken(token);
-                    if (errorMsg === t("errorCaptcha")) {
-                      setErrorMsg("");
-                    }
-                  }}
-                  onError={() => setErrorMsg(t("errorCaptcha"))}
-                  onExpire={() => setTurnstileToken("")}
-                  options={{ theme: 'light' }}
-                />
-              ) : null}
+            <div className="flex flex-col items-center justify-center w-full my-2 gap-2">
+              <div className="flex justify-center w-full min-h-[65px]">
+                {hasInteracted || nama || kategori || deskripsi ? (
+                  <Turnstile
+                    key={turnstileKey}
+                    ref={turnstileRef}
+                    siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ""}
+                    onSuccess={handleTurnstileSuccess}
+                    onError={handleTurnstileError}
+                    onExpire={handleTurnstileExpire}
+                    onTimeout={handleTurnstileError}
+                    options={turnstileOptions}
+                  />
+                ) : null}
+              </div>
+              {turnstileFailed && (
+                <button
+                  type="button"
+                  onClick={handleTurnstileReset}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary text-white hover:bg-primary/90 transition-colors cursor-pointer"
+                >
+                  <FiRefreshCw className="w-3.5 h-3.5" />
+                  {locale === "en" ? "Retry Verification" : "Muat Ulang Verifikasi"}
+                </button>
+              )}
             </div>
 
             <button

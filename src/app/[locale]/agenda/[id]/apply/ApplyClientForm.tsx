@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { Link, useRouter } from "@/i18n/routing";
 import NativeLink from "next/link";
@@ -26,6 +26,7 @@ import {
   FiGrid,
   FiLink,
   FiPlus,
+  FiRefreshCw,
   FiSlash,
   FiTrash2,
   FiZap,
@@ -375,7 +376,40 @@ export default function ApplyClientForm({
   const [submittedItemNames, setSubmittedItemNames] = useState<string[]>([]);
 
   const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileFailed, setTurnstileFailed] = useState(false);
+  const [turnstileKey, setTurnstileKey] = useState(0);
   const turnstileRef = useRef<any>(null);
+  const turnstileOptions = useMemo(
+    () => ({
+      theme: "auto" as const,
+      retry: "auto" as const,
+      retryInterval: 3000,
+      refreshExpired: "auto" as const,
+      refreshTimeout: "auto" as const,
+    }),
+    []
+  );
+  const handleTurnstileSuccess = useCallback((token: string) => {
+    setTurnstileToken(token);
+    setTurnstileFailed(false);
+  }, []);
+  const handleTurnstileError = useCallback(() => {
+    setTurnstileToken("");
+    setTurnstileFailed(true);
+  }, []);
+  const handleTurnstileExpire = useCallback(() => {
+    setTurnstileToken("");
+  }, []);
+  const handleTurnstileReset = useCallback(() => {
+    setTurnstileToken("");
+    setTurnstileFailed(false);
+    try {
+      turnstileRef.current?.reset();
+    } catch {
+      // Fallback via remount below
+    }
+    setTurnstileKey((prev) => prev + 1);
+  }, []);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -2362,15 +2396,37 @@ export default function ApplyClientForm({
               )}
 
               {/* Cloudflare Turnstile Captcha */}
-              <div className="flex justify-center w-full my-4 min-h-[65px] overflow-x-auto">
-                <Turnstile
-                  ref={turnstileRef}
-                  siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ""}
-                  onSuccess={(token) => setTurnstileToken(token)}
-                  onError={() => showErrorToast(t("errCaptchaLoad"))}
-                  onExpire={() => setTurnstileToken("")}
-                  options={{ theme: "light" }}
-                />
+              <div className="flex flex-col items-center justify-center w-full my-4 gap-2">
+                <div className="flex justify-center w-full min-h-[65px] overflow-x-auto">
+                  <Turnstile
+                    key={turnstileKey}
+                    ref={turnstileRef}
+                    siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || ""}
+                    onSuccess={handleTurnstileSuccess}
+                    onError={handleTurnstileError}
+                    onExpire={handleTurnstileExpire}
+                    onTimeout={handleTurnstileError}
+                    options={turnstileOptions}
+                  />
+                </div>
+                {turnstileFailed && (
+                  <div className="flex flex-col items-center gap-1.5 text-center max-w-md px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30">
+                    <p className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
+                      {t("errCaptchaLoad")}.{" "}
+                      {locale === "en"
+                        ? "Tap Retry below (your form data is safe), or temporarily disable AdBlocker/VPN."
+                        : "Klik Muat Ulang di bawah (data isianmu tetap aman), atau nonaktifkan sementara AdBlocker/VPN."}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleTurnstileReset}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-primary text-white hover:bg-primary/90 transition-colors cursor-pointer"
+                    >
+                      <FiRefreshCw className="w-3.5 h-3.5" />
+                      {locale === "en" ? "Retry Verification" : "Muat Ulang Verifikasi"}
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="pt-6 border-t border-outline-variant/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
