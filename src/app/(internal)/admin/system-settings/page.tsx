@@ -26,6 +26,7 @@ import {
   getSecretStatus, 
   setSecret, 
   deleteSecret,
+  revalidatePublicSystemSettings,
   SecretStatusMap 
 } from "./actions";
 import { AppSecretKey } from "@/lib/secrets";
@@ -318,6 +319,7 @@ export default function SystemSettingsPage() {
         dBeritaNotifEnabled, dPengumumanNotifEnabled
       };
       setIsDirty(false);
+      revalidatePublicSystemSettings().catch(() => {});
       toast("Pengaturan Sistem berhasil disimpan!", "success");
     }
     setSavingMaintenance(false);

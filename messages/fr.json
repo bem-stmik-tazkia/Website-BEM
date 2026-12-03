@@ -1,4 +1,14 @@
 {
+  "MasukPage": {
+    "backHome": "Retour à l'accueil",
+    "title": "Portail Étudiant BEM",
+    "subtitle": "Connectez-vous pour vous inscrire aux activités/bénévolat et gérer vos articles.",
+    "loginFailedCampus": "Échec de la connexion. Assurez-vous d'utiliser votre compte Google du campus, puis réessayez.",
+    "campusHint": "Utilisez votre compte Google du campus pour accéder à ce portail.",
+    "googleBtn": "Se connecter avec le compte Google du campus",
+    "termsNote": "En vous connectant, vous acceptez les directives rédactionnelles et les politiques de publication du BEM STMIK Tazkia.",
+    "inAppBrowserHint": "Ouvert depuis un navigateur intégré ? En cas de problème de connexion, ouvrez ce lien dans Chrome ou Safari."
+  },
   "Navigation": {
     "home": "Accueil",
     "projects": "Projets",
@@ -560,7 +570,12 @@
     "registerThisCompetition": "S’inscrire au concours",
     "deadline": "Date limite d'inscription :",
     "regNotOpenYet": "Inscriptions pas encore ouvertes",
-    "opensAt": "Ouverture des inscriptions :"
+    "opensAt": "Ouverture des inscriptions :",
+    "myRegPending": "Vous êtes inscrit (En attente)",
+    "myRegAccepted": "Vous êtes inscrit (Accepté)",
+    "myRegRejected": "Votre inscription précédente a été refusée",
+    "myRegViewDashboard": "Voir le statut",
+    "myRegReapply": "Se réinscrire"
   },
   "UserNotification": {
     "title": "Notifications d'Oeuvre",
@@ -1058,7 +1073,10 @@
     "slotBlockedExtraFull": "Toutes les places supplémentaires sont complètes.",
     "slotBlockedExtraPerJurusanOnly": "Les places supplémentaires sont réservées aux équipes d'une seule filière (équipes mixtes non autorisées).",
     "slotBlockedExtraMixedOnly": "Les places supplémentaires sont réservées aux équipes mixtes entre filières.",
-    "slotErrSelectBatchMajor": "Veuillez sélectionner la promotion et la filière pour {item}."
+    "slotErrSelectBatchMajor": "Veuillez sélectionner la promotion et la filière pour {item}.",
+    "errCaptchaLoadHint": "Appuyez sur Réessayer ci-dessous (vos données sont conservées) ou désactivez temporairement votre bloqueur de publicités.",
+    "retryVerificationBtn": "Recharger la vérification",
+    "inAppBrowserHint": "Navigateur intégré détecté. Si l'envoi ou le captcha bloque, ouvrez cette page dans Chrome / Safari."
   },
   "NewsDetail": {
     "share": "Partager",

@@ -2,7 +2,8 @@
 
 import SafeLottie from "@/components/ui/SafeLottie";
 import React, { useState, useMemo, useEffect } from "react";
-import { Link } from "@/i18n/routing";
+import { Link, useRouter } from "@/i18n/routing";
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 import {
   FiSearch,
   FiClock,
@@ -47,12 +48,26 @@ const ITEMS_PER_PAGE = 6;
 
 export default function ArtikelClient({ initialArticles }: { initialArticles: PublishedArticleItem[] }) {
   const locale = useLocale();
+  const router = useRouter();
   const t = useTranslations("ArticleList");
 
-  const [articlesData, setArticlesData] = useState<PublishedArticleItem[]>(initialArticles);
+  const [liveStats, setLiveStats] = useState<Record<string, { views: number; likes: number }>>({});
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<"newest" | "popular">("newest");
   const [currentPage, setCurrentPage] = useState(1);
+
+  const articlesData = useMemo(
+    () =>
+      initialArticles.map((art) => {
+        const fresh = liveStats[art.id];
+        return fresh ? { ...art, views: fresh.views, likes: fresh.likes } : art;
+      }),
+    [initialArticles, liveStats]
+  );
+
+  useVisibilityRefresh(() => {
+    router.refresh();
+  }, { minGapMs: 30_000 });
 
   // Fetch real-time stats (views & likes) to bypass Next.js static cache & subscribe to live updates
   useEffect(() => {
@@ -68,15 +83,11 @@ export default function ArtikelClient({ initialArticles }: { initialArticles: Pu
           .in("id", ids);
 
         if (data && data.length > 0) {
-          const map = new Map(data.map((d: any) => [d.id, d]));
-          setArticlesData((prev) =>
-            prev.map((art) => {
-              const fresh = map.get(art.id);
-              return fresh
-                ? { ...art, views: fresh.views ?? art.views, likes: fresh.likes ?? art.likes }
-                : art;
-            })
-          );
+          const updates: Record<string, { views: number; likes: number }> = {};
+          for (const d of data as Array<{ id: string; views?: number; likes?: number }>) {
+            updates[d.id] = { views: d.views ?? 0, likes: d.likes ?? 0 };
+          }
+          setLiveStats((prev) => ({ ...prev, ...updates }));
         }
       } catch (err) {
         console.error("[ArtikelClient] Error fetching live stats:", err);
@@ -85,30 +96,41 @@ export default function ArtikelClient({ initialArticles }: { initialArticles: Pu
 
     fetchLatestStats();
 
-    // Subscribe to live changes in articles (views & likes)
+    // Subscribe to live changes in articles (views, likes, or publish/unpublish)
+    const knownIds = new Set(initialArticles.map((a) => a.id));
     const channel = supabase
       .channel(`articles_public_stats_${Date.now()}`)
       .on(
         "postgres_changes",
         {
-          event: "UPDATE",
+          event: "*",
           schema: "public",
           table: "articles",
         },
         (payload: any) => {
-          if (payload.new && payload.new.id) {
-            setArticlesData((prev) =>
-              prev.map((art) =>
-                art.id === payload.new.id
-                  ? {
-                      ...art,
-                      views: payload.new.views ?? art.views,
-                      likes: payload.new.likes ?? art.likes,
-                    }
-                  : art
-              )
-            );
+          if (payload.eventType === "DELETE") {
+            router.refresh();
+            return;
           }
+          const nextRow = payload.new;
+          if (!nextRow || !nextRow.id) return;
+          if (!knownIds.has(nextRow.id)) {
+            if (nextRow.status === "published") {
+              router.refresh();
+            }
+            return;
+          }
+          if (nextRow.status && nextRow.status !== "published") {
+            router.refresh();
+            return;
+          }
+          setLiveStats((prev) => ({
+            ...prev,
+            [nextRow.id]: {
+              views: nextRow.views ?? prev[nextRow.id]?.views ?? 0,
+              likes: nextRow.likes ?? prev[nextRow.id]?.likes ?? 0,
+            },
+          }));
         }
       )
       .subscribe();
@@ -116,7 +138,7 @@ export default function ArtikelClient({ initialArticles }: { initialArticles: Pu
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [initialArticles]);
+  }, [initialArticles, router]);
 
   // Helper untuk menerjemahkan nama kategori secara dinamis
   const translateCategory = (cat?: string | null) => {

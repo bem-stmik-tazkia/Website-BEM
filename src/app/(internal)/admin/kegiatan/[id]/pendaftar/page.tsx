@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getKegiatanById, getVolunteerApplications } from "../../actions";
 import PendaftarClient from "./PendaftarClient";
 import { hasAnyFormQuestions } from "@/lib/registration-validation";
+import RealtimeRefresher from "@/components/RealtimeRefresher";
 
 export const metadata = {
   title: "Kelola Pendaftar - BEM STMIK Tazkia Admin",
@@ -27,5 +28,10 @@ export default async function KelolaPendaftarPage({
 
   const applications = await getVolunteerApplications(id);
 
-  return <PendaftarClient agenda={agenda} initialApplications={applications} />;
+  return (
+    <>
+      <RealtimeRefresher tables={["volunteer_applications", "agenda_items"]} />
+      <PendaftarClient agenda={agenda} initialApplications={applications} />
+    </>
+  );
 }

@@ -1,5 +1,5 @@
 import { NextResponse, after } from "next/server";
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidateAgendaCaches } from "@/lib/cache-revalidation";
 import { z } from "zod";
 import { checkUserIsAdmin, getServiceRoleClient } from "@/lib/auth";
 import { createClient } from "@/utils/supabase/server";
@@ -538,16 +538,13 @@ export async function POST(req: Request) {
     const totalAccepted: number | undefined =
       typeof rpcResult?.total_accepted === "number" ? rpcResult.total_accepted : undefined;
 
-    // Segarkan cache halaman publik & kuota
-    revalidateTag("agenda", "max");
-    revalidatePath("/agenda");
-    revalidatePath("/[locale]/agenda", "page");
-    revalidatePath(`/[locale]/agenda/${agendaId}`, "page");
-    if (agenda.slug) {
-      revalidatePath(`/[locale]/agenda/${agenda.slug}`, "page");
-    }
-    revalidatePath("/admin/kegiatan");
-    revalidatePath(`/admin/kegiatan/${agendaId}/pendaftar`);
+    // Segarkan cache halaman publik, dashboard mahasiswa & kuota secara instan
+    revalidateAgendaCaches({
+      fromServerAction: false,
+      agendaId,
+      slug: agenda.slug,
+      includeDashboard: true,
+    });
 
     // 7. Kirim notifikasi teknis ke Telegram internal pengurus secara non-blocking setelah respons dikirim
     after(async () => {

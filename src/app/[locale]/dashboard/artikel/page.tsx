@@ -23,6 +23,7 @@ import CancelSubmissionModal from "@/components/dashboard/artikel/CancelSubmissi
 import { useTranslatedList } from "@/hooks/useTranslatedContent";
 import { withdrawArticleSubmission } from "@/actions/article";
 import { markStudentCategoryReadFromClient } from "@/lib/student-notifications";
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 
 export default function DashboardArtikelPage() {
   const t = useTranslations("DashboardArtikel");
@@ -101,6 +102,8 @@ export default function DashboardArtikelPage() {
       if (channel) supabase.removeChannel(channel);
     };
   }, [supabase, fetchArticles]);
+
+  useVisibilityRefresh(fetchArticles, { minGapMs: 10_000, intervalMs: 45_000 });
 
   const handleManualRefresh = () => {
     setRefreshing(true);

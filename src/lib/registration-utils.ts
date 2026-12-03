@@ -596,3 +596,14 @@ export function localizeVariantLabel(
   if (mapped) return mapped;
   return fallbackTranslated?.trim() || rawVariant;
 }
+
+/**
+ * Detects embedded in-app browsers (WhatsApp, Instagram, Facebook, Line, TikTok WebViews)
+ * where Google OAuth and Captcha widgets frequently fail.
+ */
+export function isInAppBrowser(userAgent: string): boolean {
+  if (!userAgent) return false;
+  return /(WhatsApp|FBAN|FBAV|Instagram|Line\/|BytedanceWebview|musical_ly|TikTok)/i.test(
+    userAgent
+  );
+}

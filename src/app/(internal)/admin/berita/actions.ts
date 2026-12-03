@@ -1,10 +1,10 @@
 "use server";
 
 import { requireAdmin } from "@/lib/auth";
-import { revalidatePath, revalidateTag } from "next/cache";
 import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { sendDiscordBeritaNotification } from "@/lib/discord";
+import { revalidateBeritaCaches } from "@/lib/cache-revalidation";
 
 export async function saveBerita(formData: FormData) {
   const { supabase } = await requireAdmin();
@@ -54,10 +54,6 @@ export async function saveBerita(formData: FormData) {
     }
   }
 
-  revalidatePath("/admin/berita");
-  revalidatePath("/berita");
-  revalidatePath("/[locale]", "page");
-  revalidatePath("/[locale]/berita", "page");
-  revalidateTag("berita", "max");
+  revalidateBeritaCaches({ fromServerAction: true, slug });
   redirect("/admin/berita");
 }

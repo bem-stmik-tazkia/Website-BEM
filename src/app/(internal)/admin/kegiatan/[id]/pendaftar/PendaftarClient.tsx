@@ -810,6 +810,10 @@ export default function PendaftarClient({
 
   const [applications, setApplications] =
     useState<VolunteerApplication[]>(initialApplications);
+
+  useEffect(() => {
+    setApplications(initialApplications);
+  }, [initialApplications]);
   const [selectedItemId, setSelectedItemId] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<
     "all" | "pending" | "accepted" | "rejected"

@@ -1,4 +1,14 @@
 {
+  "MasukPage": {
+    "backHome": "Back to Home",
+    "title": "BEM Student Portal",
+    "subtitle": "Sign in to register for activities/volunteers and manage student articles.",
+    "loginFailedCampus": "Sign-in failed. Please make sure you sign in with your campus Google account and try again.",
+    "campusHint": "Use your campus Google account to sign in to this portal.",
+    "googleBtn": "Sign in with Campus Google Account",
+    "termsNote": "By signing in, you agree to BEM STMIK Tazkia's writing guidelines and publication policies.",
+    "inAppBrowserHint": "Opened inside an app browser? If sign-in has trouble, open this link in Chrome or Safari."
+  },
   "Navigation": {
     "home": "Home",
     "projects": "Projects",
@@ -578,7 +588,12 @@
     "registerThisCompetition": "Join Competition",
     "deadline": "Registration Deadline:",
     "regNotOpenYet": "Registration Not Open Yet",
-    "opensAt": "Registration Opens:"
+    "opensAt": "Registration Opens:",
+    "myRegPending": "You are registered (Pending Review)",
+    "myRegAccepted": "You are registered (Accepted)",
+    "myRegRejected": "Previous registration was rejected",
+    "myRegViewDashboard": "Check Status",
+    "myRegReapply": "Re-apply"
   },
   "Dashboard": {
     "navProfile": "Profile",
@@ -1058,7 +1073,10 @@
     "slotBlockedExtraFull": "All extra slots for this competition are full.",
     "slotBlockedExtraPerJurusanOnly": "Extra slots for this competition are only for single-major teams (no mixed teams).",
     "slotBlockedExtraMixedOnly": "Extra slots for this competition are only for mixed-major teams.",
-    "slotErrSelectBatchMajor": "Please select your team’s Batch and Major for {item}."
+    "slotErrSelectBatchMajor": "Please select your team’s Batch and Major for {item}.",
+    "errCaptchaLoadHint": "Tap Retry below (your form data is safe), or temporarily disable AdBlocker/VPN.",
+    "retryVerificationBtn": "Retry Verification",
+    "inAppBrowserHint": "In-app browser detected. If uploads or captcha verification have trouble loading, open this page in Chrome / Safari."
   },
   "NewsDetail": {
     "share": "Share",

@@ -16,6 +16,7 @@ import {
 } from "react-icons/fi";
 import { createClient } from "@/utils/supabase/client";
 import { markStudentCategoryReadFromClient } from "@/lib/student-notifications";
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 import type { CertificateRecord } from "@/types/certificate";
 import { formatIndonesianLongDate } from "@/lib/certificate-utils";
 import CertificatePreviewModal from "@/components/certificates/CertificatePreviewModal";
@@ -56,6 +57,10 @@ export default function StudentCertificatesClient({
       supabase.removeChannel(channel);
     };
   }, [supabase, userId, router]);
+
+  useVisibilityRefresh(() => {
+    router.refresh();
+  }, { minGapMs: 10_000, intervalMs: 45_000 });
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

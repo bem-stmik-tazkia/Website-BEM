@@ -18,7 +18,9 @@ import {
   FiMic,
   FiDownload,
   FiCheckSquare,
+  FiCheckCircle,
   FiX,
+  FiXCircle,
   FiChevronLeft,
   FiChevronRight,
   FiClipboard,
@@ -34,6 +36,7 @@ import { SiWhatsapp } from "react-icons/si";
 import { useToast } from "@/components/ui/Toast";
 import UserAvatar from "@/components/ui/UserAvatar";
 import SlotBreakdownPanel from "@/components/agenda/SlotBreakdownPanel";
+import { createClient } from "@/utils/supabase/client";
 import { isSlotRulesActive } from "@/lib/slot-quota";
 import { AgendaKegiatan } from "@/types/agenda";
 import {
@@ -342,6 +345,111 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
     : null;
   const effectiveParticipantCount = hasItems ? totalItemFilled : participantCount;
   const effectiveMaxQuota = hasItems ? (hasUnlimitedItem ? null : totalItemQuota) : maxQuota;
+
+  const [myRegSummary, setMyRegSummary] = React.useState<{
+    status: "accepted" | "pending" | "rejected";
+    itemNames: string[];
+  } | null>(null);
+
+  React.useEffect(() => {
+    if (!hasRegistration || !rawAgenda.id) return;
+    let isMounted = true;
+    const loadMyStatus = async () => {
+      try {
+        const supabase = createClient();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!user || !isMounted) return;
+
+        const { data: ownApps } = await supabase
+          .from("volunteer_applications")
+          .select("status, item_name, created_at")
+          .eq("agenda_id", rawAgenda.id)
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false });
+
+        if (!isMounted || !Array.isArray(ownApps) || ownApps.length === 0) return;
+
+        const activeApps = ownApps.filter((a) => a.status !== "rejected");
+        const targetApps = activeApps.length > 0 ? activeApps : [ownApps[0]];
+        const resolvedStatus: "accepted" | "pending" | "rejected" =
+          activeApps.some((a) => a.status === "accepted")
+            ? "accepted"
+            : activeApps.length > 0
+              ? "pending"
+              : "rejected";
+        const itemNames = Array.from(
+          new Set(
+            targetApps
+              .map((a) => (typeof a.item_name === "string" ? a.item_name.trim() : ""))
+              .filter(Boolean)
+          )
+        );
+        setMyRegSummary({ status: resolvedStatus, itemNames });
+      } catch {
+        // Abaikan jika sesi offline/belum tersedia
+      }
+    };
+    void loadMyStatus();
+    return () => {
+      isMounted = false;
+    };
+  }, [hasRegistration, rawAgenda.id]);
+
+  const renderMyRegistrationPill = (onColoredBanner = false) => {
+    if (!myRegSummary) return null;
+    const isAcc = myRegSummary.status === "accepted";
+    const isRej = myRegSummary.status === "rejected";
+    const statusText = isAcc
+      ? t("myRegAccepted")
+      : isRej
+        ? t("myRegRejected")
+        : t("myRegPending");
+    const itemsText =
+      myRegSummary.itemNames.length > 0
+        ? ` • ${myRegSummary.itemNames.join(", ")}`
+        : "";
+    const pillClass = onColoredBanner
+      ? isRej
+        ? "bg-rose-950/35 border-rose-200/40 text-white"
+        : "bg-white/20 border-white/35 text-white"
+      : isAcc
+        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+        : isRej
+          ? "bg-rose-50 border-rose-200 text-rose-800"
+          : "bg-amber-50 border-amber-200 text-amber-900";
+    const linkClass = onColoredBanner
+      ? "underline underline-offset-2 font-extrabold hover:opacity-85 shrink-0 whitespace-nowrap"
+      : "underline underline-offset-2 font-extrabold hover:opacity-80 shrink-0 whitespace-nowrap";
+
+    return (
+      <div
+        className={`mt-1.5 inline-flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold max-w-full ${pillClass}`}
+      >
+        <span className="inline-flex items-center gap-1.5 min-w-0">
+          {isAcc ? (
+            <FiCheckCircle size={12} className="shrink-0" />
+          ) : isRej ? (
+            <FiXCircle size={12} className="shrink-0" />
+          ) : (
+            <FiClock size={12} className="shrink-0" />
+          )}
+          <span className="break-words">
+            {statusText}
+            {itemsText}
+          </span>
+        </span>
+        <Link
+          href={`/${locale}/dashboard/kegiatan`}
+          className={`${linkClass} inline-flex items-center gap-1`}
+        >
+          <span>{t("myRegViewDashboard")}</span>
+          <FiArrowRight size={12} className="shrink-0" />
+        </Link>
+      </div>
+    );
+  };
 
   const [lightboxIndex, setLightboxIndex] = React.useState<number | null>(null);
   const [flipDirection, setFlipDirection] = React.useState<number>(1);
@@ -775,6 +883,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                     <strong className={`whitespace-nowrap ${isLive ? 'text-white' : 'text-on-surface'}`}>{formatDeadlineWib(agenda.deadline, locale)}</strong>
                   </p>
                 )}
+                {hasRegistration && renderMyRegistrationPill(isLive)}
               </div>
             </div>
             
@@ -844,6 +953,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                     <strong className="text-white whitespace-nowrap">{formatDeadlineWib(agenda.deadline, locale)}</strong>
                   </p>
                 )}
+                {renderMyRegistrationPill(true)}
               </div>
             </div>
             

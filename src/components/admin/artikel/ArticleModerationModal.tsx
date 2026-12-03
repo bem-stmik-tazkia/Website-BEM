@@ -22,7 +22,12 @@ import { createClient } from "@/utils/supabase/client";
 import { useToast } from "@/components/ui/Toast";
 import { notifyArticleModerated } from "@/actions/telegram-notifications";
 import { notifyDiscordArticlePublished } from "@/actions/discord-notifications";
-import { unpublishArticleAdmin, deleteArticleAdmin } from "@/app/(internal)/admin/artikel/actions";
+import {
+  unpublishArticleAdmin,
+  deleteArticleAdmin,
+  revalidateArtikelModerationAction,
+} from "@/app/(internal)/admin/artikel/actions";
+import { clearPublicLatestDatesCache } from "@/lib/public-update-cache";
 import DOMPurify from "isomorphic-dompurify";
 import { processQuillHtml, isHtmlContent } from "@/utils/quill";
 import UserAvatar from "@/components/ui/UserAvatar";
@@ -132,6 +137,9 @@ export default function ArticleModerationModal({
       const resolvedSlug = 'slug' in item ? item.slug : (item.article?.slug || undefined);
       const resolvedCover = item.cover_url || articleItem?.cover_url || undefined;
 
+      await revalidateArtikelModerationAction(resolvedSlug).catch(() => {});
+      clearPublicLatestDatesCache();
+
       // Notifikasi Telegram Approval (Audit Internal)
       notifyArticleModerated({
         title: item.title,
@@ -229,6 +237,7 @@ export default function ArticleModerationModal({
         slug: 'slug' in item ? item.slug : (item.article?.slug || undefined),
       }).catch((err) => console.warn("[Telegram] Gagal kirim notif unpublish:", err));
 
+      clearPublicLatestDatesCache();
       toast("Artikel berhasil diturunkan (unpublish) dari publik.", "info");
       setShowUnpublishConfirm(false);
       onSuccess();
@@ -249,6 +258,7 @@ export default function ArticleModerationModal({
       const res = await deleteArticleAdmin(articleId);
       if (res.error) throw new Error(res.error);
 
+      clearPublicLatestDatesCache();
       toast("Artikel berhasil dihapus permanen.", "success");
       setShowDeleteConfirm(false);
       onSuccess();

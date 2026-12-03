@@ -3,15 +3,21 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useTranslations } from "next-intl";
 import { createClient } from "@/utils/supabase/client";
 import { sanitizeNextPath, STUDENT_ALLOWED_NEXT_PREFIXES } from "@/utils/auth-url";
-import { FiAlertCircle, FiArrowLeft, FiInfo, FiLoader } from "react-icons/fi";
+import { isInAppBrowser } from "@/lib/registration-utils";
+import { FiAlertCircle, FiArrowLeft, FiExternalLink, FiInfo, FiLoader } from "react-icons/fi";
 
 export default function MasukPage() {
+  const t = useTranslations("MasukPage");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [inAppBrowser, setInAppBrowser] = useState(false);
 
   useEffect(() => {
+    setInAppBrowser(isInAppBrowser(navigator.userAgent || ""));
+
     // Bersihkan hash fragment dari URL (mis. #error=server_error dari Supabase)
     // agar tidak terlihat di address bar dan tidak bisa dibaca JS lain
     if (window.location.hash) {
@@ -22,10 +28,10 @@ export default function MasukPage() {
     const hasError = params.has("error") || params.has("error_code");
 
     if (hasError) {
-      // Seluruh kegagalan menampilkan SATU pesan generik tanpa membocorkan detail penyebab
-      setError("Login gagal, silakan coba kembali.");
+      // Seluruh kegagalan menampilkan satu pesan ramah tanpa membocorkan detail teknis
+      setError(t("loginFailedCampus"));
     }
-  }, []);
+  }, [t]);
 
   const handleGoogleLogin = async () => {
     setIsLoading(true);
@@ -54,7 +60,7 @@ export default function MasukPage() {
 
     if (signInError) {
       console.error("[masuk] Google sign in error:", signInError.message);
-      setError("Login gagal, silakan coba kembali.");
+      setError(t("loginFailedCampus"));
       setIsLoading(false);
     }
   };
@@ -73,7 +79,7 @@ export default function MasukPage() {
           className="inline-flex items-center gap-2 text-on-surface-variant hover:text-primary transition-colors text-sm font-semibold mb-6"
         >
           <FiArrowLeft size={18} aria-hidden="true" />
-          Kembali ke Beranda
+          {t("backHome")}
         </Link>
 
         {/* Header Portal */}
@@ -89,10 +95,10 @@ export default function MasukPage() {
             />
           </div>
           <h1 className="text-2xl font-bold text-on-background mb-1.5">
-            Portal Mahasiswa BEM
+            {t("title")}
           </h1>
           <p className="text-sm text-on-surface-variant">
-            Masuk untuk mendaftar kegiatan/volunteer dan mengelola artikel mahasiswa.
+            {t("subtitle")}
           </p>
         </div>
 
@@ -108,7 +114,7 @@ export default function MasukPage() {
         <div className="flex items-start gap-2.5 bg-primary/5 border border-primary/20 rounded-xl px-4 py-3 mb-5">
           <FiInfo size={18} className="text-primary shrink-0 mt-0.5" aria-hidden="true" />
           <p className="text-sm text-on-surface-variant leading-snug">
-            Gunakan akun Google kampus kamu untuk masuk ke portal ini.
+            {t("campusHint")}
           </p>
         </div>
 
@@ -128,11 +134,18 @@ export default function MasukPage() {
               <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
             </svg>
           )}
-          Masuk dengan Akun Google
+          {t("googleBtn")}
         </button>
 
+        {inAppBrowser && (
+          <div className="mt-4 flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 leading-relaxed">
+            <FiExternalLink size={14} className="shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+            <span>{t("inAppBrowserHint")}</span>
+          </div>
+        )}
+
         <p className="text-[11px] text-center text-on-surface-variant/70 mt-6">
-          Dengan masuk, Anda menyetujui pedoman penulisan dan kebijakan publikasi BEM STMIK Tazkia.
+          {t("termsNote")}
         </p>
       </div>
     </div>

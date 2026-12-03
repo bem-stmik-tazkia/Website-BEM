@@ -1,4 +1,14 @@
 {
+  "MasukPage": {
+    "backHome": "ホームに戻る",
+    "title": "BEM 学生ポータル",
+    "subtitle": "ログインしてイベント・ボランティアへの登録や学生記事の管理を行えます。",
+    "loginFailedCampus": "ログインに失敗しました。大学のGoogleアカウントを使用しているか確認して、もう一度お試しください。",
+    "campusHint": "このポータルにログインするには大学のGoogleアカウントを使用してください。",
+    "googleBtn": "大学のGoogleアカウントでログイン",
+    "termsNote": "ログインすることで、BEM STMIK Tazkiaの執筆ガイドラインおよび公開ポリシーに同意したものとみなされます。",
+    "inAppBrowserHint": "アプリ内ブラウザで開いていますか？ログインできない場合はChromeまたはSafariで開いてください。"
+  },
   "Navigation": {
     "home": "ホーム",
     "projects": "プロジェクト",
@@ -560,7 +570,12 @@
     "registerThisCompetition": "この部門に応募",
     "deadline": "応募締切:",
     "regNotOpenYet": "受付開始前",
-    "opensAt": "登録開始:"
+    "opensAt": "登録開始:",
+    "myRegPending": "登録済み（審査待ち）",
+    "myRegAccepted": "登録済み（承認済み）",
+    "myRegRejected": "前回の登録は却下されました",
+    "myRegViewDashboard": "状況を確認",
+    "myRegReapply": "再登録"
   },
   "UserNotification": {
     "title": "作品通知",
@@ -1058,7 +1073,10 @@
     "slotBlockedExtraFull": "この競技の追加枠はすべて埋まりました。",
     "slotBlockedExtraPerJurusanOnly": "追加枠は単一学科チームのみ対象です（混合チーム不可）。",
     "slotBlockedExtraMixedOnly": "追加枠は学科混合チームのみ対象です。",
-    "slotErrSelectBatchMajor": "{item}の学年と専攻を選択してください。"
+    "slotErrSelectBatchMajor": "{item}の学年と専攻を選択してください。",
+    "errCaptchaLoadHint": "下の再読み込みを押してください（入力データは保持されます）。改善しない場合は広告ブロッカーやVPNを一時停止してください。",
+    "retryVerificationBtn": "認証を再読み込み",
+    "inAppBrowserHint": "アプリ内ブラウザで開かれています。画像アップロードや認証がうまくいかない場合はChrome / Safariで開いてください。"
   },
   "NewsDetail": {
     "share": "シェア",

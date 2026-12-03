@@ -24,6 +24,7 @@ import AgendaCalendarView from "@/components/agenda/AgendaCalendarView";
 import AgendaUpcomingPast from "@/components/agenda/AgendaUpcomingPast";
 import AgendaTourClient from "@/components/agenda/AgendaTourClient";
 import { useTranslatedList } from "@/hooks/useTranslatedContent";
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 import {
   dedupeCategoryLabel,
   getDefaultPosterBgClass,
@@ -45,6 +46,9 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
   const locale = useLocale();
   const searchParams = useSearchParams();
   const router = useRouter();
+  useVisibilityRefresh(() => {
+    router.refresh();
+  }, { minGapMs: 30_000 });
   const tabParam = searchParams.get("tab");
   const [activeTab, setActiveTabState] = React.useState<"event" | "volunteer">(tabParam === "volunteer" ? "volunteer" : "event");
 

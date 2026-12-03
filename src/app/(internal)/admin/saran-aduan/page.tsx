@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/utils/supabase/client";
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 import { FiTrash2, FiMessageSquare, FiEye, FiX, FiLink, FiHelpCircle, FiChevronDown, FiCopy, FiDownload, FiExternalLink, FiShield } from "react-icons/fi";
 import { useToast } from "@/components/ui/Toast";
 import { getExcelViewUrl } from "./actions";
@@ -27,7 +28,7 @@ const GOOGLE_SCRIPT_CODE = `function doPost(e) {
 }`;
 
 export default function SaranAduanAdminPage() {
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const { toast } = useToast();
   
   const [saranList, setSaranList] = useState<any[]>([]);
@@ -45,8 +46,8 @@ export default function SaranAduanAdminPage() {
 
   const [showGuide, setShowGuide] = useState(false);
 
-  const fetchData = async () => {
-    setLoading(true);
+  const fetchData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const lastViewed = localStorage.getItem("admin_saran_last_viewed") || new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     
     const { data, error } = await supabase
@@ -62,13 +63,13 @@ export default function SaranAduanAdminPage() {
       }
       localStorage.setItem("admin_saran_last_viewed", new Date().toISOString());
       window.dispatchEvent(new Event("saran_read"));
-    } else {
+    } else if (!silent) {
       setSaranList([]);
     }
-    setLoading(false);
-  };
+    if (!silent) setLoading(false);
+  }, [supabase]);
 
-  const fetchIntegrationSettings = async () => {
+  const fetchIntegrationSettings = useCallback(async () => {
     try {
       const url = await getExcelViewUrl();
       if (url) {
@@ -77,7 +78,7 @@ export default function SaranAduanAdminPage() {
     } catch (e) {
       console.error("Gagal memuat EXCEL_VIEW_URL:", e);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchData();
@@ -85,14 +86,14 @@ export default function SaranAduanAdminPage() {
 
     // Supabase Realtime subscription for incoming saran/aduan
     const channel = supabase
-      .channel("saran_aduan_realtime")
+      .channel(`saran_aduan_realtime_${Date.now()}`)
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "saran_aduan" },
         (payload) => {
           const newRow = payload.new;
-          setSaranList((prev) => [newRow, ...prev]);
-          setHighlightedIds((prev) => [...prev, newRow.id]);
+          setSaranList((prev) => (prev.some((item) => item.id === newRow.id) ? prev : [newRow, ...prev]));
+          setHighlightedIds((prev) => (prev.includes(newRow.id) ? prev : [...prev, newRow.id]));
           toast(`Saran/Aduan baru diterima dari ${newRow.nama || 'Anonim'}!`, "info");
           localStorage.setItem("admin_saran_last_viewed", new Date().toISOString());
           window.dispatchEvent(new Event("saran_read"));
@@ -103,7 +104,11 @@ export default function SaranAduanAdminPage() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [supabase, fetchData, fetchIntegrationSettings, toast]);
+
+  useVisibilityRefresh(() => {
+    fetchData(true);
+  }, { minGapMs: 5_000, intervalMs: 45_000 });
 
   // Remove highlights after 10 seconds
   useEffect(() => {

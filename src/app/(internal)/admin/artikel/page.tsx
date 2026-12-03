@@ -20,6 +20,7 @@ import {
 } from "react-icons/fi";
 import { createClient } from "@/utils/supabase/client";
 import { useToast } from "@/components/ui/Toast";
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 import ArticleModerationModal, {
   ModerationArticle,
   ModerationRevision,
@@ -94,6 +95,8 @@ export default function AdminArtikelPage() {
       supabase.removeChannel(channel);
     };
   }, [loadData, supabase]);
+
+  useVisibilityRefresh(loadData, { minGapMs: 5_000, intervalMs: 45_000 });
 
   // Update tab jika URL search param berubah
   useEffect(() => {

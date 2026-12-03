@@ -2,8 +2,8 @@
 
 import { createClient } from "@/utils/supabase/server";
 import { requireAdmin, getServiceRoleClient } from "@/lib/auth";
-import { revalidatePath, revalidateTag } from "next/cache";
 import { after } from "next/server";
+import { revalidateAgendaCaches } from "@/lib/cache-revalidation";
 import { AgendaItemInput, AgendaKegiatan, ApplicationStatus, DynamicFormField, KegiatanFormInput } from "@/types/agenda";
 import { sendDiscordKegiatanNotification } from "@/lib/discord";
 import { sendVolunteerModeratedNotification } from "@/lib/telegram";
@@ -63,46 +63,19 @@ async function resolveUniqueAgendaSlug(
 }
 
 function revalidateAllAgendaPaths(agendaId?: string, slug?: string | null) {
-  try {
-    revalidatePath("/admin/kegiatan");
-    revalidatePath("/admin/dokumentasi");
-    revalidatePath("/agenda");
-    revalidatePath("/dokumentasi");
-    revalidatePath("/publikasi/dokumentasi");
-    revalidatePath("/[locale]/agenda", "page");
-    revalidatePath("/[locale]/dokumentasi", "page");
-    revalidatePath("/[locale]/publikasi/dokumentasi", "page");
-    if (agendaId) {
-      revalidatePath(`/[locale]/agenda/${agendaId}`, "page");
-      revalidatePath(`/[locale]/agenda/${agendaId}/apply`, "page");
-      revalidatePath(`/admin/kegiatan/${agendaId}/pendaftar`);
-    }
-    if (slug) {
-      revalidatePath(`/[locale]/agenda/${slug}`, "page");
-      revalidatePath(`/[locale]/agenda/${slug}/apply`, "page");
-    }
-    revalidatePath("/", "page");
-    revalidatePath("/[locale]", "page");
-    revalidateTag("agenda", "max");
-  } catch (err) {
-    console.warn("[revalidateAllAgendaPaths] Non-fatal cache revalidation warning:", err);
-  }
+  revalidateAgendaCaches({
+    fromServerAction: true,
+    agendaId,
+    slug,
+  });
 }
 
 function revalidateVolunteerApplicationPaths(agendaId: string) {
-  try {
-    revalidateTag("agenda", "max");
-    revalidatePath("/admin/kegiatan");
-    revalidatePath(`/admin/kegiatan/${agendaId}/pendaftar`);
-    revalidatePath("/agenda");
-    revalidatePath("/[locale]/agenda", "page");
-    revalidatePath(`/[locale]/agenda/${agendaId}`, "page");
-    revalidatePath(`/[locale]/agenda/${agendaId}/apply`, "page");
-    revalidatePath("/[locale]/dashboard", "page");
-    revalidatePath("/[locale]/dashboard/kegiatan", "page");
-  } catch (err) {
-    console.warn("[revalidateVolunteerApplicationPaths] Non-fatal cache revalidation warning:", err);
-  }
+  revalidateAgendaCaches({
+    fromServerAction: true,
+    agendaId,
+    includeDashboard: true,
+  });
 }
 
 export async function getKegiatans() {

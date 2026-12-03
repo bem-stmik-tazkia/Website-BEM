@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import DeleteButton from "@/app/(internal)/admin/kegiatan/DeleteButton";
 import BroadcastKegiatanButton from "@/app/(internal)/admin/kegiatan/BroadcastKegiatanButton";
 import AddDocumentationButton from "./AddDocumentationButton";
+import RealtimeRefresher from "@/components/RealtimeRefresher";
 import { formatDateToIndo } from "@/utils/dateFormatter";
 import {
   getDefaultPosterBgClass,
@@ -67,6 +68,7 @@ export default async function DokumentasiAdminPage() {
 
   return (
     <div className="space-y-6">
+      <RealtimeRefresher table="agendas" />
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold text-on-surface">Kelola Dokumentasi</h1>

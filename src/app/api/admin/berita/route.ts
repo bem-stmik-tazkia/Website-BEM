@@ -1,7 +1,7 @@
 import { verifyAdminApi } from "@/lib/auth";
-import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { sendDiscordBeritaNotification } from "@/lib/discord";
+import { revalidateBeritaCaches } from "@/lib/cache-revalidation";
 
 export async function POST(req: Request) {
   try {
@@ -66,9 +66,7 @@ export async function POST(req: Request) {
       savedBerita = inserted;
     }
 
-    revalidatePath("/admin/berita");
-    revalidatePath("/berita");
-    revalidateTag("berita", "max");
+    revalidateBeritaCaches({ fromServerAction: false, slug: savedBerita?.slug });
 
     // Discord notification logic:
     // Hanya kirim otomatis untuk berita baru (!id) yang dipublikasikan.

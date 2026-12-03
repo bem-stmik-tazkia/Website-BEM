@@ -1,6 +1,7 @@
 "use server";
 
 import { requireAdmin, getServiceRoleClient } from "@/lib/auth";
+import { revalidateArtikelCaches } from "@/lib/cache-revalidation";
 import {
   ModerationArticle,
   ModerationRevision,
@@ -198,6 +199,7 @@ export async function deleteArticleAdmin(articleId: string): Promise<{ success?:
     const serviceClient = getServiceRoleClient();
     const { error } = await serviceClient.from("articles").delete().eq("id", articleId);
     if (error) throw error;
+    revalidateArtikelCaches();
     return { success: true };
   } catch (err: any) {
     console.error("[actions:deleteArticleAdmin] Error:", err);
@@ -236,9 +238,15 @@ export async function unpublishArticleAdmin(articleId: string): Promise<{ succes
       console.warn("[actions:unpublishArticleAdmin] Warning updating revisions:", revErr);
     }
 
+    revalidateArtikelCaches();
     return { success: true };
   } catch (err: any) {
     console.error("[actions:unpublishArticleAdmin] Error:", err);
     return { error: err.message || "Gagal menurunkan artikel" };
   }
+}
+
+export async function revalidateArtikelModerationAction(slug?: string | null): Promise<void> {
+  await requireAdmin();
+  revalidateArtikelCaches({ slug });
 }

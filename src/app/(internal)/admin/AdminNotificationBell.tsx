@@ -7,6 +7,7 @@ import { FiBell, FiMessageSquare, FiCheck, FiBookOpen, FiUsers } from "react-ico
 import { motion, AnimatePresence } from "framer-motion";
 import { fetchPendingArticlesForBell } from "@/app/(internal)/admin/artikel/actions";
 import { fetchRecentVolunteerApplicationsForBell } from "@/app/(internal)/admin/kegiatan/actions";
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 
 interface Notification {
   id: string;
@@ -201,7 +202,7 @@ export default function AdminNotificationBell({ isScrolled, isHome, locale }: { 
   const [seen, setSeen] = useState(false);
   const [animating, setAnimating] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const prevCountRef = useRef(0);
+  const prevCountRef = useRef<number | null>(null);
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -248,7 +249,7 @@ export default function AdminNotificationBell({ isScrolled, isHome, locale }: { 
       );
 
       const newCount = combined.length;
-      if (newCount > prevCountRef.current && prevCountRef.current !== 0) {
+      if (prevCountRef.current !== null && newCount > prevCountRef.current) {
         setAnimating(true);
         setTimeout(() => setAnimating(false), 1000);
         setSeen(false);
@@ -303,6 +304,8 @@ export default function AdminNotificationBell({ isScrolled, isHome, locale }: { 
       window.removeEventListener("volunteer_status_updated", handleRefresh);
     };
   }, [supabase, fetchNotifications]);
+
+  useVisibilityRefresh(fetchNotifications, { minGapMs: 5_000, intervalMs: 45_000 });
 
   // Close on outside click
   useEffect(() => {

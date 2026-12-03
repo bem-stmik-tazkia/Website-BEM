@@ -20,6 +20,7 @@ import {
 } from "react-icons/fi";
 import { createClient } from "@/utils/supabase/client";
 import { fetchAdminSidebarBadges } from "./badge-actions";
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 
 const mainNavItems = [
   { name: "Dashboard", href: "/admin", icon: FiHome, badge: null },
@@ -122,6 +123,8 @@ export default function AdminSidebar() {
       window.removeEventListener("volunteer_status_updated", refreshBadges);
     };
   }, [supabase, refreshBadges]);
+
+  useVisibilityRefresh(refreshBadges, { minGapMs: 5_000, intervalMs: 45_000 });
 
   const renderNavItem = (item: (typeof mainNavItems)[0]) => {
     let isActive =

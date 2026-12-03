@@ -3,6 +3,7 @@
 import { requireAdmin, getServiceRoleClient } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { ALLOWED_SECRET_KEYS, AppSecretKey } from "@/lib/secrets";
+import { revalidateSystemSettingsCaches } from "@/lib/cache-revalidation";
 
 export interface SecretStatusInfo {
   key: AppSecretKey;
@@ -316,4 +317,9 @@ export async function getSecretStatus(): Promise<SecretStatusMap> {
   }
 
   return result;
+}
+
+export async function revalidatePublicSystemSettings(): Promise<void> {
+  await requireAdmin();
+  revalidateSystemSettingsCaches();
 }

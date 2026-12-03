@@ -1,4 +1,14 @@
 {
+  "MasukPage": {
+    "backHome": "العودة إلى الرئيسية",
+    "title": "بوابة طلاب BEM",
+    "subtitle": "سجّل الدخول للتسجيل في الأنشطة والتطوع وإدارة مقالات الطلاب.",
+    "loginFailedCampus": "فشل تسجيل الدخول. يُرجى التأكد من الدخول باستخدام حساب Google الجامعي ثم المحاولة مرة أخرى.",
+    "campusHint": "استخدم حساب Google الجامعي الخاص بك للدخول إلى هذه البوابة.",
+    "googleBtn": "تسجيل الدخول بحساب Google الجامعي",
+    "termsNote": "بتسجيل الدخول، فإنك توافق على إرشادات الكتابة وسياسات النشر الخاصة بـ BEM STMIK Tazkia.",
+    "inAppBrowserHint": "هل تم فتح الرابط داخل متصفح تطبيق؟ إذا واجهت مشكلة في تسجيل الدخول، افتحه في Chrome أو Safari."
+  },
   "Navigation": {
     "home": "الرئيسية",
     "projects": "المشاريع",
@@ -560,7 +570,12 @@
     "registerThisCompetition": "التسجيل في المسابقة",
     "deadline": "آخر موعد للتسجيل:",
     "regNotOpenYet": "التسجيل لم يفتح بعد",
-    "opensAt": "يبدأ التسجيل:"
+    "opensAt": "يبدأ التسجيل:",
+    "myRegPending": "أنت مسجل بالفعل (قيد المراجعة)",
+    "myRegAccepted": "أنت مسجل بالفعل (مقبول)",
+    "myRegRejected": "تم رفض تسجيلك السابق",
+    "myRegViewDashboard": "التحقق من الحالة",
+    "myRegReapply": "إعادة التسجيل"
   },
   "UserNotification": {
     "title": "إشعارات الأعمال",
@@ -1058,7 +1073,10 @@
     "slotBlockedExtraFull": "جميع المقاعد الإضافية لهذه المسابقة مكتملة.",
     "slotBlockedExtraPerJurusanOnly": "المقاعد الإضافية مخصصة للفرق من تخصص واحد فقط (لا يُسمح بالفرق المختلطة).",
     "slotBlockedExtraMixedOnly": "المقاعد الإضافية مخصصة للفرق المختلطة بين التخصصات فقط.",
-    "slotErrSelectBatchMajor": "يرجى اختيار دفعة وتخصص فريقك في {item}."
+    "slotErrSelectBatchMajor": "يرجى اختيار دفعة وتخصص فريقك في {item}.",
+    "errCaptchaLoadHint": "اضغط على إعادة التحقق أدناه (بياناتك محفوظة)، أو أوقف مانع الإعلانات مؤقتاً.",
+    "retryVerificationBtn": "إعادة التحقق",
+    "inAppBrowserHint": "تم الفتح من متصفح داخل تطبيق. إذا تعذّر التحميل أو التحقق، افتح الصفحة في Chrome أو Safari."
   },
   "NewsDetail": {
     "share": "مشاركة",

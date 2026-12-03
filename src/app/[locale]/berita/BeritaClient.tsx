@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, Suspense } from "react";
-import { Link } from "@/i18n/routing";
+import { Link, useRouter } from "@/i18n/routing";
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 import NativeLink from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -46,6 +47,7 @@ interface NewsItem {
 function BeritaClientContent({ initialNews }: { initialNews: NewsItem[] }) {
   const t = useTranslations("BeritaPage");
   const locale = useLocale();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const initialQueryParam = (searchParams.get("q") || searchParams.get("tag") || "").trim();
   const [searchQuery, setSearchQuery] = useState(initialQueryParam);
@@ -64,8 +66,21 @@ function BeritaClientContent({ initialNews }: { initialNews: NewsItem[] }) {
     }
   }, [searchParams]);
 
-  const [allNews, setAllNews] = useState<NewsItem[]>(initialNews);
+  const [liveStats, setLiveStats] = useState<Record<string, { views: number; likes: number }>>({});
   const isLoading = false;
+
+  const allNews = useMemo(
+    () =>
+      initialNews.map((news) => {
+        const fresh = liveStats[news.id];
+        return fresh ? { ...news, views: fresh.views, likes: fresh.likes } : news;
+      }),
+    [initialNews, liveStats]
+  );
+
+  useVisibilityRefresh(() => {
+    router.refresh();
+  }, { minGapMs: 30_000 });
 
   useEffect(() => {
     if (!searchQuery) {
@@ -109,10 +124,7 @@ function BeritaClientContent({ initialNews }: { initialNews: NewsItem[] }) {
         }
 
         if (Object.keys(updates).length > 0) {
-          setAllNews(prev => prev.map(news => {
-            const fresh = updates[news.id];
-            return fresh ? { ...news, views: fresh.views, likes: fresh.likes } : news;
-          }));
+          setLiveStats((prev) => ({ ...prev, ...updates }));
         }
       } catch (err) {
         console.error("Error fetching live stats:", err);

@@ -1,4 +1,14 @@
 {
+  "MasukPage": {
+    "backHome": "Kembali ke Beranda",
+    "title": "Portal Mahasiswa BEM",
+    "subtitle": "Masuk untuk mendaftar kegiatan/volunteer dan mengelola artikel mahasiswa.",
+    "loginFailedCampus": "Login gagal. Pastikan kamu masuk menggunakan akun Google kampus, lalu coba kembali.",
+    "campusHint": "Gunakan akun Google kampus kamu untuk masuk ke portal ini.",
+    "googleBtn": "Masuk dengan Akun Google Kampus",
+    "termsNote": "Dengan masuk, Anda menyetujui pedoman penulisan dan kebijakan publikasi BEM STMIK Tazkia.",
+    "inAppBrowserHint": "Dibuka dari browser aplikasi? Jika login bermasalah, buka link ini di Chrome atau Safari."
+  },
   "Navigation": {
     "home": "Beranda",
     "projects": "Karya",
@@ -560,7 +570,12 @@
     "registerThisCompetition": "Daftar Lomba Ini",
     "deadline": "Batas Pendaftaran:",
     "regNotOpenYet": "Pendaftaran Belum Dibuka",
-    "opensAt": "Buka Pendaftaran:"
+    "opensAt": "Buka Pendaftaran:",
+    "myRegPending": "Kamu sudah terdaftar (Menunggu Review)",
+    "myRegAccepted": "Kamu sudah terdaftar (Diterima)",
+    "myRegRejected": "Pendaftaran sebelumnya ditolak",
+    "myRegViewDashboard": "Cek Status",
+    "myRegReapply": "Daftar Ulang"
   },
   "UserNotification": {
     "title": "Notifikasi Karya",
@@ -1058,7 +1073,10 @@
     "slotBlockedExtraFull": "Semua slot tambahan pada cabang ini sudah terisi penuh.",
     "slotBlockedExtraPerJurusanOnly": "Slot tambahan pada cabang ini hanya untuk tim per jurusan (tidak boleh campuran).",
     "slotBlockedExtraMixedOnly": "Slot tambahan pada cabang ini hanya untuk tim campuran antar jurusan.",
-    "slotErrSelectBatchMajor": "Silakan pilih Angkatan & Jurusan tim kamu pada cabang {item}."
+    "slotErrSelectBatchMajor": "Silakan pilih Angkatan & Jurusan tim kamu pada cabang {item}.",
+    "errCaptchaLoadHint": "Klik Muat Ulang di bawah (data isianmu tetap aman), atau nonaktifkan sementara AdBlocker/VPN.",
+    "retryVerificationBtn": "Muat Ulang Verifikasi",
+    "inAppBrowserHint": "Terdeteksi browser dalam aplikasi. Jika upload atau verifikasi captcha sulit dimuat, buka di Chrome / Safari."
   },
   "NewsDetail": {
     "share": "Bagikan",

@@ -2,7 +2,7 @@
 
 import { requireAdmin } from "@/lib/auth";
 import { KabinetProfile } from "@/types/kabinet";
-import { revalidatePath, revalidateTag } from "next/cache";
+import { revalidateKabinetCaches } from "@/lib/cache-revalidation";
 
 export async function saveKabinetProfile(
   profile: KabinetProfile
@@ -42,14 +42,7 @@ export async function saveKabinetProfile(
       if (error) throw new Error(error.message);
     }
 
-    try {
-      revalidatePath("/kabinet");
-      revalidatePath("/[locale]/kabinet", "page");
-      revalidatePath("/admin/kabinet");
-      revalidateTag("kabinet", "max");
-    } catch (revalErr) {
-      console.warn("[saveKabinetProfile] Revalidation warning:", revalErr);
-    }
+    revalidateKabinetCaches();
 
     return { success: true };
   } catch (err) {

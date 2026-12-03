@@ -13,23 +13,16 @@ import AdminNotificationBell from "@/app/(internal)/admin/AdminNotificationBell"
 import StudentNotificationBell, { type StudentUnreadCounts } from "@/components/notifications/StudentNotificationBell";
 import LanguageSwitcher from "@/components/layout/LanguageSwitcher";
 import UserAvatar from "@/components/ui/UserAvatar";
-
-const PUBLIC_NEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-const PUB_SEEN_KEYS = {
-  agenda: "pub_last_seen_agenda_at",
-  berita: "pub_last_seen_berita_at",
-  artikel: "pub_last_seen_artikel_at",
-} as const;
-
-function isFreshUnseenTimestamp(latestIso: string | null | undefined, seenKey: string): boolean {
-  if (!latestIso || typeof window === "undefined") return false;
-  const latestMs = new Date(latestIso).getTime();
-  if (Number.isNaN(latestMs) || Date.now() - latestMs > PUBLIC_NEW_WINDOW_MS) return false;
-  const seenRaw = localStorage.getItem(seenKey);
-  if (!seenRaw) return true;
-  const seenMs = new Date(seenRaw).getTime();
-  return Number.isNaN(seenMs) ? true : latestMs > seenMs;
-}
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
+import {
+  isFreshUnseenTimestamp,
+  markPublicCategorySeen,
+  PUB_SEEN_KEYS,
+  PUBLIC_DATES_INVALIDATED_EVENT,
+  readPublicLatestDatesCache,
+  writePublicLatestDatesCache,
+  type PublicLatestDates,
+} from "@/lib/public-update-cache";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type UserProfile = Record<string, any>;
@@ -57,11 +50,18 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
     berita: false,
     artikel: false,
   });
-  const [latestPublicDates, setLatestPublicDates] = useState<{
-    agenda: string | null;
-    berita: string | null;
-    artikel: string | null;
-  }>({ agenda: null, berita: null, artikel: null });
+  const [latestPublicDates, setLatestPublicDates] = useState<PublicLatestDates>({
+    agenda: null,
+    berita: null,
+    artikel: null,
+  });
+  const lastPublicFetchRef = useRef<number>(0);
+  const hasLoadedPublicDatesRef = useRef<boolean>(false);
+  const visitedWhileLoadingRef = useRef<{
+    agenda: boolean;
+    berita: boolean;
+    artikel: boolean;
+  }>({ agenda: false, berita: false, artikel: false });
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
   const router = useRouter();
@@ -74,7 +74,8 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
     setStudentUnread((prev) =>
       prev.total === counts.total &&
       prev.articles === counts.articles &&
-      prev.registrations === counts.registrations
+      prev.registrations === counts.registrations &&
+      prev.certificates === counts.certificates
         ? prev
         : counts
     );
@@ -152,37 +153,20 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
     router.prefetch("/dokumentasi");
   }, [router]);
 
-  // Cek apakah ada Agenda, Berita, atau Artikel terbaru yang belum dikunjungi (cache 60 detik di sessionStorage)
+  const isMountedRef = useRef(true);
   useEffect(() => {
-    let cancelled = false;
-    const CACHE_KEY = "pub_latest_dates_cache";
-    const CACHE_TTL_MS = 60 * 1000;
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
-    if (typeof window !== "undefined") {
-      try {
-        const cachedRaw = sessionStorage.getItem(CACHE_KEY);
-        if (cachedRaw) {
-          const cached = JSON.parse(cachedRaw) as {
-            ts: number;
-            agenda: string | null;
-            berita: string | null;
-            artikel: string | null;
-          };
-          if (cached.ts && Date.now() - cached.ts < CACHE_TTL_MS) {
-            setLatestPublicDates({
-              agenda: cached.agenda,
-              berita: cached.berita,
-              artikel: cached.artikel,
-            });
-            return;
-          }
-        }
-      } catch {
-        // Abaikan cache korup
-      }
-    }
+  const fetchLatestPublicDates = useCallback(
+    async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastPublicFetchRef.current < 3000) return;
+      lastPublicFetchRef.current = now;
 
-    const fetchLatestPublicDates = async () => {
       try {
         const [agRes, brRes, artRes] = await Promise.all([
           supabase
@@ -207,44 +191,105 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
             .maybeSingle(),
         ]);
 
-        if (cancelled) return;
-        const nextDates = {
+        if (!isMountedRef.current) return;
+        const nextDates: PublicLatestDates = {
           agenda: agRes.data?.created_at || null,
           berita: brRes.data?.created_at || null,
           artikel: artRes.data?.published_at || artRes.data?.created_at || null,
         };
-        setLatestPublicDates(nextDates);
-        if (typeof window !== "undefined") {
-          try {
-            sessionStorage.setItem(
-              CACHE_KEY,
-              JSON.stringify({ ts: Date.now(), ...nextDates })
-            );
-          } catch {
-            // Abaikan error quota storage
-          }
+        hasLoadedPublicDatesRef.current = true;
+
+        // Jika pengguna sempat membuka menu sebelum fetch awal selesai, tandai item terbaru tersebut sudah dilihat
+        if (visitedWhileLoadingRef.current.agenda) {
+          markPublicCategorySeen(PUB_SEEN_KEYS.agenda, nextDates.agenda);
+          visitedWhileLoadingRef.current.agenda = false;
         }
+        if (visitedWhileLoadingRef.current.berita) {
+          markPublicCategorySeen(PUB_SEEN_KEYS.berita, nextDates.berita);
+          visitedWhileLoadingRef.current.berita = false;
+        }
+        if (visitedWhileLoadingRef.current.artikel) {
+          markPublicCategorySeen(PUB_SEEN_KEYS.artikel, nextDates.artikel);
+          visitedWhileLoadingRef.current.artikel = false;
+        }
+
+        setLatestPublicDates(nextDates);
+        writePublicLatestDatesCache(nextDates);
       } catch {
         // abaikan gangguan jaringan sementara
       }
+    },
+    [supabase]
+  );
+
+  // Cek apakah ada Agenda, Berita, atau Artikel terbaru yang belum dikunjungi
+  // Cache sessionStorage dipakai untuk render awal instan, lalu disegarkan bila > 5 detik atau di-invalidate
+  useEffect(() => {
+    const cached = readPublicLatestDatesCache();
+    if (cached) {
+      hasLoadedPublicDatesRef.current = true;
+      setLatestPublicDates({
+        agenda: cached.agenda,
+        berita: cached.berita,
+        artikel: cached.artikel,
+      });
+    }
+    if (!cached || Date.now() - cached.ts >= 5000) {
+      fetchLatestPublicDates(true);
+    }
+
+    const handleInvalidated = () => {
+      fetchLatestPublicDates(true);
     };
-    fetchLatestPublicDates();
+    window.addEventListener(PUBLIC_DATES_INVALIDATED_EVENT, handleInvalidated);
     return () => {
-      cancelled = true;
+      window.removeEventListener(PUBLIC_DATES_INVALIDATED_EVENT, handleInvalidated);
     };
-  }, [supabase]);
+  }, [fetchLatestPublicDates]);
+
+  // Saat berpindah antar halaman publik (Navbar tetap terpasang), cek pembaruan bila sudah lewat 15 detik
+  useEffect(() => {
+    if (Date.now() - lastPublicFetchRef.current >= 15_000) {
+      fetchLatestPublicDates(false);
+    }
+  }, [pathname, fetchLatestPublicDates]);
+
+  // Saat tab kembali aktif/fokus, cek pembaruan ringan (jeda minimal 5 detik)
+  useVisibilityRefresh(
+    () => {
+      fetchLatestPublicDates(false);
+    },
+    { minGapMs: 5000 }
+  );
 
   // Tandai sudah dibuka saat berpindah ke /agenda, /berita, atau /artikel & hitung flag dot merah
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const nowIso = new Date().toISOString();
     const onAgenda = pathname.startsWith("/agenda");
     const onBerita = pathname.startsWith("/berita");
     const onArtikel = pathname.startsWith("/artikel");
 
-    if (onAgenda) localStorage.setItem(PUB_SEEN_KEYS.agenda, nowIso);
-    if (onBerita) localStorage.setItem(PUB_SEEN_KEYS.berita, nowIso);
-    if (onArtikel) localStorage.setItem(PUB_SEEN_KEYS.artikel, nowIso);
+    if (onAgenda) {
+      if (latestPublicDates.agenda) {
+        markPublicCategorySeen(PUB_SEEN_KEYS.agenda, latestPublicDates.agenda);
+      } else if (!hasLoadedPublicDatesRef.current) {
+        visitedWhileLoadingRef.current.agenda = true;
+      }
+    }
+    if (onBerita) {
+      if (latestPublicDates.berita) {
+        markPublicCategorySeen(PUB_SEEN_KEYS.berita, latestPublicDates.berita);
+      } else if (!hasLoadedPublicDatesRef.current) {
+        visitedWhileLoadingRef.current.berita = true;
+      }
+    }
+    if (onArtikel) {
+      if (latestPublicDates.artikel) {
+        markPublicCategorySeen(PUB_SEEN_KEYS.artikel, latestPublicDates.artikel);
+      } else if (!hasLoadedPublicDatesRef.current) {
+        visitedWhileLoadingRef.current.artikel = true;
+      }
+    }
 
     setPublicNewFlags({
       agenda: !onAgenda && isFreshUnseenTimestamp(latestPublicDates.agenda, PUB_SEEN_KEYS.agenda),

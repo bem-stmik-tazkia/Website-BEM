@@ -3,7 +3,7 @@
 import { createClient } from "@/utils/supabase/server";
 import { getServiceRoleClient } from "@/lib/auth";
 import { notifyArticleWithdrawn } from "@/actions/telegram-notifications";
-import { revalidatePath } from "next/cache";
+import { revalidateArtikelCaches } from "@/lib/cache-revalidation";
 
 /**
  * Menarik artikel (baik berstatus 'pending' antrean moderasi maupun 'published' yang sedang tayang)
@@ -84,15 +84,7 @@ export async function withdrawArticleSubmission(articleId: string) {
 
     if (updateSuccess) {
       // Revalidasi cache halaman artikel publik & detail jika sebelumnya berstatus tayang
-      try {
-        revalidatePath("/artikel");
-        revalidatePath("/dashboard/artikel");
-        if (article.slug) {
-          revalidatePath(`/artikel/${article.slug}`);
-        }
-      } catch (revErr) {
-        console.warn("[withdrawArticleSubmission] Revalidation warning:", revErr);
-      }
+      revalidateArtikelCaches({ slug: article.slug });
 
       // Jika sebelumnya berstatus tayang, tutup revisi pending di tabel article_revisions agar tidak menggantung di antrean admin
       if (wasPublished) {

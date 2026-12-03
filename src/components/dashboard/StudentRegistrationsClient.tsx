@@ -20,6 +20,7 @@ import {
 import { createClient } from "@/utils/supabase/client";
 import { markStudentCategoryReadFromClient } from "@/lib/student-notifications";
 import { useTranslatedList } from "@/hooks/useTranslatedContent";
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 import type { StudentRegistrationRecord } from "@/lib/student-dashboard";
 import type { CertificateRecord } from "@/types/certificate";
 import CertificatePreviewModal from "@/components/certificates/CertificatePreviewModal";
@@ -91,6 +92,10 @@ export default function StudentRegistrationsClient({
       supabase.removeChannel(channel);
     };
   }, [supabase, userId, router]);
+
+  useVisibilityRefresh(() => {
+    router.refresh();
+  }, { minGapMs: 10_000, intervalMs: 45_000 });
 
   // Sembunyikan riwayat "Ditolak" yang sudah digantikan oleh pengajuan ulang aktif / lebih baru
   // agar tampilan dashboard mahasiswa tetap bersih (audit trail tetap tersimpan di database).

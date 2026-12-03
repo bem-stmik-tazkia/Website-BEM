@@ -3,11 +3,11 @@ import Link from "next/link";
 import { createClient } from "@/utils/supabase/server";
 import { requireAdmin } from "@/lib/auth";
 import { FiPlus, FiEdit2, FiEye, FiEyeOff } from "react-icons/fi";
-import { revalidatePath, revalidateTag } from "next/cache";
 import DeleteBeritaButton from "./DeleteBeritaButton";
 import BroadcastBeritaButton from "./BroadcastBeritaButton";
 import TelegramBeritaWidget from "./TelegramBeritaWidget";
 import RealtimeRefresher from "@/components/RealtimeRefresher";
+import { revalidateBeritaCaches } from "@/lib/cache-revalidation";
 
 export const revalidate = 0;
 
@@ -19,9 +19,7 @@ async function handleDelete(formData: FormData) {
     const { error } = await supabase.from("berita").delete().eq("id", id);
     if (error) throw new Error(error.message);
 
-    revalidatePath("/admin/berita");
-    revalidatePath("/berita");
-    revalidateTag("berita", "max");
+    revalidateBeritaCaches({ fromServerAction: true });
   }
 }
 
@@ -32,9 +30,7 @@ async function handleTogglePublish(formData: FormData) {
   const currentStatus = formData.get("is_published") === "true";
   if (id) {
     await supabase.from("berita").update({ is_published: !currentStatus }).eq("id", id);
-    revalidatePath("/admin/berita");
-    revalidatePath("/berita");
-    revalidateTag("berita", "max");
+    revalidateBeritaCaches({ fromServerAction: true });
   }
 }
 

@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/Toast";
 import FormBuilder from "./FormBuilder";
 import { createClient } from "@/utils/supabase/client";
 import { compressImage } from "@/lib/imageCompression";
+import { clearPublicLatestDatesCache } from "@/lib/public-update-cache";
 import {
   combineDeadlineWib,
   combineRegistrationOpenWib,
@@ -724,6 +725,7 @@ export default function KegiatanFormPage() {
       const draftKey = `kegiatan_draft_${draftScope}`;
       localStorage.removeItem(draftKey);
       sessionStorage.removeItem(`kegiatan_form_session_${draftKey}`);
+      clearPublicLatestDatesCache();
 
       if (saveRes.discord?.ok) {
         success("Data kegiatan berhasil disimpan & disiarkan ke Discord #Pengumuman!");

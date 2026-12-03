@@ -17,6 +17,7 @@ import {
   FiX,
 } from "react-icons/fi";
 import { motion, AnimatePresence } from "framer-motion";
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 import {
   clearAllStudentNotifs,
   computeStudentUnreadCounts,
@@ -196,7 +197,7 @@ export default function StudentNotificationBell({
   const [open, setOpen] = useState(false);
   const [animating, setAnimating] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const prevCountRef = useRef(0);
+  const prevCountRef = useRef<number | null>(null);
 
   const syncPrefsFromStorage = useCallback(() => {
     setPrefs(readStudentNotifPrefs());
@@ -213,7 +214,7 @@ export default function StudentNotificationBell({
       const nextPrefs = readStudentNotifPrefs();
       const counts = computeStudentUnreadCounts(list, nextPrefs);
 
-      if (counts.total > prevCountRef.current && prevCountRef.current !== 0) {
+      if (prevCountRef.current !== null && counts.total > prevCountRef.current) {
         setAnimating(true);
         setTimeout(() => setAnimating(false), 1000);
       }
@@ -284,6 +285,8 @@ export default function StudentNotificationBell({
       window.removeEventListener(STUDENT_NOTIF_UPDATED_EVENT, handlePrefsSync);
     };
   }, [supabase, fetchNotifications, syncPrefsFromStorage]);
+
+  useVisibilityRefresh(fetchNotifications, { minGapMs: 5_000, intervalMs: 45_000 });
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {

@@ -6,6 +6,7 @@ import { FiPlus, FiEdit2, FiCalendar, FiCheckCircle, FiXCircle, FiUsers, FiAward
 import { revalidatePath } from "next/cache";
 import DeleteButton from "./DeleteButton";
 import BroadcastKegiatanButton from "./BroadcastKegiatanButton";
+import RealtimeRefresher from "@/components/RealtimeRefresher";
 import { formatDateToIndo, formatDeadlineWib } from "@/utils/dateFormatter";
 import {
   getRegistrationWindowStatus,
@@ -84,6 +85,7 @@ export default async function KegiatanAdminPage({
 
   return (
     <div className="space-y-6">
+      <RealtimeRefresher tables={["agendas", "volunteer_applications"]} />
       {/* Header Row */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>

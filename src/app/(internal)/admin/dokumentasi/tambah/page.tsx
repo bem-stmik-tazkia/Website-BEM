@@ -9,6 +9,7 @@ import { SiDiscord } from "react-icons/si";
 import { saveKegiatan } from "@/app/(internal)/admin/kegiatan/actions";
 import { createClient } from "@/utils/supabase/client";
 import { compressImage } from "@/lib/imageCompression";
+import { clearPublicLatestDatesCache } from "@/lib/public-update-cache";
 
 const CATEGORIES = ["Event", "Sosial", "Internal", "Seminar", "Galeri", "Lainnya"];
 
@@ -320,6 +321,7 @@ export default function TambahDokumentasiPage() {
       }
 
       localStorage.removeItem(draftKey);
+      clearPublicLatestDatesCache();
       if (saveRes.discord?.ok) {
         toast("Dokumentasi berhasil disimpan & disiarkan ke Discord #Pengumuman!", "success");
       } else if (saveRes.discord && !saveRes.discord.ok) {

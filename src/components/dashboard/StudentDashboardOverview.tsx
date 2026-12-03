@@ -19,6 +19,7 @@ import {
 } from "react-icons/fi";
 import { createClient } from "@/utils/supabase/client";
 import { useTranslatedList } from "@/hooks/useTranslatedContent";
+import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 import type {
   StudentArticleSummary,
   StudentDashboardUser,
@@ -99,6 +100,10 @@ export default function StudentDashboardOverview({
       supabase.removeChannel(channel);
     };
   }, [supabase, user.id, router]);
+
+  useVisibilityRefresh(() => {
+    router.refresh();
+  }, { minGapMs: 10_000, intervalMs: 45_000 });
 
   const pendingCount = registrations.filter((r) => r.status === "pending").length;
   const acceptedCount = registrations.filter((r) => r.status === "accepted").length;

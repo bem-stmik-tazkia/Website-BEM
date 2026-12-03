@@ -24,6 +24,8 @@ import { ArticleItem } from "./ArticleCard";
 import UnsavedChangesModal from "./UnsavedChangesModal";
 import { notifyArticleSubmitted, notifyArticleModerated } from "@/actions/telegram-notifications";
 import { notifyDiscordArticlePublished } from "@/actions/discord-notifications";
+import { revalidateArtikelModerationAction } from "@/app/(internal)/admin/artikel/actions";
+import { clearPublicLatestDatesCache } from "@/lib/public-update-cache";
 import dynamic from "next/dynamic";
 import "react-quill-new/dist/quill.snow.css";
 import DOMPurify from "isomorphic-dompurify";
@@ -400,6 +402,8 @@ export default function ArticleForm({ initialData, mode }: ArticleFormProps) {
           }).catch((err) => console.warn("[Telegram] Gagal kirim notif pengajuan:", err));
         } else if (effectiveStatus === "published" && initialData.status !== "published") {
           const finalSlug = slug.trim() || initialData.slug;
+          await revalidateArtikelModerationAction(finalSlug).catch(() => {});
+          clearPublicLatestDatesCache();
           notifyArticleModerated({
             title: title.trim(),
             action: "approved",
@@ -459,6 +463,8 @@ export default function ArticleForm({ initialData, mode }: ArticleFormProps) {
             slug: finalSlug,
           }).catch((err) => console.warn("[Telegram] Gagal kirim notif pengajuan baru:", err));
         } else if (effectiveStatus === "published") {
+          await revalidateArtikelModerationAction(finalSlug).catch(() => {});
+          clearPublicLatestDatesCache();
           notifyArticleModerated({
             title: title.trim(),
             action: "approved",

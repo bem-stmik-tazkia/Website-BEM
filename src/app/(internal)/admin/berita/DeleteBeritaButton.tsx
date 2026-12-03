@@ -4,6 +4,7 @@ import { FiTrash2, FiAlertTriangle, FiX } from "react-icons/fi";
 import { motion, AnimatePresence } from "framer-motion";
 import { useToast } from "@/components/ui/Toast";
 import { useTransition } from "react";
+import { clearPublicLatestDatesCache } from "@/lib/public-update-cache";
 
 export default function DeleteBeritaButton({ id, action }: { id: string, action: (formData: FormData) => Promise<void> }) {
   const [showModal, setShowModal] = useState(false);
@@ -16,6 +17,7 @@ export default function DeleteBeritaButton({ id, action }: { id: string, action:
         const formData = new FormData();
         formData.append("id", id);
         await action(formData);
+        clearPublicLatestDatesCache();
         toast("Berita berhasil dihapus!", "success");
         setShowModal(false);
       } catch (error) {

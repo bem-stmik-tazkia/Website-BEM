@@ -3,6 +3,7 @@ import { createClient } from "@/utils/supabase/server";
 import { getServiceRoleClient } from "@/lib/auth";
 import { isDeadlinePassedJakarta } from "@/lib/registration-validation";
 import AdminDashboardClient from "./AdminDashboardClient";
+import RealtimeRefresher from "@/components/RealtimeRefresher";
 
 export const revalidate = 0; // Disable static caching for admin
 
@@ -200,19 +201,25 @@ export default async function AdminDashboardPage() {
   });
 
   return (
-    <AdminDashboardClient
-      bCount={bCount}
-      activeAgendaCount={activeAgendaCount}
-      endedAgendaCount={endedAgendaCount}
-      totalAgendaCount={totalAgendaCount}
-      publishedArticlesCount={pArtsCount}
-      pendingArticlesCount={pendArtsCount}
-      totalArticlesCount={tArtsCount}
-      topBerita={topBeritaData}
-      monthlyUploadData={monthlyUploadData}
-      visitorData={visitorData}
-      latestBerita={latestBerita}
-      daysSinceLastBerita={daysSinceLastBerita}
-    />
+    <>
+      <RealtimeRefresher
+        tables={["berita", "articles", "agendas", "volunteer_applications"]}
+        debounceMs={800}
+      />
+      <AdminDashboardClient
+        bCount={bCount}
+        activeAgendaCount={activeAgendaCount}
+        endedAgendaCount={endedAgendaCount}
+        totalAgendaCount={totalAgendaCount}
+        publishedArticlesCount={pArtsCount}
+        pendingArticlesCount={pendArtsCount}
+        totalArticlesCount={tArtsCount}
+        topBerita={topBeritaData}
+        monthlyUploadData={monthlyUploadData}
+        visitorData={visitorData}
+        latestBerita={latestBerita}
+        daysSinceLastBerita={daysSinceLastBerita}
+      />
+    </>
   );
 }

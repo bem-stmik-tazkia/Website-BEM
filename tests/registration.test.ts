@@ -10,6 +10,7 @@ import {
   getRegistrationImagePreviewUrl,
   getSafeHttpsUrl,
   groupAgendaItems,
+  isInAppBrowser,
   isMissingColumnError,
   isOwnRegistrationStorageUrl,
   isRegistrationPrivatePath,
@@ -1221,4 +1222,11 @@ test("resolveSlotAllocation enforces mandatory class slot first, extra slots, mi
     }),
     { kind: "wajib", bucket: "wajib:2024:TI", angkatan: "2024", jurusan: "TI" }
   );
+});
+
+test("isInAppBrowser detects embedded WebViews while ignoring standard Chrome/Safari", () => {
+  assert.equal(isInAppBrowser("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 WhatsApp/2.24.1"), true);
+  assert.equal(isInAppBrowser("Mozilla/5.0 Instagram 320.0.0 Android"), true);
+  assert.equal(isInAppBrowser("Mozilla/5.0 (Linux; Android 14) Chrome/120.0.0.0 Mobile Safari/537.36"), false);
+  assert.equal(isInAppBrowser(""), false);
 });

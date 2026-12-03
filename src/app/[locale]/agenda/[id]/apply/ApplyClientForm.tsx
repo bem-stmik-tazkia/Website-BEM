@@ -45,6 +45,7 @@ import {
   getRepeaterSubFields,
   getSafeHttpsUrl,
   groupAgendaItems,
+  isInAppBrowser,
   isRegistrationPrivatePath,
   isRepeaterRowEmpty,
   localizeVariantLabel,
@@ -378,7 +379,12 @@ export default function ApplyClientForm({
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileFailed, setTurnstileFailed] = useState(false);
   const [turnstileKey, setTurnstileKey] = useState(0);
+  const [inAppBrowser, setInAppBrowser] = useState(false);
   const turnstileRef = useRef<any>(null);
+
+  useEffect(() => {
+    setInAppBrowser(isInAppBrowser(navigator.userAgent || ""));
+  }, []);
   const turnstileOptions = useMemo(
     () => ({
       theme: "light" as const,
@@ -1004,6 +1010,9 @@ export default function ApplyClientForm({
 
     if (!turnstileToken) {
       showErrorToast(t("errCaptchaRequired"));
+      document
+        .getElementById("turnstile-wrapper")
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
 
@@ -1667,6 +1676,12 @@ export default function ApplyClientForm({
 
         {/* BODY */}
         <div className="p-4 sm:p-6 md:p-8">
+          {inAppBrowser && (
+            <div className="mb-4 flex items-center gap-2 rounded-xl bg-amber-50/90 border border-amber-200 px-3.5 py-2 text-xs text-amber-900 leading-snug">
+              <FiExternalLink size={14} className="shrink-0 text-amber-700" aria-hidden="true" />
+              <span>{t("inAppBrowserHint")}</span>
+            </div>
+          )}
           {isNotYetOpen ? (
             <div className="bg-amber-50 text-amber-800 p-6 rounded-xl border border-amber-200 flex flex-col items-center text-center">
               <FiClock size={32} className="mb-3" />
@@ -2396,7 +2411,10 @@ export default function ApplyClientForm({
               )}
 
               {/* Cloudflare Turnstile Captcha */}
-              <div className="flex flex-col items-center justify-center w-full my-4 gap-2">
+              <div
+                id="turnstile-wrapper"
+                className="flex flex-col items-center justify-center w-full my-4 gap-2"
+              >
                 <div className="flex justify-center w-full min-h-[65px] overflow-x-auto">
                   <Turnstile
                     key={turnstileKey}
@@ -2411,11 +2429,8 @@ export default function ApplyClientForm({
                 </div>
                 {turnstileFailed && (
                   <div className="flex flex-col items-center gap-1.5 text-center max-w-md px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30">
-                    <p className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
-                      {t("errCaptchaLoad")}.{" "}
-                      {locale === "en"
-                        ? "Tap Retry below (your form data is safe), or temporarily disable AdBlocker/VPN."
-                        : "Klik Muat Ulang di bawah (data isianmu tetap aman), atau nonaktifkan sementara AdBlocker/VPN."}
+                    <p className="text-xs text-amber-700 leading-relaxed">
+                      {t("errCaptchaLoad")}. {t("errCaptchaLoadHint")}
                     </p>
                     <button
                       type="button"
@@ -2423,7 +2438,7 @@ export default function ApplyClientForm({
                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-primary text-white hover:bg-primary/90 transition-colors cursor-pointer"
                     >
                       <FiRefreshCw className="w-3.5 h-3.5" />
-                      {locale === "en" ? "Retry Verification" : "Muat Ulang Verifikasi"}
+                      {t("retryVerificationBtn")}
                     </button>
                   </div>
                 )}
@@ -2439,8 +2454,11 @@ export default function ApplyClientForm({
                 )}
                 <button
                   type="submit"
-                  disabled={isSubmitting || !hasConfiguredQuestions || !turnstileToken}
-                  className="w-full sm:w-auto sm:ml-auto bg-primary text-white font-bold px-8 py-3.5 rounded-xl hover:bg-primary/90 transition-all hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  disabled={isSubmitting || !hasConfiguredQuestions}
+                  aria-disabled={isSubmitting || !hasConfiguredQuestions || !turnstileToken}
+                  className={`w-full sm:w-auto sm:ml-auto bg-primary text-white font-bold px-8 py-3.5 rounded-xl hover:bg-primary/90 transition-all hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 ${
+                    !turnstileToken && !isSubmitting ? "opacity-80" : ""
+                  }`}
                 >
                   {isSubmitting ? (
                     <>

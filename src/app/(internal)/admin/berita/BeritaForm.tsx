@@ -8,6 +8,7 @@ import { FiArrowLeft, FiSave, FiAlertCircle, FiRefreshCw } from "react-icons/fi"
 import { SiDiscord } from "react-icons/si";
 import { motion, AnimatePresence } from "framer-motion";
 import ImageUpload from "@/components/ui/ImageUpload";
+import { clearPublicLatestDatesCache } from "@/lib/public-update-cache";
 import dynamic from "next/dynamic";
 import "react-quill-new/dist/quill.snow.css";
 
@@ -206,6 +207,7 @@ export default function BeritaForm({ initialData = null }: { initialData?: any }
       }
 
       if (!initialData) localStorage.removeItem("berita_draft");
+      clearPublicLatestDatesCache();
       setIsDirty(false);
 
       const channelLabel = responseData.discord?.channel === "pengumuman" ? "#Pengumuman" : "#Berita";
