@@ -40,6 +40,7 @@ import {
   isRegistrationNotYetOpenJakarta,
   isRegistrationWindowValid,
   sanitizeFormFields,
+  validateAdminEditedResponses,
   validateItemSelection,
   validateMultiItemRegistrationResponses,
   validateRegistrationResponses,
@@ -1229,4 +1230,61 @@ test("isInAppBrowser detects embedded WebViews while ignoring standard Chrome/Sa
   assert.equal(isInAppBrowser("Mozilla/5.0 Instagram 320.0.0 Android"), true);
   assert.equal(isInAppBrowser("Mozilla/5.0 (Linux; Android 14) Chrome/120.0.0.0 Mobile Safari/537.36"), false);
   assert.equal(isInAppBrowser(""), false);
+});
+
+test("validateAdminEditedResponses preserves locked slot & image fields while validating editable answers", () => {
+  const schemaFields: DynamicFormField[] = [
+    { id: "nama", type: "text", label: "Nama", required: true },
+    { id: "email", type: "email", label: "Email", required: true },
+    { id: "doc", type: "file", label: "Berkas", required: false },
+    { id: "bukti", type: "image", label: "Bukti Bayar", required: true },
+    {
+      id: "anggota",
+      type: "repeater",
+      label: "Anggota Tim",
+      required: true,
+      sub_fields: [{ key: "nama", label: "Nama Anggota", type: "text", required: true }],
+    },
+  ];
+  const existing = {
+    nama: "Wildn",
+    email: "wildan@student.stmik.tazkia.ac.id",
+    doc: "https://drive.google.com/file/d/old",
+    bukti: "pendaftaran/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/proof.jpg",
+    anggota: JSON.stringify([{ nama: "Raka" }]),
+    __slot_angkatan: "2025",
+    __slot_jurusan: "TI",
+    legacy_old_key: "nilai lama",
+  };
+
+  const ok = validateAdminEditedResponses({
+    schemaFields,
+    existingResponses: existing,
+    editedResponses: {
+      nama: "Wildan Pratama",
+      email: "wildan@student.stmik.tazkia.ac.id",
+      doc: "https://drive.google.com/file/d/new",
+      bukti: "https://evil.example/hijack.jpg",
+      __slot_angkatan: "2023",
+      anggota: JSON.stringify([{ nama: "Raka Ramadhan" }, { nama: "Bagas" }]),
+    },
+  });
+  assert.equal(ok.valid, true);
+  if (ok.valid) {
+    assert.equal(ok.mergedResponses.nama, "Wildan Pratama");
+    assert.equal(ok.mergedResponses.doc, "https://drive.google.com/file/d/new");
+    // Private image path, slot key, and legacy key stay preserved
+    assert.equal(ok.mergedResponses.bukti, existing.bukti);
+    assert.equal(ok.mergedResponses.__slot_angkatan, "2025");
+    assert.equal(ok.mergedResponses.legacy_old_key, "nilai lama");
+    // Follows schema order (same as validateRegistrationResponses): first file/image URL becomes portofolio_url
+    assert.equal(ok.extractedPortofolioUrl, "https://drive.google.com/file/d/new");
+  }
+
+  const badEmail = validateAdminEditedResponses({
+    schemaFields,
+    existingResponses: existing,
+    editedResponses: { email: "bukan-email" },
+  });
+  assert.equal(badEmail.valid, false);
 });

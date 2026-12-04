@@ -1,8 +1,10 @@
 import "server-only";
 import { createClient } from "@/utils/supabase/server";
 import { getServiceRoleClient } from "@/lib/auth";
-import type { ApplicationStatus } from "@/types/agenda";
+import type { ApplicationStatus, DynamicFormField } from "@/types/agenda";
 import type { CertificateRecord } from "@/types/certificate";
+import { isAnswerableFormField } from "@/lib/registration-validation";
+import { isSlotRuleFieldId } from "@/lib/slot-quota";
 
 export interface StudentRegistrationRecord {
   id: string;
@@ -11,8 +13,11 @@ export interface StudentRegistrationRecord {
   item_name: string | null;
   status: ApplicationStatus;
   rejection_reason?: string | null;
+  reviewed_at?: string | null;
   applicant_email: string | null;
   created_at: string;
+  responses?: Record<string, string>;
+  fields?: DynamicFormField[];
   agenda: {
     id: string;
     slug: string | null;
@@ -95,7 +100,9 @@ export async function getStudentDashboardData(): Promise<{
     const [appsRes, articlesRes, certsRes] = await Promise.all([
       service
         .from("volunteer_applications")
-        .select("id, agenda_id, item_id, item_name, status, rejection_reason, applicant_email, created_at")
+        .select(
+          "id, agenda_id, item_id, item_name, status, rejection_reason, reviewed_at, applicant_email, created_at, responses"
+        )
         .eq("user_id", user.id)
         .order("created_at", { ascending: false }),
       supabase
@@ -121,34 +128,105 @@ export async function getStudentDashboardData(): Promise<{
       const agendaIds = Array.from(
         new Set(appsRes.data.map((r: any) => r.agenda_id).filter(Boolean))
       );
+      const itemIds = Array.from(
+        new Set(appsRes.data.map((r: any) => r.item_id).filter(Boolean))
+      );
 
-      let agendaMap = new Map<string, StudentRegistrationRecord["agenda"]>();
-      if (agendaIds.length > 0) {
-        const { data: agendasData } = await service
-          .from("agendas")
-          .select("id, slug, title, type, date, end_date, time_range, location, image_url, category, deadline")
-          .in("id", agendaIds);
-        if (Array.isArray(agendasData)) {
-          agendaMap = new Map(agendasData.map((ag: any) => [ag.id, ag]));
-        }
+      let agendaMap = new Map<
+        string,
+        NonNullable<StudentRegistrationRecord["agenda"]> & { form_schema?: DynamicFormField[] | null }
+      >();
+      let itemExtraMap = new Map<string, DynamicFormField[]>();
+
+      const [agendasRes, itemsRes] = await Promise.all([
+        agendaIds.length > 0
+          ? service
+              .from("agendas")
+              .select(
+                "id, slug, title, type, date, end_date, time_range, location, image_url, category, deadline, form_schema"
+              )
+              .in("id", agendaIds)
+          : Promise.resolve({ data: null }),
+        itemIds.length > 0
+          ? service
+              .from("agenda_items")
+              .select("id, extra_fields")
+              .in("id", itemIds)
+          : Promise.resolve({ data: null }),
+      ]);
+
+      if (Array.isArray(agendasRes.data)) {
+        agendaMap = new Map(agendasRes.data.map((ag: any) => [ag.id, ag]));
+      }
+      if (Array.isArray(itemsRes.data)) {
+        itemExtraMap = new Map(
+          itemsRes.data.map((it: any) => [
+            it.id,
+            Array.isArray(it.extra_fields) ? (it.extra_fields as DynamicFormField[]) : [],
+          ])
+        );
       }
 
-      registrations = appsRes.data.map((row: any) => ({
-        id: row.id,
-        agenda_id: row.agenda_id,
-        item_id: row.item_id || null,
-        item_name: row.item_name || null,
-        status:
-          row.status === "rejected"
-            ? "rejected"
-            : row.status === "pending"
-              ? "pending"
-              : "accepted",
-        rejection_reason: row.rejection_reason || null,
-        applicant_email: row.applicant_email || null,
-        created_at: row.created_at,
-        agenda: agendaMap.get(row.agenda_id) || null,
-      }));
+      registrations = appsRes.data.map((row: any) => {
+        const rawAgenda = agendaMap.get(row.agenda_id) || null;
+        const commonFields = Array.isArray(rawAgenda?.form_schema)
+          ? rawAgenda.form_schema.filter(
+              (f) => isAnswerableFormField(f) && !isSlotRuleFieldId(f.id)
+            )
+          : [];
+        const itemExtras = row.item_id
+          ? (itemExtraMap.get(row.item_id) || []).filter(
+              (ef) => isAnswerableFormField(ef) && !isSlotRuleFieldId(ef.id)
+            )
+          : [];
+
+        const cleanResponses: Record<string, string> = {};
+        if (row.responses && typeof row.responses === "object") {
+          for (const [k, v] of Object.entries(row.responses as Record<string, unknown>)) {
+            if (typeof v === "string") {
+              cleanResponses[k] = v;
+            } else if (v !== null && v !== undefined) {
+              cleanResponses[k] = String(v);
+            }
+          }
+        }
+
+        const agendaSummary: StudentRegistrationRecord["agenda"] = rawAgenda
+          ? {
+              id: rawAgenda.id,
+              slug: rawAgenda.slug,
+              title: rawAgenda.title,
+              type: rawAgenda.type,
+              date: rawAgenda.date,
+              end_date: rawAgenda.end_date,
+              time_range: rawAgenda.time_range,
+              location: rawAgenda.location,
+              image_url: rawAgenda.image_url,
+              category: rawAgenda.category,
+              deadline: rawAgenda.deadline,
+            }
+          : null;
+
+        return {
+          id: row.id,
+          agenda_id: row.agenda_id,
+          item_id: row.item_id || null,
+          item_name: row.item_name || null,
+          status:
+            row.status === "rejected"
+              ? "rejected"
+              : row.status === "pending"
+                ? "pending"
+                : "accepted",
+          rejection_reason: row.rejection_reason || null,
+          reviewed_at: row.reviewed_at || null,
+          applicant_email: row.applicant_email || null,
+          created_at: row.created_at,
+          responses: cleanResponses,
+          fields: [...commonFields, ...itemExtras],
+          agenda: agendaSummary,
+        };
+      });
     }
   } catch (err) {
     console.warn("[student-dashboard] Error loading dashboard data:", err);

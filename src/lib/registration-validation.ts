@@ -11,6 +11,7 @@ import {
   parseRepeaterValue,
 } from "./registration-utils";
 import { getPublicApiMessage, type PublicLocale } from "./public-api-i18n";
+import { isSlotRuleFieldId } from "./slot-quota";
 
 export const ALLOWED_ROOT_DOMAINS = [
   "drive.google.com",
@@ -757,6 +758,69 @@ export function validateMultiItemRegistrationResponses(params: {
     extractedPortofolioUrl,
     mergedFieldsForSummary,
   };
+}
+
+/**
+ * Validates admin edits to an existing registration's `responses`:
+ * - Updates only editable answerable schema fields (never overwrites slot rule keys, private image paths, or legacy entries).
+ * - Re-computes `portofolio_url` cleanly from private image or allowed file link answers.
+ */
+export function validateAdminEditedResponses(params: {
+  schemaFields: DynamicFormField[];
+  existingResponses: Record<string, string>;
+  editedResponses: Record<string, string>;
+  locale?: PublicLocale | string | null;
+}):
+  | { valid: true; mergedResponses: Record<string, string>; extractedPortofolioUrl: string | null }
+  | { valid: false; error: string } {
+  const { schemaFields, existingResponses, editedResponses, locale = "id" } = params;
+  const mergedResponses: Record<string, string> = {};
+
+  for (const [k, v] of Object.entries(existingResponses || {})) {
+    if (typeof v === "string") {
+      mergedResponses[k] = v;
+    }
+  }
+
+  let extractedPortofolioUrl: string | null = null;
+
+  for (const field of schemaFields.filter(isAnswerableFormField)) {
+    if (isSlotRuleFieldId(field.id) || field.type === "image") {
+      const existingVal = mergedResponses[field.id];
+      if (!extractedPortofolioUrl && typeof existingVal === "string" && isRegistrationPrivatePath(existingVal)) {
+        extractedPortofolioUrl = existingVal.slice(0, 500);
+      }
+      continue;
+    }
+
+    if (!(field.id in editedResponses)) {
+      const existingVal = mergedResponses[field.id];
+      if (field.type === "file" && typeof existingVal === "string" && existingVal.trim() && !extractedPortofolioUrl) {
+        extractedPortofolioUrl = existingVal.trim().slice(0, 500);
+      }
+      continue;
+    }
+
+    const check = validateSingleFieldValue(
+      field,
+      editedResponses[field.id],
+      undefined,
+      locale
+    );
+    if (!check.valid) return check;
+
+    if (check.value) {
+      mergedResponses[field.id] = check.value;
+    } else {
+      delete mergedResponses[field.id];
+    }
+
+    if (check.portofolioUrl && !extractedPortofolioUrl) {
+      extractedPortofolioUrl = check.portofolioUrl;
+    }
+  }
+
+  return { valid: true, mergedResponses, extractedPortofolioUrl };
 }
 
 /**

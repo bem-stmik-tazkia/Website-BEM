@@ -12,6 +12,10 @@ import {
   FiCheckCircle,
   FiClock,
   FiDownload,
+  FiExternalLink,
+  FiEye,
+  FiImage,
+  FiLock,
   FiRefreshCw,
   FiSearch,
   FiX,
@@ -24,6 +28,16 @@ import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 import type { StudentRegistrationRecord } from "@/lib/student-dashboard";
 import type { CertificateRecord } from "@/types/certificate";
 import CertificatePreviewModal from "@/components/certificates/CertificatePreviewModal";
+import { getOwnRegistrationSignedUrls } from "@/app/[locale]/dashboard/kegiatan/actions";
+import {
+  getRegistrationImagePreviewUrl,
+  getRepeaterSubFields,
+  getSafeHttpsUrl,
+  isRegistrationPrivatePath,
+  isRepeaterRowEmpty,
+  parseRepeaterValue,
+} from "@/lib/registration-utils";
+import { SLOT_ANGKATAN_FIELD_ID, SLOT_JURUSAN_FIELD_ID } from "@/lib/slot-quota";
 import {
   dedupeCategoryLabel,
   getDefaultPosterBgClass,
@@ -42,6 +56,19 @@ function formatShortDate(dateStr: string | null | undefined, locale: string): st
     day: "numeric",
     month: "short",
     year: "numeric",
+  });
+}
+
+function formatDateTimeShort(dateStr: string | null | undefined, locale: string): string {
+  if (!dateStr) return "-";
+  const parsed = new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleString(locale, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
   });
 }
 
@@ -69,6 +96,65 @@ export default function StudentRegistrationsClient({
     reason: string;
     reapplyHref?: string | null;
   } | null>(null);
+  const [activeDetailModal, setActiveDetailModal] = useState<{
+    reg: StudentRegistrationRecord;
+    displayTitle: string;
+    detailHref: string;
+    reapplyHref: string | null;
+  } | null>(null);
+  const [ownSignedUrls, setOwnSignedUrls] = useState<Record<string, string>>({});
+  const [loadingOwnPhotos, setLoadingOwnPhotos] = useState(false);
+
+  const rawDetailFields = useMemo(
+    () =>
+      (activeDetailModal?.reg.fields || []).map((f) => ({
+        ...f,
+        _tid: `${activeDetailModal?.reg.agenda_id}_${f.id}`,
+      })),
+    [activeDetailModal]
+  );
+
+  const { data: translatedDetailFields } = useTranslatedList(
+    rawDetailFields,
+    "agenda_form_fields",
+    locale,
+    ["label"],
+    "_tid"
+  );
+
+  useEffect(() => {
+    if (!activeDetailModal) {
+      setOwnSignedUrls({});
+      setLoadingOwnPhotos(false);
+      return;
+    }
+    const resp = activeDetailModal.reg.responses || {};
+    const privatePaths = Object.values(resp).filter((v): v is string =>
+      isRegistrationPrivatePath(v)
+    );
+    if (privatePaths.length === 0) {
+      setOwnSignedUrls({});
+      setLoadingOwnPhotos(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingOwnPhotos(true);
+    getOwnRegistrationSignedUrls(activeDetailModal.reg.agenda_id, privatePaths)
+      .then((urls) => {
+        if (!cancelled) setOwnSignedUrls(urls);
+      })
+      .catch(() => {
+        if (!cancelled) setOwnSignedUrls({});
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingOwnPhotos(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDetailModal]);
 
   // Tandai notifikasi pendaftaran terbaca saat halaman dibuka & listen realtime
   useEffect(() => {
@@ -483,13 +569,21 @@ export default function StudentRegistrationsClient({
                           <span>{t.has("reapplyBtn") ? t("reapplyBtn") : "Daftar Ulang"}</span>
                         </Link>
                       )}
-                      <Link
-                        href={detailHref}
-                        className="flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl bg-surface-variant/40 hover:bg-primary hover:text-white text-on-surface text-xs font-bold transition-colors"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveDetailModal({
+                            reg,
+                            displayTitle,
+                            detailHref,
+                            reapplyHref,
+                          })
+                        }
+                        className="flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl bg-surface-variant/40 hover:bg-primary hover:text-white text-on-surface text-xs font-bold transition-colors cursor-pointer"
                       >
+                        <FiEye size={13} className="shrink-0" />
                         <span>{t("viewDetailBtn")}</span>
-                        <FiArrowRight size={12} className="shrink-0" />
-                      </Link>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -567,6 +661,350 @@ export default function StudentRegistrationsClient({
           </div>
         </div>
       )}
+
+      {activeDetailModal && (() => {
+        const { reg, displayTitle, detailHref, reapplyHref } = activeDetailModal;
+        const responses = reg.responses || {};
+        const detailFields = translatedDetailFields.length > 0
+          ? translatedDetailFields
+          : reg.fields || [];
+        const isAcc = reg.status === "accepted";
+        const isRej = reg.status === "rejected";
+        const slotAngkatan = (responses[SLOT_ANGKATAN_FIELD_ID] || "").trim();
+        const slotJurusan = (responses[SLOT_JURUSAN_FIELD_ID] || "").trim();
+        const knownIds = new Set(detailFields.map((f) => f.id));
+        const legacyEntries = Object.entries(responses).filter(
+          ([k, v]) =>
+            !knownIds.has(k) &&
+            k !== SLOT_ANGKATAN_FIELD_ID &&
+            k !== SLOT_JURUSAN_FIELD_ID &&
+            String(v ?? "").trim().length > 0
+        );
+
+        return (
+          <div
+            className="fixed inset-0 z-[75] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+            onClick={() => setActiveDetailModal(null)}
+            dir={locale === "ar" ? "rtl" : "ltr"}
+          >
+            <div
+              className="bg-surface rounded-2xl sm:rounded-3xl max-w-xl w-full shadow-2xl border border-outline-variant/30 flex flex-col max-h-[92dvh] overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="p-4 sm:p-6 border-b border-outline-variant/20 bg-surface-variant/15 flex items-start justify-between gap-3 shrink-0">
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {reg.item_name && (
+                      <span className="px-2.5 py-0.5 rounded-lg bg-primary/10 text-primary text-xs font-bold">
+                        {reg.item_name}
+                      </span>
+                    )}
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
+                        isAcc
+                          ? "bg-emerald-100 text-emerald-700"
+                          : isRej
+                            ? "bg-rose-100 text-rose-700"
+                            : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {isAcc ? (
+                        <FiCheckCircle size={12} />
+                      ) : isRej ? (
+                        <FiXCircle size={12} />
+                      ) : (
+                        <FiClock size={12} />
+                      )}
+                      <span>
+                        {isAcc
+                          ? t("statusAccepted")
+                          : isRej
+                            ? t("statusRejected")
+                            : t("statusPending")}
+                      </span>
+                    </span>
+                  </div>
+                  <h3 className="font-extrabold text-base sm:text-lg text-on-surface leading-snug">
+                    {t.has("detailModalTitle")
+                      ? t("detailModalTitle")
+                      : "Detail Pendaftaran Saya"}
+                  </h3>
+                  <p className="text-xs text-on-surface-variant break-words font-medium">
+                    {displayTitle}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-on-surface-variant pt-0.5">
+                    <span>
+                      {t("appliedAtLabel")}:{" "}
+                      <strong className="text-on-surface">
+                        {formatDateTimeShort(reg.created_at, locale)}
+                      </strong>
+                    </span>
+                    {reg.status !== "pending" && reg.reviewed_at && (
+                      <span>
+                        • {t.has("reviewedAtLabel") ? t("reviewedAtLabel") : "Direview Pada"}:{" "}
+                        <strong className="text-on-surface">
+                          {formatDateTimeShort(reg.reviewed_at, locale)}
+                        </strong>
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveDetailModal(null)}
+                  className="p-1.5 rounded-full hover:bg-surface-variant/50 text-on-surface-variant shrink-0"
+                  aria-label={t.has("closeReasonBtn") ? t("closeReasonBtn") : "Tutup"}
+                >
+                  <FiX size={18} />
+                </button>
+              </div>
+
+              {/* Scrollable Body */}
+              <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-3.5 text-xs">
+                {isRej && reg.rejection_reason && (
+                  <div className="rounded-2xl border border-rose-200 bg-rose-50/75 p-3.5 text-rose-900 space-y-1">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-rose-700">
+                      {t.has("rejectionReasonLabel")
+                        ? t("rejectionReasonLabel")
+                        : "Alasan Penolakan"}
+                    </p>
+                    <p className="whitespace-pre-wrap break-words leading-relaxed">
+                      {reg.rejection_reason}
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-on-surface-variant">
+                    {t.has("submittedDataTitle")
+                      ? t("submittedDataTitle")
+                      : "Data yang Kamu Kirim"}
+                  </p>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-on-surface-variant">
+                    <FiLock size={11} />
+                    <span>
+                      {t.has("readOnlyBadge") ? t("readOnlyBadge") : "Hanya Baca"}
+                    </span>
+                  </span>
+                </div>
+
+                {(slotAngkatan || slotJurusan) && (
+                  <div className="p-3 rounded-2xl bg-surface-variant/15 border border-outline-variant/25 space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                      {t.has("slotInfoLabel") ? t("slotInfoLabel") : "Asal Angkatan & Jurusan"}
+                    </p>
+                    <p className="text-sm font-semibold text-on-surface">
+                      {[slotAngkatan, slotJurusan].filter(Boolean).join(" • ")}
+                    </p>
+                  </div>
+                )}
+
+                {detailFields.map((field, idx) => {
+                  const answer = responses[field.id];
+                  const safeLink = getSafeHttpsUrl(answer);
+                  const isPrivate = isRegistrationPrivatePath(answer);
+                  const isImage =
+                    Boolean(answer) &&
+                    (field.type === "image" ||
+                      isPrivate ||
+                      Boolean(getRegistrationImagePreviewUrl(answer)));
+                  const resolvedImgUrl = isPrivate
+                    ? ownSignedUrls[answer] || null
+                    : getRegistrationImagePreviewUrl(answer);
+
+                  return (
+                    <div
+                      key={field.id}
+                      className="p-3.5 rounded-2xl bg-surface-variant/15 border border-outline-variant/25 space-y-1.5"
+                    >
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                        {idx + 1}. {field.label}
+                      </p>
+
+                      {isImage ? (
+                        loadingOwnPhotos && isPrivate && !resolvedImgUrl ? (
+                          <div className="inline-flex items-center gap-2 text-xs text-on-surface-variant italic">
+                            <FiImage size={14} />
+                            <span>
+                              {t.has("loadingPhotoLabel")
+                                ? t("loadingPhotoLabel")
+                                : "Memuat foto..."}
+                            </span>
+                          </div>
+                        ) : resolvedImgUrl ? (
+                          <div className="flex flex-wrap items-center gap-3">
+                            <a
+                              href={resolvedImgUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="group relative w-20 h-20 rounded-xl overflow-hidden border border-outline-variant/40 bg-surface shrink-0"
+                            >
+                              <img
+                                src={resolvedImgUrl}
+                                alt={field.label}
+                                className="w-full h-full object-cover"
+                              />
+                            </a>
+                            <a
+                              href={resolvedImgUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 text-primary font-bold hover:bg-primary/20 transition-colors"
+                            >
+                              <FiExternalLink size={12} />
+                              <span>
+                                {t.has("openPhotoBtn") ? t("openPhotoBtn") : "Lihat Foto"}
+                              </span>
+                            </a>
+                          </div>
+                        ) : (
+                          <p className="text-xs italic text-on-surface-variant/70">
+                            {t.has("photoLoadError")
+                              ? t("photoLoadError")
+                              : "Foto belum tersedia."}
+                          </p>
+                        )
+                      ) : field.type === "file" ? (
+                        safeLink ? (
+                          <a
+                            href={safeLink.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-primary bg-primary/10 px-3 py-1.5 rounded-lg font-semibold hover:bg-primary/20 transition-colors break-all"
+                          >
+                            <span>{safeLink.href}</span>
+                            <FiExternalLink size={12} className="shrink-0" />
+                          </a>
+                        ) : (
+                          <p className="italic text-on-surface-variant/70">
+                            {answer || (t.has("emptyAnswerLabel") ? t("emptyAnswerLabel") : "Kosong")}
+                          </p>
+                        )
+                      ) : field.type === "repeater" ? (
+                        (() => {
+                          const subFields = getRepeaterSubFields(field);
+                          const parsed = parseRepeaterValue(answer);
+                          const nonEmpty = parsed
+                            ? parsed.filter((r) => !isRepeaterRowEmpty(r))
+                            : [];
+                          if (nonEmpty.length === 0) {
+                            return (
+                              <p className="text-sm text-on-surface whitespace-pre-wrap break-words">
+                                {answer && !parsed ? (
+                                  answer
+                                ) : (
+                                  <span className="italic text-xs text-on-surface-variant/70">
+                                    {t.has("emptyAnswerLabel") ? t("emptyAnswerLabel") : "Kosong"}
+                                  </span>
+                                )}
+                              </p>
+                            );
+                          }
+                          return (
+                            <div className="overflow-x-auto rounded-xl border border-outline-variant/30 bg-surface">
+                              <table className="w-full text-xs text-left border-collapse">
+                                <thead>
+                                  <tr className="bg-surface-variant/30 border-b border-outline-variant/30 text-on-surface-variant">
+                                    <th className="px-2.5 py-2 font-bold w-8">#</th>
+                                    {subFields.map((sf) => (
+                                      <th key={sf.key} className="px-2.5 py-2 font-bold whitespace-nowrap">
+                                        {sf.label}
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-outline-variant/20">
+                                  {nonEmpty.map((row, rowIdx) => (
+                                    <tr key={rowIdx}>
+                                      <td className="px-2.5 py-2 font-bold text-on-surface-variant">
+                                        {rowIdx + 1}
+                                      </td>
+                                      {subFields.map((sf) => (
+                                        <td key={sf.key} className="px-2.5 py-2 text-on-surface break-words">
+                                          {row[sf.key]?.trim() || "-"}
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        <p className="text-sm text-on-surface whitespace-pre-wrap break-words leading-relaxed">
+                          {answer || (
+                            <span className="italic text-xs text-on-surface-variant/70">
+                              {t.has("emptyAnswerLabel") ? t("emptyAnswerLabel") : "Kosong"}
+                            </span>
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {legacyEntries.map(([legacyKey, legacyVal], legIdx) => (
+                  <div
+                    key={legacyKey}
+                    className="p-3.5 rounded-2xl bg-surface-variant/15 border border-outline-variant/25 space-y-1"
+                  >
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                      {t.has("legacyDataLabel") ? t("legacyDataLabel") : "Data Form Sebelumnya"}
+                      {legacyEntries.length > 1 ? ` #${legIdx + 1}` : ""}
+                    </p>
+                    <p className="text-sm text-on-surface whitespace-pre-wrap break-words">
+                      {legacyVal}
+                    </p>
+                  </div>
+                ))}
+
+                <p className="text-[11px] text-on-surface-variant leading-relaxed pt-1">
+                  {t.has("readOnlyEditHint")
+                    ? t("readOnlyEditHint")
+                    : "Ada salah ketik pada data di atas? Hubungi panitia/admin agar dibantu perbarui."}
+                </p>
+              </div>
+
+              {/* Footer */}
+              <div className="p-4 sm:p-5 border-t border-outline-variant/20 bg-surface flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveDetailModal(null)}
+                  className="w-full sm:w-auto px-4 py-2 rounded-xl border border-outline-variant text-xs font-bold text-on-surface hover:bg-surface-variant/30 transition-colors"
+                >
+                  {t.has("closeReasonBtn") ? t("closeReasonBtn") : "Tutup"}
+                </button>
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  {reapplyHref && (
+                    <Link
+                      href={reapplyHref}
+                      onClick={() => setActiveDetailModal(null)}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-bold hover:bg-amber-600 transition-colors"
+                    >
+                      <FiRefreshCw size={12} />
+                      <span>{t.has("reapplyBtn") ? t("reapplyBtn") : "Daftar Ulang"}</span>
+                    </Link>
+                  )}
+                  <Link
+                    href={detailHref}
+                    onClick={() => setActiveDetailModal(null)}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 transition-colors"
+                  >
+                    <span>
+                      {t.has("openEventPageBtn")
+                        ? t("openEventPageBtn")
+                        : "Buka Halaman Acara"}
+                    </span>
+                    <FiArrowRight size={12} />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

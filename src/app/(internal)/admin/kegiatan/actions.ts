@@ -23,6 +23,7 @@ import {
   hasAnyFormQuestions,
   isRegistrationWindowValid,
   sanitizeFormFields,
+  validateAdminEditedResponses,
 } from "@/lib/registration-validation";
 import type { SupabaseServerClient } from "@/lib/auth";
 import { DEFAULT_POSTERS, isDefaultPosterPath } from "@/lib/default-posters";
@@ -643,6 +644,102 @@ export async function updateVolunteerApplicationStatus(
 
   revalidateVolunteerApplicationPaths(agendaId);
   return { ok: true, status };
+}
+
+/**
+ * Admin-only action to edit an applicant's form answers (`responses`) without
+ * altering their slot_bucket, selected item, or approval status.
+ */
+export async function updateVolunteerApplicationResponses(
+  applicationId: string,
+  agendaId: string,
+  editedResponses: Record<string, string>
+): Promise<{
+  ok: true;
+  responses: Record<string, string>;
+  portofolio_url: string | null;
+}> {
+  await requireAdmin();
+  if (!editedResponses || typeof editedResponses !== "object") {
+    throw new Error("Format data edit tidak valid.");
+  }
+
+  const service = getServiceRoleClient();
+  const [{ data: appRow, error: appErr }, { data: agendaRow, error: agendaErr }] =
+    await Promise.all([
+      service
+        .from("volunteer_applications")
+        .select("id, agenda_id, item_id, responses")
+        .eq("id", applicationId)
+        .eq("agenda_id", agendaId)
+        .maybeSingle(),
+      service
+        .from("agendas")
+        .select("id, form_schema")
+        .eq("id", agendaId)
+        .maybeSingle(),
+    ]);
+
+  if (appErr || !appRow) {
+    throw new Error("Data pendaftar tidak ditemukan.");
+  }
+  if (agendaErr || !agendaRow) {
+    throw new Error("Agenda kegiatan tidak ditemukan.");
+  }
+
+  let itemExtraFields: DynamicFormField[] = [];
+  if (appRow.item_id) {
+    const { data: itemRow } = await service
+      .from("agenda_items")
+      .select("extra_fields")
+      .eq("id", appRow.item_id)
+      .eq("agenda_id", agendaId)
+      .maybeSingle();
+    if (itemRow && Array.isArray(itemRow.extra_fields)) {
+      itemExtraFields = itemRow.extra_fields as DynamicFormField[];
+    }
+  }
+
+  const commonSchema = Array.isArray(agendaRow.form_schema)
+    ? (agendaRow.form_schema as DynamicFormField[])
+    : [];
+  const schemaFields = [...commonSchema, ...itemExtraFields];
+
+  const existingResponses =
+    appRow.responses && typeof appRow.responses === "object"
+      ? (appRow.responses as Record<string, string>)
+      : {};
+
+  const validation = validateAdminEditedResponses({
+    schemaFields,
+    existingResponses,
+    editedResponses,
+    locale: "id",
+  });
+
+  if (!validation.valid) {
+    throw new Error(validation.error);
+  }
+
+  const { error: updateErr } = await service
+    .from("volunteer_applications")
+    .update({
+      responses: validation.mergedResponses,
+      portofolio_url: validation.extractedPortofolioUrl,
+    })
+    .eq("id", applicationId)
+    .eq("agenda_id", agendaId);
+
+  if (updateErr) {
+    throw new Error(updateErr.message || "Gagal menyimpan perubahan data pendaftar.");
+  }
+
+  revalidateVolunteerApplicationPaths(agendaId);
+  return {
+    ok: true,
+    responses: validation.mergedResponses,
+    portofolio_url: validation.extractedPortofolioUrl,
+  };
 }
 
 export async function deleteVolunteerApplication(

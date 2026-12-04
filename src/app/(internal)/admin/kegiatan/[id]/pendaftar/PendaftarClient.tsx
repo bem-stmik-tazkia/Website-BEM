@@ -11,11 +11,15 @@ import {
   FiAward,
   FiCheckCircle,
   FiClock,
+  FiEdit2,
   FiExternalLink,
   FiEye,
   FiImage,
+  FiLock,
   FiMail,
+  FiPlus,
   FiPrinter,
+  FiSave,
   FiSearch,
   FiTrash2,
   FiUsers,
@@ -34,12 +38,14 @@ import {
   deleteVolunteerApplication,
   getRegistrationSignedUrls,
   releaseItemSlotRules,
+  updateVolunteerApplicationResponses,
   updateVolunteerApplicationStatus,
 } from "../../actions";
 import ExportPendaftarButton from "./ExportPendaftarButton";
 import SlotBreakdownPanel from "@/components/agenda/SlotBreakdownPanel";
 import { useToast } from "@/components/ui/Toast";
 import {
+  createEmptyRepeaterRow,
   formatRepeaterValueText,
   getRegistrationImagePreviewUrl,
   getRepeaterSubFields,
@@ -830,6 +836,9 @@ export default function PendaftarClient({
   } | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
   const [detailApp, setDetailApp] = useState<VolunteerApplication | null>(null);
+  const [editModalApp, setEditModalApp] = useState<VolunteerApplication | null>(null);
+  const [editDraft, setEditDraft] = useState<Record<string, string>>({});
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [zoomPhoto, setZoomPhoto] = useState<{
     src: string;
     href: string;
@@ -1082,6 +1091,55 @@ export default function PendaftarClient({
 
   const handlePrintReport = () => {
     window.print();
+  };
+
+  const openEditModal = (app: VolunteerApplication) => {
+    const initial: Record<string, string> = {};
+    for (const [k, v] of Object.entries(app.responses || {})) {
+      initial[k] = typeof v === "string" ? v : String(v ?? "");
+    }
+    setEditDraft(initial);
+    setEditModalApp(app);
+  };
+
+  const handleSaveAdminEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editModalApp) return;
+    setIsSavingEdit(true);
+    try {
+      const result = await updateVolunteerApplicationResponses(
+        editModalApp.id,
+        agenda.id,
+        editDraft
+      );
+      setApplications((prev) =>
+        prev.map((row) =>
+          row.id === editModalApp.id
+            ? {
+                ...row,
+                responses: result.responses,
+                portofolio_url: result.portofolio_url,
+              }
+            : row
+        )
+      );
+      setDetailApp((prev) =>
+        prev && prev.id === editModalApp.id
+          ? {
+              ...prev,
+              responses: result.responses,
+              portofolio_url: result.portofolio_url,
+            }
+          : prev
+      );
+      setEditModalApp(null);
+      success("Data pendaftar berhasil diperbarui.");
+      router.refresh();
+    } catch (err: any) {
+      showError(err?.message || "Gagal memperbarui data pendaftar.");
+    } finally {
+      setIsSavingEdit(false);
+    }
   };
 
   return (
@@ -1456,277 +1514,425 @@ export default function PendaftarClient({
                 : "Tidak ada data pendaftar yang cocok dengan filter."}
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-surface-variant/20 text-on-surface-variant text-xs uppercase tracking-wider">
-                    <th className="p-3.5 sm:p-4 font-bold">No</th>
-                    <th className="p-3.5 sm:p-4 font-bold">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSortOrder((prev) => (prev === "desc" ? "asc" : "desc"))
-                        }
-                        className="inline-flex items-center gap-1 uppercase tracking-wider hover:text-primary transition-colors cursor-pointer"
-                        title={
-                          sortOrder === "desc"
-                            ? "Diurutkan: Terbaru (klik untuk Terlama)"
-                            : "Diurutkan: Terlama (klik untuk Terbaru)"
-                        }
-                      >
-                        Waktu Submit
-                        {sortOrder === "desc" ? (
-                          <FiArrowDown size={12} className="text-primary" />
-                        ) : (
-                          <FiArrowUp size={12} className="text-primary" />
-                        )}
-                      </button>
-                    </th>
-                    {hasItems && <th className="p-3.5 sm:p-4 font-bold">{itemLabel}</th>}
-                    <th className="p-3.5 sm:p-4 font-bold">Status</th>
-                    {tableFields.map((field) => (
-                      <th key={field.id} className="p-3.5 sm:p-4 font-bold">
-                        <div>{field.label}</div>
-                        {field.itemTag && (
-                          <div className="text-[10px] font-semibold text-primary normal-case mt-0.5">
-                            [{field.itemTag}]
-                          </div>
-                        )}
-                      </th>
-                    ))}
-                    <th className="p-3.5 sm:p-4 font-bold text-right">
-                      Aksi
-                      {hiddenTableFieldCount > 0 && (
-                        <span className="block text-[10px] font-normal normal-case text-on-surface-variant/75">
-                          +{hiddenTableFieldCount} detail
-                        </span>
-                      )}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline-variant/20">
-                  {filteredApplications.map((app, rowIdx) => {
-                    const isRejected = app.status === "rejected";
-                    const isPending = app.status === "pending";
-                    const isBusy = busyId === app.id;
-                    const firstLabel = getApplicantDisplayLabel(
-                      app,
-                      `Pendaftar #${rowIdx + 1}`
-                    );
+            <>
+              {/* Mobile Responsive Card List */}
+              <div className="md:hidden divide-y divide-outline-variant/20">
+                {filteredApplications.map((app, rowIdx) => {
+                  const isRejected = app.status === "rejected";
+                  const isPending = app.status === "pending";
+                  const isBusy = busyId === app.id;
+                  const firstLabel = getApplicantDisplayLabel(
+                    app,
+                    `Pendaftar #${rowIdx + 1}`
+                  );
 
-                    return (
-                      <tr
-                        key={app.id}
-                        className={`transition-colors ${
-                          isRejected
-                            ? "bg-rose-50/40 hover:bg-rose-50/70 opacity-80"
-                            : isPending
-                              ? "bg-amber-50/30 hover:bg-amber-50/60"
-                              : "hover:bg-surface-variant/5"
-                        }`}
-                      >
-                        <td className="p-4 text-xs font-bold text-on-surface-variant">
-                          {rowIdx + 1}
-                        </td>
-                        <td className="p-4 text-xs whitespace-nowrap text-on-surface-variant font-medium">
-                          <div>{formatDateWithTime(app.created_at)}</div>
+                  return (
+                    <div
+                      key={app.id}
+                      onClick={() => setDetailApp(app)}
+                      className={`p-4 space-y-3 cursor-pointer transition-colors ${
+                        isRejected
+                          ? "bg-rose-50/40"
+                          : isPending
+                            ? "bg-amber-50/30"
+                            : "bg-surface"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-bold text-on-surface-variant">
+                              #{rowIdx + 1}
+                            </span>
+                            {hasItems && (
+                              <span className="inline-block px-2 py-0.5 rounded-md bg-primary/10 text-primary text-[11px] font-bold">
+                                {app.item_name || "-"}
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-extrabold text-sm text-on-surface break-words">
+                            {firstLabel}
+                          </p>
+                          <p className="text-[11px] text-on-surface-variant">
+                            {formatDateWithTime(app.created_at)}
+                          </p>
                           {app.applicant_email && (
-                            <div className="text-[10px] text-primary font-semibold mt-0.5">
+                            <p className="text-[11px] text-primary font-semibold break-all">
                               {app.applicant_email}
+                            </p>
+                          )}
+                        </div>
+
+                        {isRejected ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-[11px] font-bold shrink-0">
+                            <FiXCircle size={12} /> Ditolak
+                          </span>
+                        ) : isPending ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold shrink-0">
+                            <FiClock size={12} /> Menunggu
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-bold shrink-0">
+                            <FiCheckCircle size={12} /> Diterima
+                          </span>
+                        )}
+                      </div>
+
+                      <div
+                        className="flex flex-wrap items-center gap-1.5 pt-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setDetailApp(app)}
+                          className="whitespace-nowrap inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white text-xs font-bold transition-colors"
+                        >
+                          <FiEye size={13} /> Detail
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => openEditModal(app)}
+                          className="whitespace-nowrap inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 hover:bg-sky-600 hover:text-white text-xs font-bold transition-colors disabled:opacity-50"
+                        >
+                          <FiEdit2 size={13} /> Edit
+                        </button>
+                        {(isRejected || isPending) && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              setConfirmStatusAction({
+                                app,
+                                nextStatus: "accepted",
+                                applicantLabel: firstLabel,
+                              })
+                            }
+                            className="whitespace-nowrap inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white text-xs font-bold transition-colors disabled:opacity-50"
+                          >
+                            <FiCheckCircle size={13} /> Terima
+                          </button>
+                        )}
+                        {!isRejected && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() =>
+                              setConfirmStatusAction({
+                                app,
+                                nextStatus: "rejected",
+                                applicantLabel: firstLabel,
+                              })
+                            }
+                            className="whitespace-nowrap inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-600 hover:text-white text-xs font-bold transition-colors disabled:opacity-50"
+                          >
+                            <FiXCircle size={13} /> Tolak
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmDeleteApp(app)}
+                          className="ml-auto p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition-colors disabled:opacity-50"
+                          title="Hapus permanen"
+                        >
+                          <FiTrash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Desktop Table View */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-surface-variant/20 text-on-surface-variant text-xs uppercase tracking-wider">
+                      <th className="p-3.5 sm:p-4 font-bold">No</th>
+                      <th className="p-3.5 sm:p-4 font-bold">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSortOrder((prev) => (prev === "desc" ? "asc" : "desc"))
+                          }
+                          className="inline-flex items-center gap-1 uppercase tracking-wider hover:text-primary transition-colors cursor-pointer"
+                          title={
+                            sortOrder === "desc"
+                              ? "Diurutkan: Terbaru (klik untuk Terlama)"
+                              : "Diurutkan: Terlama (klik untuk Terbaru)"
+                          }
+                        >
+                          Waktu Submit
+                          {sortOrder === "desc" ? (
+                            <FiArrowDown size={12} className="text-primary" />
+                          ) : (
+                            <FiArrowUp size={12} className="text-primary" />
+                          )}
+                        </button>
+                      </th>
+                      {hasItems && <th className="p-3.5 sm:p-4 font-bold">{itemLabel}</th>}
+                      <th className="p-3.5 sm:p-4 font-bold">Status</th>
+                      {tableFields.map((field) => (
+                        <th key={field.id} className="p-3.5 sm:p-4 font-bold">
+                          <div>{field.label}</div>
+                          {field.itemTag && (
+                            <div className="text-[10px] font-semibold text-primary normal-case mt-0.5">
+                              [{field.itemTag}]
                             </div>
                           )}
-                        </td>
-                        {hasItems && (
-                          <td className="p-4 text-xs whitespace-nowrap">
-                            <span className="inline-block px-2.5 py-1 rounded-lg bg-primary/10 text-primary font-bold">
-                              {app.item_name || "-"}
-                            </span>
-                          </td>
+                        </th>
+                      ))}
+                      <th className="p-3.5 sm:p-4 font-bold text-right">
+                        Aksi
+                        {hiddenTableFieldCount > 0 && (
+                          <span className="block text-[10px] font-normal normal-case text-on-surface-variant/75">
+                            +{hiddenTableFieldCount} detail
+                          </span>
                         )}
-                        <td className="p-4 text-xs whitespace-nowrap">
-                          {isRejected ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 font-bold">
-                              <FiXCircle size={12} /> Ditolak
-                            </span>
-                          ) : isPending ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold">
-                              <FiClock size={12} /> Menunggu
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-bold">
-                              <FiCheckCircle size={12} /> Diterima
-                            </span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-outline-variant/20">
+                    {filteredApplications.map((app, rowIdx) => {
+                      const isRejected = app.status === "rejected";
+                      const isPending = app.status === "pending";
+                      const isBusy = busyId === app.id;
+                      const firstLabel = getApplicantDisplayLabel(
+                        app,
+                        `Pendaftar #${rowIdx + 1}`
+                      );
+
+                      return (
+                        <tr
+                          key={app.id}
+                          onClick={() => setDetailApp(app)}
+                          className={`cursor-pointer transition-colors ${
+                            isRejected
+                              ? "bg-rose-50/40 hover:bg-rose-50/70 opacity-85"
+                              : isPending
+                                ? "bg-amber-50/30 hover:bg-amber-50/60"
+                                : "hover:bg-surface-variant/10"
+                          }`}
+                        >
+                          <td className="p-4 text-xs font-bold text-on-surface-variant">
+                            {rowIdx + 1}
+                          </td>
+                          <td className="p-4 text-xs whitespace-nowrap text-on-surface-variant font-medium">
+                            <div>{formatDateWithTime(app.created_at)}</div>
+                            {app.applicant_email && (
+                              <div className="text-[10px] text-primary font-semibold mt-0.5">
+                                {app.applicant_email}
+                              </div>
+                            )}
+                          </td>
+                          {hasItems && (
+                            <td className="p-4 text-xs whitespace-nowrap">
+                              <span className="inline-block px-2.5 py-1 rounded-lg bg-primary/10 text-primary font-bold">
+                                {app.item_name || "-"}
+                              </span>
+                            </td>
                           )}
-                        </td>
+                          <td className="p-4 text-xs whitespace-nowrap">
+                            {isRejected ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 font-bold">
+                                <FiXCircle size={12} /> Ditolak
+                              </span>
+                            ) : isPending ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold">
+                                <FiClock size={12} /> Menunggu
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-bold">
+                                <FiCheckCircle size={12} /> Diterima
+                              </span>
+                            )}
+                          </td>
 
-                        {tableFields.map((field) => {
-                          const answer = app.responses?.[field.id];
-                          const notApplicable =
-                            !answer && Boolean(field.itemId) && app.item_id !== field.itemId;
-                          const safeLink = getSafeHttpsUrl(answer);
-                          const isImageField =
-                            !notApplicable &&
-                            (field.type === "image" ||
-                              isRegistrationPrivatePath(answer) ||
-                              Boolean(getRegistrationImagePreviewUrl(answer)));
+                          {tableFields.map((field) => {
+                            const answer = app.responses?.[field.id];
+                            const notApplicable =
+                              !answer && Boolean(field.itemId) && app.item_id !== field.itemId;
+                            const safeLink = getSafeHttpsUrl(answer);
+                            const isImageField =
+                              !notApplicable &&
+                              (field.type === "image" ||
+                                isRegistrationPrivatePath(answer) ||
+                                Boolean(getRegistrationImagePreviewUrl(answer)));
 
-                          return (
-                            <td
-                              key={field.id}
-                              className="p-3.5 sm:p-4 text-sm text-on-surface max-w-[220px]"
-                            >
-                              {notApplicable ? (
-                                <span
-                                  className="text-on-surface-variant/35 text-xs"
-                                  title={
-                                    field.itemTag
-                                      ? `Pertanyaan khusus untuk ${field.itemTag}`
-                                      : "Tidak berlaku untuk pilihan ini"
-                                  }
-                                >
-                                  —
-                                </span>
-                              ) : isImageField ? (
-                                <ThumbnailCell
-                                  url={answer}
-                                  signedUrl={
-                                    typeof answer === "string"
-                                      ? signedUrls[answer]
-                                      : undefined
-                                  }
-                                  label={`${field.label} - ${firstLabel}`}
-                                  onZoom={(src, href, title) =>
-                                    setZoomPhoto({ src, href, title })
-                                  }
-                                />
-                              ) : field.type === "file" ? (
-                                safeLink ? (
-                                  <a
-                                    href={safeLink.href}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 text-primary bg-primary/10 px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-primary/20 transition-colors"
-                                    title={safeLink.href}
-                                  >
-                                    <span className="truncate max-w-[130px]">
-                                      {safeLink.hostname}
-                                    </span>
-                                    <FiExternalLink size={12} className="shrink-0" />
-                                  </a>
-                                ) : answer ? (
+                            return (
+                              <td
+                                key={field.id}
+                                className="p-3.5 sm:p-4 text-sm text-on-surface max-w-[220px]"
+                              >
+                                {notApplicable ? (
                                   <span
-                                    className="text-red-500/80 text-xs italic"
-                                    title="Nilai bukan tautan https yang valid"
+                                    className="text-on-surface-variant/35 text-xs"
+                                    title={
+                                      field.itemTag
+                                        ? `Pertanyaan khusus untuk ${field.itemTag}`
+                                        : "Tidak berlaku untuk pilihan ini"
+                                    }
                                   >
-                                    Tautan tidak valid
+                                    —
                                   </span>
-                                ) : (
-                                  <span className="text-on-surface-variant/50 italic text-xs">
-                                    Kosong
-                                  </span>
-                                )
-                              ) : field.type === "repeater" ? (
-                                (() => {
-                                  const subFields = getRepeaterSubFields(field);
-                                  const formatted = formatRepeaterValueText(answer, subFields);
-                                  const parsed = parseRepeaterValue(answer)?.filter(
-                                    (r) => !isRepeaterRowEmpty(r)
-                                  );
-                                  if (!formatted) {
-                                    return (
-                                      <span className="text-on-surface-variant/50 italic text-xs">
-                                        Kosong
+                                ) : isImageField ? (
+                                  <div onClick={(e) => e.stopPropagation()}>
+                                    <ThumbnailCell
+                                      url={answer}
+                                      signedUrl={
+                                        typeof answer === "string"
+                                          ? signedUrls[answer]
+                                          : undefined
+                                      }
+                                      label={`${field.label} - ${firstLabel}`}
+                                      onZoom={(src, href, title) =>
+                                        setZoomPhoto({ src, href, title })
+                                      }
+                                    />
+                                  </div>
+                                ) : field.type === "file" ? (
+                                  safeLink ? (
+                                    <a
+                                      href={safeLink.href}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="inline-flex items-center gap-1.5 text-primary bg-primary/10 px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-primary/20 transition-colors"
+                                      title={safeLink.href}
+                                    >
+                                      <span className="truncate max-w-[130px]">
+                                        {safeLink.hostname}
                                       </span>
-                                    );
-                                  }
-                                  return (
-                                    <div className="truncate text-xs" title={formatted}>
-                                      {parsed && parsed.length > 0 ? (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-bold border border-emerald-200/70">
-                                          <FiUsers size={11} />
-                                          {parsed.length} {field.item_label?.trim() || "Anggota"}
-                                        </span>
-                                      ) : (
-                                        formatted
-                                      )}
-                                    </div>
-                                  );
-                                })()
-                              ) : (
-                                <div className="truncate" title={answer}>
-                                  {answer || (
+                                      <FiExternalLink size={12} className="shrink-0" />
+                                    </a>
+                                  ) : answer ? (
+                                    <span
+                                      className="text-red-500/80 text-xs italic"
+                                      title="Nilai bukan tautan https yang valid"
+                                    >
+                                      Tautan tidak valid
+                                    </span>
+                                  ) : (
                                     <span className="text-on-surface-variant/50 italic text-xs">
                                       Kosong
                                     </span>
-                                  )}
-                                </div>
+                                  )
+                                ) : field.type === "repeater" ? (
+                                  (() => {
+                                    const subFields = getRepeaterSubFields(field);
+                                    const formatted = formatRepeaterValueText(answer, subFields);
+                                    const parsed = parseRepeaterValue(answer)?.filter(
+                                      (r) => !isRepeaterRowEmpty(r)
+                                    );
+                                    if (!formatted) {
+                                      return (
+                                        <span className="text-on-surface-variant/50 italic text-xs">
+                                          Kosong
+                                        </span>
+                                      );
+                                    }
+                                    return (
+                                      <div className="truncate text-xs" title={formatted}>
+                                        {parsed && parsed.length > 0 ? (
+                                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-bold border border-emerald-200/70">
+                                            <FiUsers size={11} />
+                                            {parsed.length} {field.item_label?.trim() || "Anggota"}
+                                          </span>
+                                        ) : (
+                                          formatted
+                                        )}
+                                      </div>
+                                    );
+                                  })()
+                                ) : (
+                                  <div className="truncate" title={answer}>
+                                    {answer || (
+                                      <span className="text-on-surface-variant/50 italic text-xs">
+                                        Kosong
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                            );
+                          })}
+
+                          <td
+                            className="p-3.5 sm:p-4 text-right whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setDetailApp(app)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white text-xs font-bold transition-colors cursor-pointer"
+                                title="Lihat jawaban lengkap (alasan, no. telp, pengalaman, dll)"
+                              >
+                                <FiEye size={13} /> Detail
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => openEditModal(app)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-50 text-sky-700 hover:bg-sky-600 hover:text-white text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                                title="Edit isian data pendaftar"
+                              >
+                                <FiEdit2 size={13} /> Edit
+                              </button>
+                              {(isRejected || isPending) && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    setConfirmStatusAction({
+                                      app,
+                                      nextStatus: "accepted",
+                                      applicantLabel: firstLabel,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white text-xs font-bold transition-colors disabled:opacity-50"
+                                  title="Terima pendaftar"
+                                >
+                                  <FiCheckCircle size={13} /> Terima
+                                </button>
                               )}
-                            </td>
-                          );
-                        })}
+                              {!isRejected && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    setConfirmStatusAction({
+                                      app,
+                                      nextStatus: "rejected",
+                                      applicantLabel: firstLabel,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-600 hover:text-white text-xs font-bold transition-colors disabled:opacity-50"
+                                  title="Tolak pendaftar & buka kembali 1 slot"
+                                >
+                                  <FiXCircle size={13} /> Tolak
+                                </button>
+                              )}
 
-                        <td className="p-3.5 sm:p-4 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setDetailApp(app)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white text-xs font-bold transition-colors cursor-pointer"
-                              title="Lihat jawaban lengkap (alasan, no. telp, pengalaman, dll)"
-                            >
-                              <FiEye size={13} /> Detail
-                            </button>
-                            {(isRejected || isPending) && (
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() =>
-                                  setConfirmStatusAction({
-                                    app,
-                                    nextStatus: "accepted",
-                                    applicantLabel: firstLabel,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white text-xs font-bold transition-colors disabled:opacity-50"
-                                title="Terima pendaftar"
+                                onClick={() => setConfirmDeleteApp(app)}
+                                className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition-colors disabled:opacity-50"
+                                title="Hapus permanen"
                               >
-                                <FiCheckCircle size={13} /> Terima
+                                <FiTrash2 size={14} />
                               </button>
-                            )}
-                            {!isRejected && (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() =>
-                                  setConfirmStatusAction({
-                                    app,
-                                    nextStatus: "rejected",
-                                    applicantLabel: firstLabel,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-700 hover:bg-amber-600 hover:text-white text-xs font-bold transition-colors disabled:opacity-50"
-                                title="Tolak pendaftar & buka kembali 1 slot"
-                              >
-                                <FiXCircle size={13} /> Tolak
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => setConfirmDeleteApp(app)}
-                              className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition-colors disabled:opacity-50"
-                              title="Hapus permanen"
-                            >
-                              <FiTrash2 size={14} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
 
@@ -1755,15 +1961,15 @@ export default function PendaftarClient({
 
           return (
             <div
-              className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+              className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
               onClick={() => setDetailApp(null)}
             >
               <div
-                className="bg-surface rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl border border-outline-variant/30 flex flex-col max-h-[90vh]"
+                className="bg-surface rounded-2xl sm:rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl border border-outline-variant/30 flex flex-col max-h-[92dvh]"
                 onClick={(e) => e.stopPropagation()}
               >
                 {/* Modal Header */}
-                <div className="p-5 sm:p-6 border-b border-outline-variant/20 bg-surface-variant/15 flex items-start justify-between gap-4">
+                <div className="p-4 sm:p-6 border-b border-outline-variant/20 bg-surface-variant/15 flex items-start justify-between gap-3 shrink-0">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2 mb-1.5">
                       {detailApp.item_name && (
@@ -1785,14 +1991,22 @@ export default function PendaftarClient({
                         </span>
                       )}
                     </div>
-                    <h3 className="text-lg sm:text-xl font-extrabold text-on-surface truncate">
+                    <h3 className="text-base sm:text-xl font-extrabold text-on-surface break-words">
                       {applicantTitle}
                     </h3>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-on-surface-variant mt-1">
                       <span>Submit: {formatDateWithTime(detailApp.created_at)}</span>
+                      {detailApp.status !== "pending" && detailApp.reviewed_at && (
+                        <span>
+                          • Direview:{" "}
+                          <strong className="text-on-surface">
+                            {formatDateWithTime(detailApp.reviewed_at)}
+                          </strong>
+                        </span>
+                      )}
                       {detailApp.applicant_email && (
-                        <span className="inline-flex items-center gap-1 text-primary font-semibold">
-                          <FiMail size={12} /> {detailApp.applicant_email}
+                        <span className="inline-flex items-center gap-1 text-primary font-semibold break-all">
+                          <FiMail size={12} className="shrink-0" /> {detailApp.applicant_email}
                         </span>
                       )}
                     </div>
@@ -1807,7 +2021,7 @@ export default function PendaftarClient({
                 </div>
 
                 {/* Modal Body: Seluruh Isian Form */}
-                <div className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-3.5">
+                <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-3.5">
                   {isRejected && detailApp.rejection_reason && (
                     <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1">
                       <p className="font-bold uppercase tracking-wider text-[11px] text-rose-700">
@@ -2034,9 +2248,17 @@ export default function PendaftarClient({
                   })()}
                 </div>
 
-                {/* Modal Footer: Aksi Cepat Terima / Tolak */}
-                <div className="p-4 sm:p-5 border-t border-outline-variant/20 bg-surface flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                {/* Modal Footer: Aksi Cepat Edit / Terima / Tolak */}
+                <div className="p-4 sm:p-5 border-t border-outline-variant/20 bg-surface flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => openEditModal(detailApp)}
+                      className="flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 text-white hover:bg-sky-700 text-xs font-bold transition-colors disabled:opacity-50"
+                    >
+                      <FiEdit2 size={14} /> Edit Data
+                    </button>
                     {(isRejected || isPending) && (
                       <button
                         type="button"
@@ -2048,7 +2270,7 @@ export default function PendaftarClient({
                             applicantLabel: applicantTitle,
                           })
                         }
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold transition-colors disabled:opacity-50"
+                        className="flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold transition-colors disabled:opacity-50"
                       >
                         <FiCheckCircle size={14} /> Terima Pendaftar
                       </button>
@@ -2064,7 +2286,7 @@ export default function PendaftarClient({
                             applicantLabel: applicantTitle,
                           })
                         }
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 text-white hover:bg-amber-600 text-xs font-bold transition-colors disabled:opacity-50"
+                        className="flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 text-white hover:bg-amber-600 text-xs font-bold transition-colors disabled:opacity-50"
                       >
                         <FiXCircle size={14} /> Tolak
                       </button>
@@ -2073,7 +2295,7 @@ export default function PendaftarClient({
                   <button
                     type="button"
                     onClick={() => setDetailApp(null)}
-                    className="px-4 py-2 rounded-xl border border-outline-variant/50 text-xs font-bold text-on-surface hover:bg-surface-variant/30"
+                    className="w-full sm:w-auto px-4 py-2 rounded-xl border border-outline-variant/50 text-xs font-bold text-on-surface hover:bg-surface-variant/30"
                   >
                     Tutup
                   </button>
@@ -2083,10 +2305,315 @@ export default function PendaftarClient({
           );
         })()}
 
+        {/* Admin Edit Data Pendaftar Modal */}
+        {editModalApp && (() => {
+          const matchedItem = editModalApp.item_id
+            ? items.find((it) => it.id === editModalApp.item_id)
+            : null;
+          const editFields: DisplayFormField[] = [
+            ...fields.filter((f) => f.type !== "info_image" && !isSlotRuleFieldId(f.id)),
+            ...(matchedItem?.extra_fields || [])
+              .filter((ef) => ef.type !== "info_image" && !isSlotRuleFieldId(ef.id))
+              .map((ef) => ({
+                ...ef,
+                itemId: matchedItem?.id,
+                itemTag: matchedItem?.name,
+              })),
+          ];
+          const applicantTitle = getApplicantDisplayLabel(editModalApp, "Pendaftar");
+
+          return (
+            <div
+              className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+              onClick={() => !isSavingEdit && setEditModalApp(null)}
+            >
+              <form
+                onSubmit={handleSaveAdminEdit}
+                onClick={(e) => e.stopPropagation()}
+                className="bg-surface rounded-2xl sm:rounded-3xl max-w-2xl w-full overflow-hidden shadow-2xl border border-outline-variant/30 flex flex-col max-h-[92dvh]"
+              >
+                <div className="p-4 sm:p-6 border-b border-outline-variant/20 bg-surface-variant/15 flex items-start justify-between gap-3 shrink-0">
+                  <div className="min-w-0 space-y-1">
+                    <h3 className="text-base sm:text-lg font-extrabold text-on-surface flex items-center gap-2">
+                      <FiEdit2 className="text-sky-600 shrink-0" size={18} />
+                      <span>Edit Data Pendaftar</span>
+                    </h3>
+                    <p className="text-xs text-on-surface-variant truncate">
+                      {applicantTitle}
+                      {editModalApp.applicant_email ? ` • ${editModalApp.applicant_email}` : ""}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSavingEdit}
+                    onClick={() => setEditModalApp(null)}
+                    className="p-2 rounded-full hover:bg-surface-variant/50 shrink-0"
+                  >
+                    <FiX size={18} />
+                  </button>
+                </div>
+
+                <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
+                  <div className="p-3 rounded-xl bg-surface-variant/25 border border-outline-variant/30 text-xs flex flex-wrap items-center justify-between gap-2 text-on-surface-variant">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <FiLock size={13} className="shrink-0" />
+                      <span>
+                        {editModalApp.item_name
+                          ? `${itemLabel}: ${editModalApp.item_name}`
+                          : "Pilihan & jatah slot"}
+                        {editModalApp.slot_bucket
+                          ? ` • ${describeSlotBucket(editModalApp.slot_bucket)}`
+                          : ""}
+                      </span>
+                    </span>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-surface border border-outline-variant/30">
+                      Terkunci
+                    </span>
+                  </div>
+
+                  {editFields.map((field, idx) => {
+                    const currentVal = editDraft[field.id] ?? "";
+                    const setFieldVal = (next: string) =>
+                      setEditDraft((prev) => ({ ...prev, [field.id]: next }));
+
+                    if (field.type === "image") {
+                      const isPriv = isRegistrationPrivatePath(currentVal);
+                      return (
+                        <div
+                          key={field.id}
+                          className="p-3.5 rounded-2xl bg-surface-variant/15 border border-outline-variant/25 space-y-2"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-on-surface-variant">
+                              {idx + 1}. {field.label}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-on-surface-variant">
+                              <FiLock size={11} /> Foto Privat (Tidak diubah lewat edit teks)
+                            </span>
+                          </div>
+                          {currentVal ? (
+                            <ThumbnailCell
+                              url={currentVal}
+                              signedUrl={isPriv ? signedUrls[currentVal] : undefined}
+                              label={`${field.label} - ${applicantTitle}`}
+                              onZoom={(src, href, title) =>
+                                setZoomPhoto({ src, href, title })
+                              }
+                            />
+                          ) : (
+                            <p className="text-xs italic text-on-surface-variant/60">Kosong</p>
+                          )}
+                        </div>
+                      );
+                    }
+
+                    if (field.type === "repeater") {
+                      const subFields = getRepeaterSubFields(field);
+                      const parsed = parseRepeaterValue(currentVal) || [];
+                      const itemLbl = field.item_label?.trim() || "Anggota";
+                      const maxItems = Math.min(30, Math.max(1, field.max_items ?? 15));
+
+                      const updateRows = (nextRows: Array<Record<string, string>>) => {
+                        setFieldVal(nextRows.length > 0 ? JSON.stringify(nextRows) : "");
+                      };
+
+                      return (
+                        <div
+                          key={field.id}
+                          className="p-3.5 rounded-2xl bg-surface-variant/15 border border-outline-variant/25 space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className="text-xs font-bold text-on-surface">
+                              {idx + 1}. {field.label}
+                              {field.required && <span className="text-red-500 ml-0.5">*</span>}
+                            </label>
+                            {parsed.length < maxItems && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateRows([...parsed, createEmptyRepeaterRow(subFields)])
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-xs font-bold hover:bg-primary/20"
+                              >
+                                <FiPlus size={12} /> Tambah {itemLbl}
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="space-y-2">
+                            {parsed.length === 0 ? (
+                              <p className="text-xs italic text-on-surface-variant/60">
+                                Belum ada {itemLbl.toLowerCase()}.
+                              </p>
+                            ) : (
+                              parsed.map((row, rIdx) => (
+                                <div
+                                  key={rIdx}
+                                  className="p-2.5 rounded-xl bg-surface border border-outline-variant/30 space-y-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-bold text-on-surface-variant">
+                                      {itemLbl} #{rIdx + 1}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateRows(parsed.filter((_, i) => i !== rIdx))
+                                      }
+                                      className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 px-2 py-0.5 rounded"
+                                    >
+                                      <FiTrash2 size={11} /> Hapus
+                                    </button>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    {subFields.map((sf) => {
+                                      const sfOpts =
+                                        sf.type === "select" && Array.isArray(sf.options)
+                                          ? sf.options.map((o) => o.trim()).filter(Boolean)
+                                          : [];
+                                      const cellVal = row[sf.key] || "";
+                                      const updateCell = (val: string) => {
+                                        const next = parsed.map((r, i) =>
+                                          i === rIdx ? { ...r, [sf.key]: val } : r
+                                        );
+                                        updateRows(next);
+                                      };
+                                      return (
+                                        <div key={sf.key} className="space-y-1">
+                                          <label className="text-[11px] font-semibold text-on-surface-variant block">
+                                            {sf.label}
+                                          </label>
+                                          {sf.type === "select" && sfOpts.length > 0 ? (
+                                            <select
+                                              value={cellVal}
+                                              onChange={(e) => updateCell(e.target.value)}
+                                              className="w-full rounded-lg border border-outline-variant/50 bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                                            >
+                                              <option value="">-- Pilih --</option>
+                                              {sfOpts.map((opt) => (
+                                                <option key={opt} value={opt}>
+                                                  {opt}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          ) : (
+                                            <input
+                                              type="text"
+                                              maxLength={200}
+                                              value={cellVal}
+                                              onChange={(e) => updateCell(e.target.value)}
+                                              className="w-full rounded-lg border border-outline-variant/50 bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                                            />
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    const selectOptions =
+                      field.type === "select" && Array.isArray(field.options)
+                        ? field.options.map((o) => o.trim()).filter(Boolean)
+                        : [];
+
+                    return (
+                      <div key={field.id} className="space-y-1.5">
+                        <label
+                          htmlFor={`admin-edit-${field.id}`}
+                          className="text-xs font-bold text-on-surface block"
+                        >
+                          {idx + 1}. {field.label}
+                          {field.required && <span className="text-red-500 ml-0.5">*</span>}
+                          {field.itemTag && (
+                            <span className="text-primary font-semibold ml-1.5">
+                              [{field.itemTag}]
+                            </span>
+                          )}
+                        </label>
+                        {field.type === "textarea" ? (
+                          <textarea
+                            id={`admin-edit-${field.id}`}
+                            rows={3}
+                            maxLength={3000}
+                            required={field.required}
+                            value={currentVal}
+                            onChange={(e) => setFieldVal(e.target.value)}
+                            className="w-full rounded-xl border border-outline-variant/50 bg-background px-3 py-2 text-sm text-on-surface focus:border-primary outline-none resize-y"
+                          />
+                        ) : field.type === "select" && selectOptions.length > 0 ? (
+                          <select
+                            id={`admin-edit-${field.id}`}
+                            required={field.required}
+                            value={currentVal}
+                            onChange={(e) => setFieldVal(e.target.value)}
+                            className="w-full rounded-xl border border-outline-variant/50 bg-background px-3 py-2 text-sm text-on-surface focus:border-primary outline-none"
+                          >
+                            <option value="">-- Pilih Jawaban --</option>
+                            {selectOptions.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            id={`admin-edit-${field.id}`}
+                            type={
+                              field.type === "email"
+                                ? "email"
+                                : field.type === "number"
+                                  ? "number"
+                                  : field.type === "tel"
+                                    ? "tel"
+                                    : field.type === "file"
+                                      ? "url"
+                                      : "text"
+                            }
+                            maxLength={field.type === "file" ? 500 : 3000}
+                            required={field.required}
+                            value={currentVal}
+                            onChange={(e) => setFieldVal(e.target.value)}
+                            className="w-full rounded-xl border border-outline-variant/50 bg-background px-3 py-2 text-sm text-on-surface focus:border-primary outline-none"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="p-4 sm:p-5 border-t border-outline-variant/20 bg-surface flex flex-col-reverse sm:flex-row sm:justify-end gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isSavingEdit}
+                    onClick={() => setEditModalApp(null)}
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-outline-variant/50 text-xs font-bold text-on-surface hover:bg-surface-variant/30 disabled:opacity-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingEdit}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 transition-colors disabled:opacity-50"
+                  >
+                    <FiSave size={14} />
+                    <span>{isSavingEdit ? "Menyimpan..." : "Simpan Perubahan"}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
+
         {/* Lightbox Zoom Foto */}
         {zoomPhoto && (
           <div
-            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setZoomPhoto(null)}
           >
             <div
