@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useRef, useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import SafeLottie from "@/components/ui/SafeLottie";
 import { createClient } from "@/utils/supabase/client";
@@ -18,7 +18,7 @@ import { Link } from "@/i18n/routing";
 import NativeLink from "next/link";
 import { useTranslations, useLocale } from "next-intl";
 import { translateContent } from "@/utils/translate";
-import { isAdminLoginPath } from "@/lib/admin-path";
+import { isAdminLoginPath, matchesRoutePrefix } from "@/lib/admin-path";
 
 interface ReleaseNotes {
   version: string;
@@ -28,21 +28,47 @@ interface ReleaseNotes {
   published: boolean;
 }
 
-export default function MaintenanceAndUpdatesWrapper({ children }: { children: React.ReactNode }) {
+export interface PublicMaintenanceSettingsData {
+  maintenanceMode: boolean;
+  estimatedTime: string;
+  message: string;
+  releaseNotes: string | null;
+}
+
+export default function MaintenanceAndUpdatesWrapper({
+  children,
+  initialSettings,
+}: {
+  children: React.ReactNode;
+  initialSettings?: PublicMaintenanceSettingsData;
+}) {
   const pathname = usePathname();
   const locale = useLocale();
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const t = useTranslations("Maintenance");
 
   const [isAdmin, setIsAdmin] = useState(false);
-  const [maintenanceMode, setMaintenanceMode] = useState(false);
-  const [estimatedTime, setEstimatedTime] = useState("1-2 Jam");
-  const [customMessage, setCustomMessage] = useState("");
-  const [releaseNotes, setReleaseNotes] = useState<ReleaseNotes | null>(null);
+  const [maintenanceMode, setMaintenanceMode] = useState(
+    initialSettings?.maintenanceMode ?? false
+  );
+  const [estimatedTime, setEstimatedTime] = useState(
+    initialSettings?.estimatedTime ?? "1-2 Jam"
+  );
+  const [customMessage, setCustomMessage] = useState(
+    initialSettings?.message ?? ""
+  );
+  const [releaseNotes, setReleaseNotes] = useState<ReleaseNotes | null>(() => {
+    if (!initialSettings?.releaseNotes) return null;
+    try {
+      return JSON.parse(initialSettings.releaseNotes) as ReleaseNotes;
+    } catch {
+      return null;
+    }
+  });
 
   const [showWhatsNew, setShowWhatsNew] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialSettings);
   const [isChecking, setIsChecking] = useState(false);
   const [translatedFeatures, setTranslatedFeatures] = useState<string[]>([]);
   const [translatedTitle, setTranslatedTitle] = useState("");
@@ -165,8 +191,41 @@ export default function MaintenanceAndUpdatesWrapper({ children }: { children: R
   }, [pathname]);
 
   // Exclude admin dashboard from being blocked by maintenance
-  const isAdminPath = pathname?.includes("/admin");
+  const isAdminPath = matchesRoutePrefix(pathname, "admin");
   // NOTE: /login is NO LONGER automatically excluded — only unlocked via Konami
+
+  const maybeOpenWhatsNew = (rawNotesStr: string | null, maintOn: boolean) => {
+    if (!rawNotesStr) return;
+    try {
+      const parsedNotes: ReleaseNotes = JSON.parse(rawNotesStr);
+      setReleaseNotes(parsedNotes);
+      if (!maintOn && parsedNotes.published && parsedNotes.version) {
+        const contentHash = rawNotesStr
+          .split("")
+          .reduce((h: number, c: string) => (Math.imul(31, h) + c.charCodeAt(0)) | 0, 0)
+          .toString(36);
+        const seenKey = `seen_release_notes_${parsedNotes.version}_${contentHash}`;
+        if (!localStorage.getItem(seenKey)) {
+          setShowWhatsNew(true);
+        }
+      }
+    } catch (e) {
+      console.error("Error parsing release notes:", e);
+    }
+  };
+
+  const checkAdminRoleIfNeeded = async (maintOn: boolean) => {
+    if (!maintOn) return;
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    if (authError && (authError as { code?: string }).code === "refresh_token_not_found") {
+      await supabase.auth.signOut({ scope: "local" });
+    } else if (user) {
+      const { data: isRpcAdmin } = await supabase.rpc("is_admin");
+      if (isRpcAdmin === true) {
+        setIsAdmin(true);
+      }
+    }
+  };
 
   const checkStatusAndUser = async (fresh = false) => {
     setIsChecking(true);
@@ -179,37 +238,8 @@ export default function MaintenanceAndUpdatesWrapper({ children }: { children: R
       setEstimatedTime(pub.estimatedTime);
       setCustomMessage(pub.message);
 
-      if (pub.releaseNotes) {
-        try {
-          const parsedNotes: ReleaseNotes = JSON.parse(pub.releaseNotes);
-          setReleaseNotes(parsedNotes);
-          if (!pub.maintenanceMode && parsedNotes.published && parsedNotes.version) {
-            const contentHash = pub.releaseNotes
-              .split("")
-              .reduce((h: number, c: string) => (Math.imul(31, h) + c.charCodeAt(0)) | 0, 0)
-              .toString(36);
-            const seenKey = `seen_release_notes_${parsedNotes.version}_${contentHash}`;
-            if (!localStorage.getItem(seenKey)) {
-              setShowWhatsNew(true);
-            }
-          }
-        } catch (e) {
-          console.error("Error parsing release notes:", e);
-        }
-      }
-
-      // Hanya cek role admin saat maintenance aktif agar pengunjung biasa tidak dibebani query auth di setiap page
-      if (pub.maintenanceMode) {
-        const { data: { user }, error: authError } = await supabase.auth.getUser();
-        if (authError && (authError as { code?: string }).code === "refresh_token_not_found") {
-          await supabase.auth.signOut({ scope: "local" });
-        } else if (user) {
-          const { data: isRpcAdmin } = await supabase.rpc("is_admin");
-          if (isRpcAdmin === true) {
-            setIsAdmin(true);
-          }
-        }
-      }
+      maybeOpenWhatsNew(pub.releaseNotes, pub.maintenanceMode);
+      await checkAdminRoleIfNeeded(pub.maintenanceMode);
     } catch (err) {
       console.error("Error checking maintenance status:", err);
     } finally {
@@ -219,15 +249,12 @@ export default function MaintenanceAndUpdatesWrapper({ children }: { children: R
   };
 
   useEffect(() => {
-    checkStatusAndUser(false);
-
-    // Subscribe sekali per sesi browser (bukan per perpindahan rute)
-    const channel = supabase
-      .channel(`maintenance_check_${Date.now()}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "system_settings" }, () => {
-        checkStatusAndUser(true);
-      })
-      .subscribe();
+    if (initialSettings) {
+      maybeOpenWhatsNew(initialSettings.releaseNotes, initialSettings.maintenanceMode);
+      checkAdminRoleIfNeeded(initialSettings.maintenanceMode).catch(() => {});
+    } else {
+      checkStatusAndUser(false);
+    }
 
     // Konami Code listener for hidden admin access
     const handleKonami = async (e: KeyboardEvent) => {
@@ -270,11 +297,26 @@ export default function MaintenanceAndUpdatesWrapper({ children }: { children: R
     window.addEventListener("keydown", handleKonami);
 
     return () => {
-      supabase.removeChannel(channel);
       window.removeEventListener("keydown", handleKonami);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [supabase]);
+
+  // Hanya buka Realtime WebSocket ke system_settings saat maintenance aktif
+  useEffect(() => {
+    if (!maintenanceMode) return;
+    const channel = supabase
+      .channel(`maintenance_check_${Date.now()}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "system_settings" }, () => {
+        checkStatusAndUser(true);
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maintenanceMode, supabase]);
 
   const handleCloseWhatsNew = () => {
     if (releaseNotes?.version) {

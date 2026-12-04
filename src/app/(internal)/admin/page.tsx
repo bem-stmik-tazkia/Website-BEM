@@ -73,33 +73,26 @@ export default async function AdminDashboardPage() {
   // Analisa artikel mahasiswa
   const allArticles = articlesDataRes?.data || [];
   const publishedFromTable = allArticles.filter((a: any) =>
-    a.status === "published" || a.status === "approved"
+    a.status === "published"
   ).length;
   const viewCount = publishedViewRes?.count || 0;
   const pArtsCount = Math.max(publishedFromTable, viewCount);
   const pendArtsCount = allArticles.filter((a: any) => a.status === "pending").length;
   const tArtsCount = Math.max(allArticles.length, pArtsCount);
 
-  // Analisa status agenda (aktif vs telah berakhir)
+  // Analisa status agenda (aktif vs telah berakhir dalam WIB)
   const allAgendas = agendasRes?.data || [];
   const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const { classifyWibEventStatus } = await import("@/lib/registration-validation");
 
   let activeAgendaCount = 0;
   let endedAgendaCount = 0;
 
   allAgendas.forEach((item: any) => {
-    let isEnded = false;
-
-    if (item.type === "volunteer") {
-      isEnded = isDeadlinePassedJakarta(item.deadline, now);
-    } else {
-      if (item.date) {
-        const eDate = new Date(item.date);
-        eDate.setHours(0, 0, 0, 0);
-        if (eDate < today) isEnded = true;
-      }
-    }
+    const isEnded =
+      item.type === "volunteer"
+        ? isDeadlinePassedJakarta(item.deadline, now)
+        : classifyWibEventStatus(item, now) === "past";
 
     if (isEnded) {
       endedAgendaCount++;

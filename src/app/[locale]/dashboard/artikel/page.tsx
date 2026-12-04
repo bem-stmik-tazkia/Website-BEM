@@ -21,14 +21,14 @@ import DeleteConfirmModal from "@/components/dashboard/artikel/DeleteConfirmModa
 import ArticlePreviewModal from "@/components/dashboard/artikel/ArticlePreviewModal";
 import CancelSubmissionModal from "@/components/dashboard/artikel/CancelSubmissionModal";
 import { useTranslatedList } from "@/hooks/useTranslatedContent";
-import { withdrawArticleSubmission } from "@/actions/article";
+import { withdrawArticleSubmission, deleteMyArticleAction } from "@/actions/article";
 import { markStudentCategoryReadFromClient } from "@/lib/student-notifications";
 import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 
 export default function DashboardArtikelPage() {
   const t = useTranslations("DashboardArtikel");
   const locale = useLocale();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const [articles, setArticles] = useState<ArticleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -115,13 +115,10 @@ export default function DashboardArtikelPage() {
     setIsDeleting(true);
 
     try {
-      const { error } = await supabase
-        .from("articles")
-        .delete()
-        .eq("id", selectedDeleteArticle.id);
+      const result = await deleteMyArticleAction(selectedDeleteArticle.id);
 
-      if (error) {
-        alert(`${t("deleteError")} ${error.message}`);
+      if (!result.success) {
+        alert(`${t("deleteError")} ${result.error || ""}`);
         return;
       }
 

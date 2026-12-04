@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { FiHome, FiLogOut, FiMenu, FiChevronRight } from "react-icons/fi";
@@ -21,7 +21,10 @@ const PAGE_NAMES: Record<string, string> = {
   "/admin/berita": "Kelola Berita",
   "/admin/berita/new": "Tulis Berita",
   "/admin/kegiatan": "Kelola Kegiatan",
+  "/admin/kegiatan/form": "Form Kegiatan",
   "/admin/dokumentasi": "Kelola Dokumentasi",
+  "/admin/dokumentasi/tambah": "Tambah Dokumentasi",
+  "/admin/sertifikat": "Kelola E-Sertifikat",
   "/admin/saran-aduan": "Kotak Saran & Aspirasi",
   "/admin/system-settings": "Pengaturan Sistem",
 };
@@ -29,7 +32,7 @@ const PAGE_NAMES: Record<string, string> = {
 export default function AdminTopbar({ user, profile }: AdminTopbarProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const [showSettings, setShowSettings] = useState(false);
   const [mobileMenuBadgeTotal, setMobileMenuBadgeTotal] = useState(0);
   const [localProfileOverride, setLocalProfileOverride] = useState<{
@@ -52,7 +55,7 @@ export default function AdminTopbar({ user, profile }: AdminTopbarProps) {
   const handleLogout = async () => {
     if (confirm("Apakah Anda yakin ingin keluar dari Admin Dashboard?")) {
       await supabase.auth.signOut();
-      router.push("/login");
+      router.push("/");
       router.refresh();
     }
   };
@@ -79,7 +82,11 @@ export default function AdminTopbar({ user, profile }: AdminTopbarProps) {
   // Find page title
   const currentTitle =
     PAGE_NAMES[pathname || ""] ||
-    (pathname?.includes("/berita/") ? "Detail Berita" : "Portal Admin");
+    (pathname?.includes("/berita/")
+      ? "Detail Berita"
+      : pathname?.startsWith("/admin/kegiatan/")
+      ? "Pendaftar Kegiatan"
+      : "Portal Admin");
 
   return (
     <>

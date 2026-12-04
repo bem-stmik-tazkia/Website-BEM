@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Link } from "@/i18n/routing";
 import { useTranslations, useLocale } from "next-intl";
 import {
@@ -36,7 +36,7 @@ export default function ArtikelDetailClient({ article, relatedArticles }: Props)
   const tList = useTranslations("ArticleList");
   const locale = useLocale();
   const { toast } = useToast();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   // Helper untuk menerjemahkan nama kategori secara dinamis
   const translateCategory = (cat?: string | null) => {
@@ -139,17 +139,19 @@ export default function ArtikelDetailClient({ article, relatedArticles }: Props)
         );
 
         if (!isStillInCooldown) {
-          // Update tampilan views secara instan (Optimistic UI 0ms)
-          setViews((prev) => prev + 1);
-          localStorage.setItem(viewKey, String(now));
-          if (userId) {
-            localStorage.setItem(`viewed_art_${article.id}`, String(now));
-          }
-
-          // Catat ke server secara asinkron tanpa menahan UI
-          recordView("articles", article.id, deviceId, 12).catch((err) => {
+          // Catat ke server dan update views + cooldown jika benar-benar dihitung
+          try {
+            const counted = await recordView("articles", article.id, deviceId, 12);
+            if (counted) {
+              if (isMounted) setViews((prev) => prev + 1);
+              localStorage.setItem(viewKey, String(now));
+              if (userId) {
+                localStorage.setItem(`viewed_art_${article.id}`, String(now));
+              }
+            }
+          } catch (err) {
             console.warn("[ArtikelDetail] View record async error:", err);
-          });
+          }
         }
       } catch (err) {
         console.error("[ArtikelDetail] Init view/like error:", err);

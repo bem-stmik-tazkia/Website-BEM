@@ -2,7 +2,7 @@
 
 import { createClient } from "@/utils/supabase/server";
 import { headers } from "next/headers";
-import { checkPostgresRateLimit } from "@/lib/rateLimit";
+import { checkPostgresRateLimit, getClientIp } from "@/lib/rateLimit";
 import { getServiceRoleClient } from "@/lib/auth";
 
 /**
@@ -11,7 +11,7 @@ import { getServiceRoleClient } from "@/lib/auth";
  * Returns true if view was counted, false if still in cooldown.
  */
 export async function recordView(
-  table: 'berita' | 'articles' | 'agendas',
+  table: 'berita' | 'articles',
   id: string,
   deviceId: string,
   cooldownHours: number = 24
@@ -29,10 +29,7 @@ export async function recordView(
   // 2. Anti-Spam: Rate Limit berbasis IP (maks 30 record view per menit per IP)
   try {
     const headersList = await headers();
-    const vercelIp = headersList.get("x-vercel-forwarded-for");
-    const clientIp = vercelIp
-      ? vercelIp.split(",")[0].trim()
-      : (headersList.get("x-forwarded-for")?.split(",")[0].trim() || "127.0.0.1");
+    const clientIp = getClientIp({ headers: headersList });
 
     const rateLimit = await checkPostgresRateLimit(`view:${clientIp}`, 30, 60);
     if (!rateLimit.allowed) {
@@ -40,7 +37,8 @@ export async function recordView(
       return false;
     }
   } catch (err) {
-    console.error("[recordView] Rate limit check error:", err);
+    console.error("[recordView] Rate limit check error (fail closed):", err);
+    return false;
   }
 
   const supabase = await createClient();
@@ -56,10 +54,13 @@ export async function recordView(
     if (error) {
       try {
         const service = getServiceRoleClient();
-        const { data: bData } = await service.from('berita').select('views').eq('id', id).single();
-        if (bData) {
-          await service.from('berita').update({ views: (bData.views || 0) + 1 }).eq('id', id);
-          return true;
+        const { data: servCounted, error: servErr } = await service.rpc('record_berita_view', {
+          p_berita_id: id,
+          p_device_id: cleanDeviceId,
+          p_cooldown_hours: safeCooldown,
+        });
+        if (!servErr && typeof servCounted === 'boolean') {
+          return servCounted;
         }
       } catch (fErr) {
         console.error('[recordView] Berita fallback error:', fErr);
@@ -80,7 +81,7 @@ export async function recordView(
       return counted;
     }
 
-    // 2. Fallback service role client jika RPC belum aktif di Supabase
+    // 2. Fallback service role RPC (tetap menggunakan cooldown di DB, tanpa increment langsung)
     try {
       const service = getServiceRoleClient();
       const { data: servCounted, error: servRpcErr } = await service.rpc('record_article_view', {
@@ -91,13 +92,6 @@ export async function recordView(
 
       if (!servRpcErr && typeof servCounted === 'boolean') {
         return servCounted;
-      }
-
-      // Update langsung views artikel via service role
-      const { data: art } = await service.from('articles').select('views').eq('id', id).single();
-      if (art) {
-        await service.from('articles').update({ views: (art.views || 0) + 1 }).eq('id', id);
-        return true;
       }
     } catch (fallbackErr) {
       console.error('[recordView] Article service fallback error:', fallbackErr);

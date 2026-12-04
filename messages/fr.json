@@ -13,11 +13,11 @@
     "home": "Accueil",
     "projects": "Projets",
     "students": "Étudiants",
-    "agenda": "Agenda",
+    "agenda": "Événements",
     "publications": "Publications",
     "news": "Actualités",
     "documentation": "Documentation",
-    "cabinet": "Profil BEM",
+    "cabinet": "Profil du BEM",
     "menuNews": "Nouvelles",
     "menuNewsDesc": "Actualités et annonces officielles",
     "menuDoc": "Documentation",
@@ -406,7 +406,7 @@
     "notAvailableTitle": "Profil du Cabinet Pas Encore Disponible",
     "notAvailableDesc": "Les données du cabinet actif n'ont pas encore été configurées dans la base de données.",
     "cabinetBadge": "CABINET",
-    "heroTitle": "Profil BEM",
+    "heroTitle": "Profil du BEM",
     "heroTitleCabinet": "Cabinet",
     "heroSubtitle": "Découvrez les moteurs de BEM STMIK Tazkia, de la direction principale à chaque département dédié à réaliser la vision commune.",
     "directionTitle": "Notre Direction",
@@ -1199,7 +1199,7 @@
       "filter_desc": "Utilisez ces boutons pour filtrer par année d'entrée ou programme d'études."
     },
     "kabinet": {
-      "header_title": "Profil BEM",
+      "header_title": "Profil du BEM",
       "header_desc": "Bienvenue sur la page Profil BEM ! Découvrez le nom du cabinet et les acteurs de BEM STMIK Tazkia.",
       "vision_title": "Notre Direction",
       "vision_desc": "Lisez ici la Vision et la Mission qui fondent la lutte de notre cabinet.",
@@ -1239,7 +1239,9 @@
     "winner": "Gagnant : ",
     "groupPrefix": "Groupe ",
     "close": "Fermer",
-    "emptyError": "Veuillez entrer au moins un nom."
+    "emptyError": "Veuillez entrer au moins un nom.",
+    "desc": "Utilisez cet outil pour tirer des noms au sort ou former des groupes équitablement.",
+    "participantList": "Liste des Participants"
   },
   "ArticlePortal": {
     "newTitle": "Rédiger un nouvel article étudiant",
@@ -1649,5 +1651,12 @@
     "issuedAtLabel": "Délivré le",
     "signersLabel": "Signé par",
     "backToHome": "Retour à l'accueil"
+  },
+  "FloatingMenu": {
+    "startTour": "Démarrer la visite",
+    "contactAdmin": "Contacter l’Admin",
+    "toolsTitle": "Outils & Mini-Jeux",
+    "badgeNew": "Nouveau",
+    "menuLabel": "Menu d’actions rapides"
   }
 }

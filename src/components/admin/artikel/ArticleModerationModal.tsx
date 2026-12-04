@@ -150,14 +150,16 @@ export default function ArticleModerationModal({
         isRevision: isRevisionItem,
       }).catch((err) => console.warn("[Telegram] Gagal kirim notif approve:", err));
 
-      // Siaran Discord #Berita untuk karya tulis yang resmi tayang
-      notifyDiscordArticlePublished({
-        title: item.title,
-        category: item.category || undefined,
-        authorName: author?.full_name || undefined,
-        slug: resolvedSlug,
-        coverUrl: resolvedCover,
-      }).catch((err) => console.warn("[Discord] Gagal kirim notif artikel tayang:", err));
+      // Siaran Discord #Berita hanya untuk artikel perdana yang baru resmi tayang (bukan revisi)
+      if (!isRevisionItem) {
+        notifyDiscordArticlePublished({
+          title: item.title,
+          category: item.category || undefined,
+          authorName: author?.full_name || undefined,
+          slug: resolvedSlug,
+          coverUrl: resolvedCover,
+        }).catch((err) => console.warn("[Discord] Gagal kirim notif artikel tayang:", err));
+      }
 
       onSuccess();
       onClose();

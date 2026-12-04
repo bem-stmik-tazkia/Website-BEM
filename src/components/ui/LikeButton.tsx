@@ -80,18 +80,22 @@ export default function LikeButton({
   };
 
   return (
-    <span 
+    <button
+      type="button"
       onClick={handleLike}
-      className={`flex items-center gap-1 cursor-pointer transition-colors ${liked ? "text-red-500" : "hover:text-red-300"}`}
+      disabled={isLiking}
+      aria-pressed={liked}
+      aria-label={liked ? `Batal suka (${likesCount})` : `Suka (${likesCount})`}
+      className={`inline-flex items-center gap-1 cursor-pointer transition-colors ${liked ? "text-red-500" : "hover:text-red-300"}`}
     >
-      <div className="flex items-center justify-center shrink-0" style={{ width: size + 8, height: size + 8, marginLeft: -4, marginRight: -2 }}>
+      <span className="inline-flex items-center justify-center shrink-0" style={{ width: size + 8, height: size + 8, marginLeft: -4, marginRight: -2 }}>
         {liked ? (
           <SafeLottie src="/animations/Heart Animated.lottie" autoplay loop={false} className="w-full h-full" />
         ) : (
-          <FiHeart size={size} />
+          <FiHeart size={size} aria-hidden="true" />
         )}
-      </div>
+      </span>
       {likesCount} {label && label}
-    </span>
+    </button>
   );
 }

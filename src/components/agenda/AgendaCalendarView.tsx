@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { FiChevronLeft, FiChevronRight, FiClock, FiMapPin, FiArrowRight, FiCalendar, FiCheckCircle } from "react-icons/fi";
 import { motion, AnimatePresence } from "framer-motion";
-import Link from "next/link";
+import { Link } from "@/i18n/routing";
 import { AgendaKegiatan } from "@/types/agenda";
 import { formatDateToIndo, formatDeadlineWib } from "@/utils/dateFormatter";
 import { isDeadlinePassedJakarta } from "@/lib/registration-validation";
@@ -323,7 +323,7 @@ export default function AgendaCalendarView({ agendas, isVolunteer = false }: Age
                 }
                 return (
                   <Link
-                    href={`/agenda/${agenda.id}?from=${isVolunteer ? "agenda-volunteer" : "agenda-event"}`}
+                    href={`/agenda/${agenda.slug || agenda.id}?from=${isVolunteer ? "agenda-volunteer" : "agenda-event"}`}
                     key={agenda.id}
                     className={`block border rounded-xl p-3 transition-all group hover:shadow-md ${color.border} ${color.bg}`}
                   >

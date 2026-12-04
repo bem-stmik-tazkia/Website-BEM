@@ -1,7 +1,7 @@
-import React from "react";
+import React, { cache } from "react";
 import { notFound } from "next/navigation";
 import { createPublicClient } from "@/utils/supabase/public";
-import { getTranslations } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import ArtikelDetailClient from "./ArtikelDetailClient";
 import { PublishedArticleItem } from "../ArtikelClient";
 import {
@@ -9,6 +9,7 @@ import {
   SITE_URL,
   buildBreadcrumbJsonLd,
   buildPageMetadata,
+  getSeoBreadcrumbLabels,
   resolveValidOgImage,
   safeJsonLdStringify,
   stripHtmlAndMarkdown,
@@ -16,7 +17,7 @@ import {
 
 export const revalidate = 60;
 
-async function getArticleBySlug(slug: string): Promise<PublishedArticleItem | null> {
+const getArticleBySlug = cache(async function getArticleBySlug(slug: string): Promise<PublishedArticleItem | null> {
   try {
     const supabase = createPublicClient();
     const { data: article, error } = await supabase
@@ -56,9 +57,9 @@ async function getArticleBySlug(slug: string): Promise<PublishedArticleItem | nu
     console.error("[getArticleBySlug] Error:", err);
     return null;
   }
-}
+});
 
-async function getRelatedArticles(
+const getRelatedArticles = cache(async function getRelatedArticles(
   currentId: string,
   category: string | null
 ): Promise<PublishedArticleItem[]> {
@@ -80,7 +81,7 @@ async function getRelatedArticles(
   } catch {
     return [];
   }
-}
+});
 
 export async function generateMetadata({
   params,
@@ -126,6 +127,7 @@ export default async function ArtikelDetailPage({
   params: Promise<{ slug: string; locale: string }>;
 }) {
   const { slug, locale } = await params;
+  setRequestLocale(locale);
   const article = await getArticleBySlug(slug);
 
   if (!article) {
@@ -165,9 +167,10 @@ export default async function ArtikelDetailPage({
     ...(article.category ? { articleSection: article.category } : {}),
   };
 
+  const bc = getSeoBreadcrumbLabels(locale);
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
-    { name: "Beranda", url: `${SITE_URL}/${locale}` },
-    { name: "Artikel", url: `${SITE_URL}/${locale}/artikel` },
+    { name: bc.home, url: `${SITE_URL}/${locale}` },
+    { name: bc.artikel, url: `${SITE_URL}/${locale}/artikel` },
     { name: article.title, url: pageUrl },
   ]);
 

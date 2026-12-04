@@ -415,7 +415,7 @@
     "item1Desc": "Student innovations in integrating technology to improve campus academic services.",
     "item1Btn": "Read Document",
     "item2Date": "Oct 15, 2024",
-    "item2Title": "Tazkia Hackathon 2024: Build the Future",
+    "item2Title": "Tazkia Hackathon: Build the Future",
     "item2Desc": "A competition to create innovative apps within 48 hours. Register your team now!",
     "item2Btn": "Register Now"
   },
@@ -1651,5 +1651,12 @@
     "issuedAtLabel": "Issued",
     "signersLabel": "Signed By",
     "backToHome": "Back to Home"
+  },
+  "FloatingMenu": {
+    "startTour": "Start Tour",
+    "contactAdmin": "Contact Admin",
+    "toolsTitle": "Tools & Mini Games",
+    "badgeNew": "New",
+    "menuLabel": "Quick Action Menu"
   }
 }

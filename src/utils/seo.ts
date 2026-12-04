@@ -160,3 +160,45 @@ export function safeJsonLdStringify(data: unknown): string {
     .replace(/>/g, '\\u003e')
     .replace(/&/g, '\\u0026');
 }
+
+const BREADCRUMB_LABELS: Record<
+  string,
+  { home: string; berita: string; artikel: string; agenda: string }
+> = {
+  id: { home: 'Beranda', berita: 'Berita', artikel: 'Artikel', agenda: 'Agenda' },
+  en: { home: 'Home', berita: 'News', artikel: 'Articles', agenda: 'Events' },
+  ar: { home: 'الرئيسية', berita: 'الأخبار', artikel: 'المقالات', agenda: 'الفعاليات' },
+  ja: { home: 'ホーム', berita: 'ニュース', artikel: '記事', agenda: 'イベント' },
+  fr: { home: 'Accueil', berita: 'Actualités', artikel: 'Articles', agenda: 'Événements' },
+};
+
+export function getSeoBreadcrumbLabels(locale: string) {
+  return BREADCRUMB_LABELS[locale] || BREADCRUMB_LABELS.id;
+}
+
+/**
+ * Resolves a public raster image URL suitable for Google Image Sitemap (`<image:loc>`),
+ * skipping default SVG placeholders and sensitive storage folders (`pendaftaran`, `certificates`, `avatars`),
+ * and XML-escaping `&` safely.
+ */
+export function buildSitemapImageUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl || isDefaultPosterPath(rawUrl) || isSvgImageUrl(rawUrl)) {
+    return null;
+  }
+  const lower = rawUrl.toLowerCase();
+  if (
+    lower.includes('/pendaftaran/') ||
+    lower.includes('/certificates/') ||
+    lower.includes('/avatars/')
+  ) {
+    return null;
+  }
+  const resolved = resolveValidOgImage(rawUrl);
+  if (!resolved || resolved === DEFAULT_OG_RASTER_IMAGE) {
+    return null;
+  }
+  if (/[<>"'\s]/.test(resolved)) {
+    return null;
+  }
+  return resolved.replace(/&(?!(?:amp|lt|gt|quot|apos);)/g, '&amp;');
+}

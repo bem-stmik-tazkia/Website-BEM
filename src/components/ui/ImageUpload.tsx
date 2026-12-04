@@ -81,7 +81,7 @@ export default function ImageUpload({
   value,
   onChange,
   className = "",
-  folder = "kabinet",
+  folder = "general",
   label,
 }: ImageUploadProps) {
   const t = useTranslations("ImageUpload");
@@ -162,19 +162,24 @@ export default function ImageUpload({
       return;
     }
 
-    // Validasi URL aman (wajib diawali http/https, cegah skema javascript/data)
-    if (!/^https?:\/\//i.test(trimmed)) {
-      setError(t("errHttpRequired"));
-      return;
-    }
-
     if (/^(javascript|vbscript|data):/i.test(trimmed)) {
       setError(t("errProtocolBlocked"));
       return;
     }
 
+    const isSafeRelativeStorage =
+      trimmed.startsWith("/storage/public_images/") &&
+      !trimmed.includes("..") &&
+      !/\s/.test(trimmed);
+
+    // Validasi URL aman (http/https atau proxy storage domain sendiri)
+    if (!isSafeRelativeStorage && !/^https?:\/\//i.test(trimmed)) {
+      setError(t("errHttpRequired"));
+      return;
+    }
+
     // Ekstrak URL gambar langsung jika dari Google Images / Bing Images / Google Drive
-    const directUrl = extractDirectImageUrl(trimmed);
+    const directUrl = isSafeRelativeStorage ? trimmed : extractDirectImageUrl(trimmed);
 
     // Pre-validasi: uji muat gambar dengan objek Image browser
     setIsValidatingUrl(true);

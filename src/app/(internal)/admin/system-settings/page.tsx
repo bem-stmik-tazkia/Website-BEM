@@ -17,7 +17,10 @@ import {
   FiLink,
   FiFileText,
   FiPhone,
-  FiTrash2
+  FiTrash2,
+  FiHardDrive,
+  FiFolder,
+  FiArrowRight
 } from "react-icons/fi";
 import { SiDiscord } from "react-icons/si";
 import { useToast } from "@/components/ui/Toast";
@@ -27,8 +30,14 @@ import {
   setSecret, 
   deleteSecret,
   revalidatePublicSystemSettings,
+  scanOrphanStorageAction,
+  purgeOrphanStorageAction,
+  scanMisplacedStorageAction,
+  reorganizeStorageAction,
   SecretStatusMap 
 } from "./actions";
+import type { OrphanStorageScanResult } from "@/lib/storage-cleanup";
+import type { MisplacedStorageScanResult } from "@/lib/storage-reorganize";
 import { AppSecretKey } from "@/lib/secrets";
 import { notifyMaintenanceMode } from "@/actions/telegram-notifications";
 import { notifyDiscordReleaseUpdate } from "@/actions/discord-notifications";
@@ -89,6 +98,116 @@ export default function SystemSettingsPage() {
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [confirmDetachKey, setConfirmDetachKey] = useState<AppSecretKey | null>(null);
+
+  // ── State Pembersihan & Penataan Storage ──────────────────────────────
+  const [scanningOrphans, setScanningOrphans] = useState(false);
+  const [purgingOrphans, setPurgingOrphans] = useState(false);
+  const [orphanScanResult, setOrphanScanResult] = useState<OrphanStorageScanResult | null>(null);
+  const [confirmPurgeOrphans, setConfirmPurgeOrphans] = useState(false);
+
+  const [scanningMisplaced, setScanningMisplaced] = useState(false);
+  const [reorganizingStorage, setReorganizingStorage] = useState(false);
+  const [misplacedScanResult, setMisplacedScanResult] = useState<MisplacedStorageScanResult | null>(null);
+  const [confirmReorganizeStorage, setConfirmReorganizeStorage] = useState(false);
+
+  const formatFileSize = (bytes: number): string => {
+    if (!bytes || bytes <= 0) return "0 B";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
+
+  const handleScanOrphanStorage = async () => {
+    setScanningOrphans(true);
+    setConfirmPurgeOrphans(false);
+    try {
+      const res = await scanOrphanStorageAction();
+      if (!res.success || !res.data) {
+        toast(res.error || "Gagal memindai storage.", "error");
+        return;
+      }
+      setOrphanScanResult(res.data);
+      if (res.data.orphanCount === 0) {
+        toast("Tidak ditemukan file tak terpakai di bucket public_images.", "success");
+      } else {
+        toast(`Ditemukan ${res.data.orphanCount} file tak terpakai (${formatFileSize(res.data.totalOrphanBytes)}).`, "info");
+      }
+    } catch {
+      toast("Terjadi kesalahan saat memindai storage.", "error");
+    } finally {
+      setScanningOrphans(false);
+    }
+  };
+
+  const handlePurgeOrphanStorage = async () => {
+    setPurgingOrphans(true);
+    try {
+      const res = await purgeOrphanStorageAction();
+      if (!res.success) {
+        toast(res.error || "Gagal membersihkan file tak terpakai.", "error");
+        return;
+      }
+      setConfirmPurgeOrphans(false);
+      toast(
+        `Berhasil menghapus ${res.deletedCount || 0} file tak terpakai (${formatFileSize(res.freedBytes || 0)} dibebaskan).`,
+        "success"
+      );
+      const refreshed = await scanOrphanStorageAction();
+      if (refreshed.success && refreshed.data) {
+        setOrphanScanResult(refreshed.data);
+      }
+    } catch {
+      toast("Terjadi kesalahan saat membersihkan file tak terpakai.", "error");
+    } finally {
+      setPurgingOrphans(false);
+    }
+  };
+
+  const handleScanMisplacedStorage = async () => {
+    setScanningMisplaced(true);
+    setConfirmReorganizeStorage(false);
+    try {
+      const res = await scanMisplacedStorageAction();
+      if (!res.success || !res.data) {
+        toast(res.error || "Gagal memeriksa struktur folder storage.", "error");
+        return;
+      }
+      setMisplacedScanResult(res.data);
+      if (res.data.totalMisplacedCount === 0) {
+        toast("Semua folder dan tautan storage sudah rapi dan portabel.", "success");
+      } else {
+        toast(`Ditemukan ${res.data.totalMisplacedCount} file/tautan yang perlu dirapikan.`, "info");
+      }
+    } catch {
+      toast("Terjadi kesalahan saat memeriksa folder storage.", "error");
+    } finally {
+      setScanningMisplaced(false);
+    }
+  };
+
+  const handleReorganizeStorage = async () => {
+    setReorganizingStorage(true);
+    try {
+      const res = await reorganizeStorageAction();
+      if (!res.success) {
+        toast(res.error || "Gagal merapikan struktur folder storage.", "error");
+        return;
+      }
+      setConfirmReorganizeStorage(false);
+      toast(
+        `Berhasil memindahkan ${res.movedCount || 0} file & mengubah ${res.updatedRowsCount || 0} data database ke link portabel${res.failedCount ? ` (${res.failedCount} dilewati)` : ""}.`,
+        res.failedCount ? "info" : "success"
+      );
+      const refreshed = await scanMisplacedStorageAction();
+      if (refreshed.success && refreshed.data) {
+        setMisplacedScanResult(refreshed.data);
+      }
+    } catch {
+      toast("Terjadi kesalahan saat memindahkan file storage.", "error");
+    } finally {
+      setReorganizingStorage(false);
+    }
+  };
 
   // Check dirty against saved ref using useEffect
   useEffect(() => {
@@ -1048,6 +1167,265 @@ export default function SystemSettingsPage() {
               </>
             )}
           </button>
+        </div>
+
+        {/* ── AUDIT & PEMBERSIHAN FILE TAK TERPAKAI ──────────────────── */}
+        <div className="bg-surface-container-low rounded-2xl border border-outline-variant/40 p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0">
+                <FiHardDrive size={20} />
+              </div>
+              <div>
+                <h2 className="font-bold text-base text-on-surface">
+                  Audit &amp; Pembersihan File Tak Terpakai
+                </h2>
+                <p className="text-xs text-on-surface-variant mt-0.5 leading-relaxed">
+                  Pindai bucket <code className="px-1.5 py-0.5 rounded bg-surface-variant text-[11px]">public_images</code> untuk menemukan file sisa yang sudah tidak dipakai di berita, kegiatan, dokumentasi, artikel, kabinet, sertifikat, maupun profil. File yang baru diunggah (&lt; 15 menit) dilewati otomatis demi keamanan.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleScanOrphanStorage}
+              disabled={scanningOrphans || purgingOrphans}
+              className="px-4 py-2.5 rounded-xl text-xs font-bold bg-surface-variant hover:bg-surface-variant/80 text-on-surface border border-outline-variant/40 transition-colors flex items-center gap-2 shrink-0 disabled:opacity-50"
+            >
+              <FiRefreshCw size={15} className={scanningOrphans ? "animate-spin" : ""} />
+              {scanningOrphans ? "Memindai..." : "Scan File Tak Terpakai"}
+            </button>
+          </div>
+
+          {orphanScanResult && (
+            <div className="space-y-4 pt-2 border-t border-outline-variant/20">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-xl bg-surface border border-outline-variant/30">
+                  <p className="text-[11px] text-on-surface-variant">Total File Bucket</p>
+                  <p className="text-lg font-bold text-on-surface mt-0.5">
+                    {orphanScanResult.totalBucketFiles}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-surface border border-outline-variant/30">
+                  <p className="text-[11px] text-on-surface-variant">Aktif Direferensikan</p>
+                  <p className="text-lg font-bold text-emerald-600 mt-0.5">
+                    {orphanScanResult.referencedFilesCount}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-surface border border-outline-variant/30">
+                  <p className="text-[11px] text-on-surface-variant">File Tak Terpakai</p>
+                  <p className={`text-lg font-bold mt-0.5 ${orphanScanResult.orphanCount > 0 ? "text-amber-600" : "text-on-surface"}`}>
+                    {orphanScanResult.orphanCount}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-surface border border-outline-variant/30">
+                  <p className="text-[11px] text-on-surface-variant">Ukuran Dapat Dibebaskan</p>
+                  <p className="text-lg font-bold text-on-surface mt-0.5">
+                    {formatFileSize(orphanScanResult.totalOrphanBytes)}
+                  </p>
+                </div>
+              </div>
+
+              {orphanScanResult.skippedRecentCount > 0 && (
+                <p className="text-[11px] text-on-surface-variant">
+                  * {orphanScanResult.skippedRecentCount} file baru (&lt; 15 menit) dilewati untuk melindungi draft aktif.
+                </p>
+              )}
+
+              {orphanScanResult.orphanCount > 0 && (
+                <div className="space-y-3">
+                  <div className="max-h-48 overflow-y-auto rounded-xl border border-outline-variant/30 bg-surface divide-y divide-outline-variant/20">
+                    {orphanScanResult.orphans.slice(0, 50).map((file) => (
+                      <div
+                        key={file.path}
+                        className="px-3.5 py-2 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <span className="font-mono text-[11px] text-on-surface truncate">
+                          {file.path}
+                        </span>
+                        <span className="text-[11px] text-on-surface-variant shrink-0">
+                          {formatFileSize(file.size)}
+                        </span>
+                      </div>
+                    ))}
+                    {orphanScanResult.orphans.length > 50 && (
+                      <div className="px-3.5 py-2 text-[11px] text-on-surface-variant bg-surface-variant/20">
+                        + {orphanScanResult.orphans.length - 50} file tak terpakai lainnya...
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {!confirmPurgeOrphans ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmPurgeOrphans(true)}
+                        disabled={purgingOrphans}
+                        className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white transition-colors flex items-center gap-2 disabled:opacity-50"
+                      >
+                        <FiTrash2 size={14} />
+                        Bersihkan {orphanScanResult.orphanCount} File Tak Terpakai
+                      </button>
+                    ) : (
+                      <>
+                        <span className="text-xs font-semibold text-red-600 mr-1">
+                          Hapus permanen {orphanScanResult.orphanCount} file tak terpakai ini?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmPurgeOrphans(false)}
+                          disabled={purgingOrphans}
+                          className="px-3.5 py-2 rounded-xl text-xs font-bold bg-surface-variant text-on-surface hover:bg-surface-variant/80"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handlePurgeOrphanStorage}
+                          disabled={purgingOrphans}
+                          className="px-4 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white flex items-center gap-2 disabled:opacity-50"
+                        >
+                          <FiTrash2 size={14} />
+                          {purgingOrphans ? "Menghapus..." : "Ya, Hapus Permanen"}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* ── RAPIKAN STRUKTUR FOLDER STORAGE ────────────────────── */}
+        <div className="bg-surface-container-low rounded-2xl border border-outline-variant/40 p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center shrink-0">
+                <FiFolder size={20} />
+              </div>
+              <div>
+                <h2 className="font-bold text-base text-on-surface">
+                  Rapikan Struktur Folder &amp; Link Storage Portabel
+                </h2>
+                <p className="text-xs text-on-surface-variant mt-0.5 leading-relaxed">
+                  Deteksi file yang berada di folder keliru dan ubah tautan Supabase lama menjadi tautan portabel domain sendiri (<code className="px-1 py-0.5 rounded bg-surface-variant text-[11px]">/storage/public_images/...</code>) agar gambar tetap aman saat berpindah akun atau penyimpanan di masa depan.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleScanMisplacedStorage}
+              disabled={scanningMisplaced || reorganizingStorage}
+              className="px-4 py-2.5 rounded-xl text-xs font-bold bg-surface-variant hover:bg-surface-variant/80 text-on-surface border border-outline-variant/40 transition-colors flex items-center gap-2 shrink-0 disabled:opacity-50"
+            >
+              <FiRefreshCw size={15} className={scanningMisplaced ? "animate-spin" : ""} />
+              {scanningMisplaced ? "Memindai..." : "Scan Folder & Link"}
+            </button>
+          </div>
+
+          {misplacedScanResult && (
+            <div className="space-y-4 pt-2 border-t border-outline-variant/20">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-xl bg-surface border border-outline-variant/30">
+                  <p className="text-[11px] text-on-surface-variant">Pindah Folder</p>
+                  <p className={`text-lg font-bold mt-0.5 ${misplacedScanResult.moveCount > 0 ? "text-blue-600" : "text-emerald-600"}`}>
+                    {misplacedScanResult.moveCount} file
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-surface border border-outline-variant/30">
+                  <p className="text-[11px] text-on-surface-variant">Ubah ke Link Portabel</p>
+                  <p className={`text-lg font-bold mt-0.5 ${misplacedScanResult.normalizeUrlCount > 0 ? "text-blue-600" : "text-emerald-600"}`}>
+                    {misplacedScanResult.normalizeUrlCount} item
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-surface border border-outline-variant/30">
+                  <p className="text-[11px] text-on-surface-variant">Lintas Fitur (Tetap)</p>
+                  <p className="text-lg font-bold text-on-surface mt-0.5">
+                    {misplacedScanResult.skippedSharedCount}
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-surface border border-outline-variant/30">
+                  <p className="text-[11px] text-on-surface-variant">Tidak Ada di Bucket</p>
+                  <p className="text-lg font-bold text-on-surface mt-0.5">
+                    {misplacedScanResult.missingInBucketCount}
+                  </p>
+                </div>
+              </div>
+
+              {misplacedScanResult.totalMisplacedCount > 0 && (
+                <div className="space-y-3">
+                  <div className="max-h-56 overflow-y-auto rounded-xl border border-outline-variant/30 bg-surface divide-y divide-outline-variant/20">
+                    {misplacedScanResult.items.slice(0, 50).map((item) => (
+                      <div
+                        key={`${item.action}:${item.oldPath}`}
+                        className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] min-w-0">
+                          <span className={`px-1.5 py-0.5 rounded font-sans text-[10px] font-bold shrink-0 ${
+                            item.action === "move"
+                              ? "bg-amber-500/15 text-amber-700"
+                              : "bg-blue-500/15 text-blue-700"
+                          }`}>
+                            {item.action === "move" ? "Pindah Folder" : "Link Portabel"}
+                          </span>
+                          <span className="text-red-600/90 break-all">{item.oldPath}</span>
+                          <FiArrowRight size={12} className="text-on-surface-variant shrink-0" />
+                          <span className="text-emerald-600 font-semibold break-all">
+                            /storage/public_images/{item.newPath}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-on-surface-variant shrink-0">
+                          {item.sources.join(", ")}
+                        </span>
+                      </div>
+                    ))}
+                    {misplacedScanResult.items.length > 50 && (
+                      <div className="px-3.5 py-2 text-[11px] text-on-surface-variant bg-surface-variant/20">
+                        + {misplacedScanResult.items.length - 50} item lainnya...
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {!confirmReorganizeStorage ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmReorganizeStorage(true)}
+                        disabled={reorganizingStorage}
+                        className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white transition-colors flex items-center gap-2 disabled:opacity-50"
+                      >
+                        <FiFolder size={14} />
+                        Rapikan {misplacedScanResult.totalMisplacedCount} Item
+                      </button>
+                    ) : (
+                      <>
+                        <span className="text-xs font-semibold text-blue-700 mr-1">
+                          Rapikan {misplacedScanResult.totalMisplacedCount} item &amp; ubah ke link portabel?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmReorganizeStorage(false)}
+                          disabled={reorganizingStorage}
+                          className="px-3.5 py-2 rounded-xl text-xs font-bold bg-surface-variant text-on-surface hover:bg-surface-variant/80"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleReorganizeStorage}
+                          disabled={reorganizingStorage}
+                          className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-2 disabled:opacity-50"
+                        >
+                          <FiFolder size={14} />
+                          {reorganizingStorage ? "Memindahkan..." : "Ya, Rapikan Sekarang"}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
       )}

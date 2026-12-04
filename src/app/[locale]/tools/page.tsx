@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import { setRequestLocale } from "next-intl/server";
 import ToolsClient from "./ToolsClient";
 import { buildPageMetadata } from "@/utils/seo";
 
@@ -36,6 +37,8 @@ export async function generateMetadata({
   });
 }
 
-export default function ToolsHubPage() {
+export default async function ToolsHubPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  setRequestLocale(locale);
   return <ToolsClient />;
 }

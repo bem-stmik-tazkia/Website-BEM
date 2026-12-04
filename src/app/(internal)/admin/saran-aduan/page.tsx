@@ -39,9 +39,6 @@ export default function SaranAduanAdminPage() {
   const [detailItem, setDetailItem] = useState<any | null>(null);
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [webhookUrl, setWebhookUrl] = useState("");
-  const [tBotToken, setTBotToken] = useState("");
-  const [tChatId, setTChatId] = useState("");
   const [excelViewUrl, setExcelViewUrl] = useState("");
 
   const [showGuide, setShowGuide] = useState(false);
@@ -366,7 +363,7 @@ export default function SaranAduanAdminPage() {
 
                 <div className="flex flex-col gap-2">
                   <p className="text-[11px] text-on-surface-variant leading-relaxed">
-                    Tautan rekap spreadsheet dikonfigurasi melalui server environment variable <code>EXCEL_VIEW_URL</code> (hanya dibaca oleh admin terverifikasi).
+                    Tautan rekap spreadsheet dikonfigurasi melalui <strong>Pengaturan Sistem &gt; App Secrets</strong> (<code>EXCEL_VIEW_URL</code>) dan hanya dibaca oleh admin terverifikasi.
                   </p>
                   {excelViewUrl ? (
                     <a

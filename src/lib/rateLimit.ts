@@ -23,10 +23,26 @@ export interface RateLimitResult {
  *   dikenakan rate limit kelompok.
  * - Fallback ke 'x-forwarded-for' atau '127.0.0.1' HANYA aktif saat NODE_ENV !== 'production' (development lokal).
  */
-export function getClientIp(req: Request | NextRequest): string {
+export function getClientIp(
+  req: Request | NextRequest | { headers: { get(name: string): string | null } }
+): string {
   const vercelIp = req.headers.get("x-vercel-forwarded-for");
   if (vercelIp) {
     return vercelIp.split(",")[0].trim();
+  }
+
+  // Dukungan opt-in saat deploy di luar Vercel (misalnya Cloudflare: TRUSTED_PROXY_HEADER=cf-connecting-ip)
+  const trustedProxyHeader = process.env.TRUSTED_PROXY_HEADER?.trim().toLowerCase();
+  if (
+    trustedProxyHeader &&
+    (trustedProxyHeader === "cf-connecting-ip" ||
+      trustedProxyHeader === "x-real-ip" ||
+      trustedProxyHeader === "fly-client-ip")
+  ) {
+    const proxyIp = req.headers.get(trustedProxyHeader);
+    if (proxyIp) {
+      return proxyIp.split(",")[0].trim();
+    }
   }
 
   // Fallback hanya untuk development lokal

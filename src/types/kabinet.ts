@@ -54,4 +54,5 @@ export interface KabinetProfile {
   proker_utama: KabinetProkerUtama[];
   departemen: KabinetDepartemen[];
   is_active: boolean;
+  updated_at?: string | null;
 }

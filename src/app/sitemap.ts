@@ -1,7 +1,7 @@
 import { MetadataRoute } from 'next';
 import { createPublicClient } from '@/utils/supabase/public';
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from '@/i18n/locales';
-import { SITE_URL } from '@/utils/seo';
+import { SITE_URL, buildSitemapImageUrl } from '@/utils/seo';
 
 export const revalidate = 3600;
 
@@ -17,19 +17,20 @@ function buildAlternatesMap(path: string): Record<string, string> {
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const supabase = createPublicClient();
 
-  // Fetch only published agendas, berita, and articles to prevent leaking unpublished drafts
+  // Fetch only published agendas (non-dokumentasi), berita, and articles to prevent leaking unpublished drafts
   const [{ data: agendas }, { data: berita }, { data: articles }] = await Promise.all([
     supabase
       .from('agendas')
-      .select('id, slug, created_at')
-      .eq('is_published', true),
+      .select('id, slug, created_at, image_url')
+      .eq('is_published', true)
+      .or('type.is.null,type.neq.dokumentasi'),
     supabase
       .from('berita')
-      .select('slug, created_at')
+      .select('slug, created_at, image_url')
       .eq('is_published', true),
     supabase
       .from('published_articles')
-      .select('slug, published_at, updated_at, created_at'),
+      .select('slug, cover_url, published_at, updated_at, created_at'),
   ]);
 
   const staticRoutes = [
@@ -66,12 +67,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     if (berita) {
       berita.forEach((item) => {
         if (!item.slug) return;
-        const routePath = `/berita/${item.slug}`;
+        const routePath = `/berita/${encodeURIComponent(item.slug)}`;
+        const imgUrl = buildSitemapImageUrl(item.image_url);
         sitemapEntries.push({
           url: `${SITE_URL}/${locale}${routePath}`,
           lastModified: item.created_at ? new Date(item.created_at) : undefined,
           changeFrequency: 'weekly',
           priority: 0.7,
+          ...(imgUrl ? { images: [imgUrl] } : {}),
           alternates: {
             languages: buildAlternatesMap(routePath),
           },
@@ -84,12 +87,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       agendas.forEach((item) => {
         const slugOrId = item.slug || item.id;
         if (!slugOrId) return;
-        const routePath = `/agenda/${slugOrId}`;
+        const routePath = `/agenda/${encodeURIComponent(slugOrId)}`;
+        const imgUrl = buildSitemapImageUrl(item.image_url);
         sitemapEntries.push({
           url: `${SITE_URL}/${locale}${routePath}`,
           lastModified: item.created_at ? new Date(item.created_at) : undefined,
           changeFrequency: 'weekly',
           priority: 0.7,
+          ...(imgUrl ? { images: [imgUrl] } : {}),
           alternates: {
             languages: buildAlternatesMap(routePath),
           },
@@ -101,13 +106,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     if (articles) {
       articles.forEach((item) => {
         if (!item.slug) return;
-        const routePath = `/artikel/${item.slug}`;
+        const routePath = `/artikel/${encodeURIComponent(item.slug)}`;
         const modDate = item.updated_at || item.published_at || item.created_at;
+        const imgUrl = buildSitemapImageUrl(item.cover_url);
         sitemapEntries.push({
           url: `${SITE_URL}/${locale}${routePath}`,
           lastModified: modDate ? new Date(modDate) : undefined,
           changeFrequency: 'weekly',
           priority: 0.8,
+          ...(imgUrl ? { images: [imgUrl] } : {}),
           alternates: {
             languages: buildAlternatesMap(routePath),
           },

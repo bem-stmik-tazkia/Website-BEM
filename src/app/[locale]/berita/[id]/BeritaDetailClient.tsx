@@ -19,6 +19,7 @@ import {
   FiLinkedin
 } from "react-icons/fi";
 import { SiWhatsapp } from "react-icons/si";
+import { processQuillHtml } from "@/utils/quill";
 import SafeLottie from "@/components/ui/SafeLottie";
 import { toggleLike } from "@/actions/like";
 import { recordView } from "@/actions/view";
@@ -42,23 +43,6 @@ export interface NewsDetail {
   image_url: string;
   tags: string[];
   content: string;
-}
-
-// Konversi class Quill alignment ke inline style agar 100% tampil di semua browser
-function processQuillHtml(html: string): string {
-  if (!html) return "";
-  return html
-    // 1. Ganti semua non-breaking space (&nbsp; dan \u00A0) menjadi spasi normal
-    // agar kata tidak terpotong acak di tengah kata
-    .replace(/&nbsp;/g, " ")
-    .replace(/\u00A0/g, " ")
-    // 2. Normalisasi paragraf kosong
-    .replace(/<p>\s*(<br\s*\/?>)?\s*<\/p>/gi, "<p><br /></p>")
-    // 3. Konversi class alignment Quill ke inline style
-    .replace(/class="ql-align-center"/g, 'style="text-align:center"')
-    .replace(/class="ql-align-right"/g, 'style="text-align:right"')
-    .replace(/class="ql-align-justify"/g, 'style="text-align:justify"')
-    .replace(/class="ql-align-left"/g, 'style="text-align:left"');
 }
 
 function normalizeNewsDetail(detail: NewsDetail): NewsDetail {
@@ -394,52 +378,9 @@ export default function BeritaDetailClient({
 
         {/* Article Body */}
         <article className="lg:col-span-8 bg-surface rounded-2xl md:rounded-3xl p-5 sm:p-8 md:p-12 border border-outline-variant/20 shadow-sm">
-          {/* Inject CSS langsung ke DOM agar pasti bisa override Tailwind */}
-          <style href="berita-detail-style" precedence="default">{`
-            .ql-content {
-              font-size: 1.0625rem;
-              line-height: 1.85;
-              color: #334155;
-              word-break: normal;
-              overflow-wrap: break-word;
-              max-width: 100%;
-            }
-            .ql-content p {
-              margin-bottom: 1.2em;
-              word-break: normal;
-              overflow-wrap: break-word;
-              line-height: 1.85;
-            }
-            .ql-content p:empty, .ql-content p:has(> br:only-child) {
-              margin-bottom: 0.6em;
-            }
-            .ql-content ul { list-style-type: disc !important; padding-left: 1.8em !important; margin: 0.8em 0 !important; }
-            .ql-content ol { list-style-type: decimal !important; padding-left: 1.8em !important; margin: 0.8em 0 !important; }
-            .ql-content li { display: list-item !important; margin-bottom: 0.4em !important; line-height: 1.8; }
-            .ql-content h1 { font-size: 1.85em; font-weight: 800; margin: 1.2em 0 0.5em; color: var(--color-on-background); line-height: 1.3; }
-            .ql-content h2 { font-size: 1.45em; font-weight: 800; margin: 1em 0 0.4em; color: var(--color-on-background); line-height: 1.35; }
-            .ql-content h3 { font-size: 1.25em; font-weight: 700; margin: 0.9em 0 0.3em; color: var(--color-on-background); line-height: 1.4; }
-            .ql-content strong, .ql-content b { font-weight: 700; color: var(--color-on-background); }
-            .ql-content a { color: #1b4086; text-decoration: underline; word-break: break-all; font-weight: 600; }
-            .ql-content a:hover { color: #f2791e; }
-            .ql-content blockquote {
-              border-left: 4px solid var(--color-primary);
-              padding: 0.75em 1.25em;
-              margin: 1.25em 0;
-              background: #f1f5f9;
-              border-radius: 0 0.75rem 0.75rem 0;
-              font-style: italic;
-            }
-            .ql-content img {
-              max-width: 100%;
-              height: auto;
-              border-radius: 1rem;
-              margin: 1.25em 0;
-            }
-          `}</style>
           <div
             className="ql-content"
-            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(processQuillHtml(newsDetail.content)) }}
+            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(newsDetail.content) }}
           />
 
           {/* Tags */}

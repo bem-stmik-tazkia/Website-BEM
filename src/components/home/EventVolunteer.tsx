@@ -206,23 +206,23 @@ export default function EventVolunteer({
     setDirection(d);
     setActive(index);
     setProgress(0);
-  }, [active]);
+  }, [active, upcomingEvents.length]);
 
   const next = useCallback(() => {
     if (upcomingEvents.length === 0) return;
     goTo((active + 1) % upcomingEvents.length, 1);
-  }, [active, goTo]);
+  }, [active, goTo, upcomingEvents.length]);
 
   const prev = useCallback(() => {
     if (upcomingEvents.length === 0) return;
     goTo((active - 1 + upcomingEvents.length) % upcomingEvents.length, -1);
-  }, [active, goTo]);
+  }, [active, goTo, upcomingEvents.length]);
 
   useEffect(() => {
     if (paused || upcomingEvents.length <= 1) return;
     intervalRef.current = setInterval(next, AUTOPLAY_INTERVAL);
     return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
-  }, [paused, next]);
+  }, [paused, next, upcomingEvents.length]);
 
   useEffect(() => {
     const timer = setTimeout(() => setProgress(0), 0);
@@ -235,7 +235,7 @@ export default function EventVolunteer({
       clearTimeout(timer);
       if (progressRef.current) clearInterval(progressRef.current);
     };
-  }, [active, paused]);
+  }, [active, paused, upcomingEvents.length]);
 
   const variants = {
     enter: (d: number) => ({ x: d > 0 ? "100%" : "-100%", opacity: 0, scale: 0.95 }),
@@ -302,23 +302,23 @@ export default function EventVolunteer({
     setDirectionVol(d);
     setActiveVol(index);
     setProgressVol(0);
-  }, [activeVol]);
+  }, [activeVol, volunteerOpportunities.length]);
 
   const nextVol = useCallback(() => {
     if (volunteerOpportunities.length === 0) return;
     goToVol((activeVol + 1) % volunteerOpportunities.length, 1);
-  }, [activeVol, goToVol]);
+  }, [activeVol, goToVol, volunteerOpportunities.length]);
 
   const prevVol = useCallback(() => {
     if (volunteerOpportunities.length === 0) return;
     goToVol((activeVol - 1 + volunteerOpportunities.length) % volunteerOpportunities.length, -1);
-  }, [activeVol, goToVol]);
+  }, [activeVol, goToVol, volunteerOpportunities.length]);
 
   useEffect(() => {
     if (pausedVol || volunteerOpportunities.length <= 1) return;
     intervalVolRef.current = setInterval(nextVol, AUTOPLAY_INTERVAL);
     return () => { if (intervalVolRef.current) clearInterval(intervalVolRef.current); };
-  }, [pausedVol, nextVol]);
+  }, [pausedVol, nextVol, volunteerOpportunities.length]);
 
   useEffect(() => {
     const timer = setTimeout(() => setProgressVol(0), 0);
@@ -331,7 +331,7 @@ export default function EventVolunteer({
       clearTimeout(timer);
       if (progressVolRef.current) clearInterval(progressVolRef.current);
     };
-  }, [activeVol, pausedVol]);
+  }, [activeVol, pausedVol, volunteerOpportunities.length]);
 
   // Past Events Slider States
   const [activePast, setActivePast] = useState(0);
@@ -347,23 +347,23 @@ export default function EventVolunteer({
     setDirectionPast(d);
     setActivePast(index);
     setProgressPast(0);
-  }, [activePast]);
+  }, [activePast, pastEvents.length]);
 
   const nextPast = useCallback(() => {
     if (pastEvents.length === 0) return;
     goToPast((activePast + 1) % pastEvents.length, 1);
-  }, [activePast, goToPast]);
+  }, [activePast, goToPast, pastEvents.length]);
 
   const prevPast = useCallback(() => {
     if (pastEvents.length === 0) return;
     goToPast((activePast - 1 + pastEvents.length) % pastEvents.length, -1);
-  }, [activePast, goToPast]);
+  }, [activePast, goToPast, pastEvents.length]);
 
   useEffect(() => {
     if (pausedPast || pastEvents.length <= 1) return;
     intervalPastRef.current = setInterval(nextPast, AUTOPLAY_INTERVAL);
     return () => { if (intervalPastRef.current) clearInterval(intervalPastRef.current); };
-  }, [pausedPast, nextPast]);
+  }, [pausedPast, nextPast, pastEvents.length]);
 
   useEffect(() => {
     const timer = setTimeout(() => setProgressPast(0), 0);
@@ -376,7 +376,7 @@ export default function EventVolunteer({
       clearTimeout(timer);
       if (progressPastRef.current) clearInterval(progressPastRef.current);
     };
-  }, [activePast, pausedPast]);
+  }, [activePast, pausedPast, pastEvents.length]);
 
 
   return (
@@ -460,7 +460,7 @@ export default function EventVolunteer({
                 onClick={(e) => {
                   const target = e.target as HTMLElement;
                   if (!target.closest('a') && !target.closest('button')) {
-                    router.push(`/agenda/${liveEvents[activeLive].id}`);
+                    router.push(`/agenda/${liveEvents[activeLive].slug || liveEvents[activeLive].id}`);
                   }
                 }}
               >
@@ -525,7 +525,7 @@ export default function EventVolunteer({
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            router.push(`/agenda/${liveEvents[activeLive].id}`);
+                            router.push(`/agenda/${liveEvents[activeLive].slug || liveEvents[activeLive].id}`);
                           }}
                           className="bg-secondary text-white text-sm font-bold px-6 py-3 rounded-full hover:bg-secondary/90 hover:-translate-y-0.5 transition-all duration-300 shadow-md inline-flex items-center gap-2"
                         >
@@ -584,7 +584,7 @@ export default function EventVolunteer({
                 </div>
 
                 <div
-                  onClick={() => router.push(`/agenda/${rawItem.id}?from=home`)}
+                  onClick={() => router.push(`/agenda/${rawItem.slug || rawItem.id}?from=home`)}
                   className="group bg-surface border border-outline-variant/30 rounded-2xl md:rounded-3xl overflow-hidden shadow-md hover:shadow-xl hover:border-primary/40 transition-all duration-300 cursor-pointer grid grid-cols-1 lg:grid-cols-12"
                 >
                   {/* Poster 16:9 utuh tanpa ditimpa teks */}
@@ -653,7 +653,7 @@ export default function EventVolunteer({
                         )}
                       </div>
                       <Link
-                        href={`/agenda/${rawItem.id}?from=home`}
+                        href={`/agenda/${rawItem.slug || rawItem.id}?from=home`}
                         onClick={(e) => e.stopPropagation()}
                         className="inline-flex items-center justify-center gap-2 bg-primary text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-full hover:bg-primary/90 hover:-translate-y-0.5 transition-all shadow-md shrink-0"
                       >
@@ -783,7 +783,7 @@ export default function EventVolunteer({
                       }}
                       onClick={() => {
                         if (!isDraggingUpcoming.current) {
-                          router.push(`/agenda/${upcomingEvents[active].id}`);
+                          router.push(`/agenda/${upcomingEvents[active].slug || upcomingEvents[active].id}`);
                         }
                       }}
                     >
@@ -824,7 +824,7 @@ export default function EventVolunteer({
                           </span>
                         )}
                         <div className="mt-auto pt-2">
-                          <Link href={`/agenda/${upcomingEvents[active].id}`} className="relative z-30 bg-primary text-white text-[11px] font-bold px-4 py-2 rounded-full hover:bg-primary/90 transition-all shadow-sm inline-flex items-center gap-1.5">
+                          <Link href={`/agenda/${upcomingEvents[active].slug || upcomingEvents[active].id}`} className="relative z-30 bg-primary text-white text-[11px] font-bold px-4 py-2 rounded-full hover:bg-primary/90 transition-all shadow-sm inline-flex items-center gap-1.5">
                             {t("detailEvent")} <FiArrowRight size={12} />
                           </Link>
                         </div>
@@ -925,7 +925,7 @@ export default function EventVolunteer({
                       onClick={() => {
                         if (!isDraggingVol.current) {
                           setLoadingId(volunteerOpportunities[activeVol].id);
-                          router.push(`/agenda/${volunteerOpportunities[activeVol].id}`);
+                          router.push(`/agenda/${volunteerOpportunities[activeVol].slug || volunteerOpportunities[activeVol].id}`);
                         }
                       }}
                     >
@@ -991,7 +991,7 @@ export default function EventVolunteer({
                           })()}
                         </div>
                         <div className="mt-auto pt-2">
-                          <Link href={`/agenda/${volunteerOpportunities[activeVol].id}`} className="relative z-30 bg-primary text-white text-[11px] font-bold px-4 py-2 rounded-full hover:bg-primary/90 transition-all shadow-sm inline-flex items-center gap-1.5">
+                          <Link href={`/agenda/${volunteerOpportunities[activeVol].slug || volunteerOpportunities[activeVol].id}`} className="relative z-30 bg-primary text-white text-[11px] font-bold px-4 py-2 rounded-full hover:bg-primary/90 transition-all shadow-sm inline-flex items-center gap-1.5">
                             <FiCheckCircle size={12} /> {t("applyPos")}
                           </Link>
                         </div>
@@ -1091,7 +1091,7 @@ export default function EventVolunteer({
                       }}
                       onClick={() => {
                         if (!isDraggingPast.current) {
-                          router.push(`/agenda/${pastEvents[activePast].id}`);
+                          router.push(`/agenda/${pastEvents[activePast].slug || pastEvents[activePast].id}`);
                         }
                       }}
                     >
@@ -1128,7 +1128,7 @@ export default function EventVolunteer({
                           </span>
                         )}
                         <div className="mt-auto pt-2">
-                          <Link href={`/agenda/${pastEvents[activePast].id}`} className="relative z-30 bg-surface-variant text-on-background text-[11px] font-bold px-4 py-2 rounded-full hover:bg-primary hover:text-white transition-all inline-flex items-center gap-1.5 border border-outline-variant/40">
+                          <Link href={`/agenda/${pastEvents[activePast].slug || pastEvents[activePast].id}`} className="relative z-30 bg-surface-variant text-on-background text-[11px] font-bold px-4 py-2 rounded-full hover:bg-primary hover:text-white transition-all inline-flex items-center gap-1.5 border border-outline-variant/40">
                             {t("viewDocs")} <FiArrowRight size={12} />
                           </Link>
                         </div>

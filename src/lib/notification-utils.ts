@@ -45,6 +45,26 @@ export function isValidHttpUrl(url?: string | null): string | null {
 }
 
 /**
+ * Resolves external HTTP(S) URLs as-is and expands relative `/storage/...` or `/images/...`
+ * paths into full absolute URLs using the website base URL for Discord/Telegram webhooks.
+ */
+export function resolveNotificationImageUrl(url?: string | null): string | null {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  const httpUrl = isValidHttpUrl(trimmed);
+  if (httpUrl) return httpUrl;
+  if (
+    (trimmed.startsWith("/storage/") || trimmed.startsWith("/images/")) &&
+    !trimmed.includes("..") &&
+    !/\s/.test(trimmed)
+  ) {
+    return `${getBaseSiteUrl()}${trimmed}`;
+  }
+  return null;
+}
+
+/**
  * Truncates text cleanly with an ellipsis when exceeding maxLength.
  */
 export function truncateText(text: string, maxLength: number): string {

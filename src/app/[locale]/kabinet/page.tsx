@@ -2,7 +2,7 @@ import React from "react";
 import { getCachedKabinet } from "@/app/(public)/actions/public-data";
 import { KabinetProfile } from "@/types/kabinet";
 import KabinetContentClient from "@/components/kabinet/KabinetContentClient";
-import { getTranslations } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Metadata } from "next";
 import { buildPageMetadata } from "@/utils/seo";
 
@@ -19,7 +19,9 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   });
 }
 
-export default async function KabinetPage() {
+export default async function KabinetPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  setRequestLocale(locale);
   const t = await getTranslations("KabinetPage");
   const kabinet = await getCachedKabinet();
 

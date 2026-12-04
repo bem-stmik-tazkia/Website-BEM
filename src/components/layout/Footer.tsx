@@ -86,7 +86,7 @@ export default function Footer() {
             <div className="flex flex-row gap-4 text-white/80 mt-2">
               <a
                 className="hover:text-[#E1306C] hover:-translate-y-1 hover:scale-110 transition-all duration-300 p-2 bg-white/10 rounded-xl hover:bg-white"
-                href="https://www.instagram.com/bem_stmiktazkia?igsh=amNsbWRqODVwemV4"
+                href="https://www.instagram.com/bem_stmiktazkia"
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Instagram BEM"
@@ -113,7 +113,7 @@ export default function Footer() {
               </a>
               <a
                 className="hover:text-black hover:-translate-y-1 hover:scale-110 transition-all duration-300 p-2 bg-white/10 rounded-xl hover:bg-white"
-                href="https://www.tiktok.com/@bem.stmik.tazkia?_r=1&_t=ZS-98AM268GYS4"
+                href="https://www.tiktok.com/@bem.stmik.tazkia"
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="TikTok BEM"

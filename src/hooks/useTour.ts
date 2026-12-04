@@ -14,6 +14,12 @@ interface UseTourOptions {
 export function useTour({ tourId, steps, autoStart = true }: UseTourOptions) {
   const t = useTranslations("Tour");
   const driverObj = useRef<ReturnType<typeof driver> | null>(null);
+  const stepsRef = useRef(steps);
+  const tRef = useRef(t);
+  useEffect(() => {
+    stepsRef.current = steps;
+    tRef.current = t;
+  }, [steps, t]);
   const [isClient, setIsClient] = useState(false);
 
   useEffect(() => {
@@ -23,15 +29,16 @@ export function useTour({ tourId, steps, autoStart = true }: UseTourOptions) {
   useEffect(() => {
     if (!isClient) return;
 
+    const translate = tRef.current;
     driverObj.current = driver({
       overlayColor: 'rgba(15, 23, 42, 0.85)',
       showProgress: true,
       animate: true,
-      progressText: t("controls.progress", { current: "{{current}}", total: "{{total}}" }),
-      doneBtnText: t("controls.done"),
-      nextBtnText: t("controls.next"),
-      prevBtnText: t("controls.prev"),
-      steps: steps,
+      progressText: translate("controls.progress", { current: "{{current}}", total: "{{total}}" }),
+      doneBtnText: translate("controls.done"),
+      nextBtnText: translate("controls.next"),
+      prevBtnText: translate("controls.prev"),
+      steps: stepsRef.current,
       onPopoverRender: (popover, { state }) => {
         // Custom styling to match our premium aesthetic
         const wrapper = popover.wrapper;

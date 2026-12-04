@@ -2,6 +2,7 @@ import { verifyAdminApi } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { sendDiscordBeritaNotification } from "@/lib/discord";
 import { revalidateBeritaCaches } from "@/lib/cache-revalidation";
+import { scheduleUnreferencedPublicImageCleanup } from "@/lib/storage-cleanup";
 
 export async function POST(req: Request) {
   try {
@@ -48,21 +49,49 @@ export async function POST(req: Request) {
     let savedBerita = null;
 
     if (id) {
+      const { data: oldBerita } = await supabase
+        .from("berita")
+        .select("image_url, content")
+        .eq("id", id)
+        .maybeSingle();
+
       const { data: updated, error } = await supabase
         .from("berita")
         .update(data)
         .eq("id", id)
         .select()
         .single();
-      if (error) throw error;
+      if (error) {
+        if ((error as { code?: string }).code === "23505") {
+          return NextResponse.json(
+            { error: "Slug berita sudah digunakan. Gunakan judul atau slug lain." },
+            { status: 409 }
+          );
+        }
+        throw error;
+      }
       savedBerita = updated;
+      if (oldBerita) {
+        scheduleUnreferencedPublicImageCleanup(
+          [oldBerita.image_url, oldBerita.content],
+          "api/admin/berita:update"
+        );
+      }
     } else {
       const { data: inserted, error } = await supabase
         .from("berita")
         .insert(data)
         .select()
         .single();
-      if (error) throw error;
+      if (error) {
+        if ((error as { code?: string }).code === "23505") {
+          return NextResponse.json(
+            { error: "Slug berita sudah digunakan. Gunakan judul atau slug lain." },
+            { status: 409 }
+          );
+        }
+        throw error;
+      }
       savedBerita = inserted;
     }
 

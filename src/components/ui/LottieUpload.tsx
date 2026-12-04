@@ -4,6 +4,7 @@ import React, { useState, useRef } from "react";
 import { FiUpload, FiX, FiLoader, FiPlayCircle, FiImage } from "react-icons/fi";
 import { createClient } from "@/utils/supabase/client";
 import dynamic from "next/dynamic";
+import { toPublicStorageProxyUrl } from "@/lib/storage-paths";
 
 const DotLottieReact = dynamic(
   () => import("@lottiefiles/dotlottie-react").then((mod) => mod.DotLottieReact),
@@ -14,9 +15,15 @@ interface LottieUploadProps {
   value?: string;
   onChange: (url: string) => void;
   className?: string;
+  folder?: string;
 }
 
-export default function LottieUpload({ value = "", onChange, className = "" }: LottieUploadProps) {
+export default function LottieUpload({
+  value = "",
+  onChange,
+  className = "",
+  folder = "kabinet",
+}: LottieUploadProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,11 +43,17 @@ export default function LottieUpload({ value = "", onChange, className = "" }: L
       return;
     }
 
-    const fileExt = file.name.split('.').pop()?.toLowerCase();
-    const isAllowed = file.type.startsWith("image/") || fileExt === 'json' || fileExt === 'lottie';
+    const fileExt = file.name.split('.').pop()?.toLowerCase() || "";
+    const isSvg = file.type.includes("svg") || fileExt === "svg";
+    const allowedRasterMimes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+    const allowedExts = ["png", "jpg", "jpeg", "webp", "gif", "json", "lottie"];
+    const isAllowed =
+      !isSvg &&
+      allowedExts.includes(fileExt) &&
+      (allowedRasterMimes.includes(file.type) || fileExt === "json" || fileExt === "lottie");
 
     if (!isAllowed) {
-      setError("Format file harus Gambar (.png, .jpg, .svg) atau Lottie (.json, .lottie)");
+      setError("Format file harus Gambar raster (.png, .jpg, .webp, .gif) atau Lottie (.json, .lottie)");
       return;
     }
 
@@ -48,9 +61,16 @@ export default function LottieUpload({ value = "", onChange, className = "" }: L
       setIsUploading(true);
       setError(null);
 
-      // Create unique filename
-      const fileName = `lottie_${Math.random().toString(36).substring(2, 15)}_${Date.now()}.${fileExt}`;
-      const filePath = `kabinet/${fileName}`;
+      // Create unique chronological filename
+      const randId =
+        typeof globalThis.crypto?.randomUUID === "function"
+          ? globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+          : String(Date.now());
+      const safeFolder = /^[a-z0-9_-]+$/i.test(folder.trim())
+        ? folder.trim().toLowerCase()
+        : "kabinet";
+      const fileName = `${Date.now()}_lottie_${randId}.${fileExt}`;
+      const filePath = `${safeFolder}/${fileName}`;
 
       // Upload to supabase
       const { data, error: uploadError } = await supabase.storage
@@ -65,10 +85,7 @@ export default function LottieUpload({ value = "", onChange, className = "" }: L
         throw uploadError;
       }
 
-      // Get public URL
-      const { data: { publicUrl } } = supabase.storage
-        .from("public_images")
-        .getPublicUrl(filePath);
+      const publicUrl = toPublicStorageProxyUrl(filePath);
 
       onChange(publicUrl);
 
@@ -113,7 +130,7 @@ export default function LottieUpload({ value = "", onChange, className = "" }: L
     <div className={`relative ${className}`}>
       <input
         type="file"
-        accept="image/*,.json,.lottie"
+        accept="image/png,image/jpeg,image/webp,image/gif,.json,.lottie"
         className="hidden"
         ref={fileInputRef}
         onChange={handleFileChange}

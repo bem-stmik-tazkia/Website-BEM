@@ -4,8 +4,10 @@ import {
   SITE_URL,
   buildBreadcrumbJsonLd,
   buildPageMetadata,
+  buildSitemapImageUrl,
   getAlternates,
   getOgLocale,
+  getSeoBreadcrumbLabels,
   resolveValidOgImage,
   safeJsonLdStringify,
   stripHtmlAndMarkdown,
@@ -104,11 +106,16 @@ test("robots.ts disallows sensitive paths and storage buckets while leaving /ser
     "/login",
     "/storage/pendaftaran/",
     "/storage/certificates/",
+    "/storage/avatars/",
     "/storage/public_images/pendaftaran/",
     "/storage/public_images/certificates/",
+    "/storage/public_images/avatars/",
     "/storage/*/pendaftaran/",
     "/storage/*/certificates/",
+    "/storage/*/avatars/",
     "/*?*next=*",
+    "/*?*code=*",
+    "/*?*token=*",
   ]) {
     assert.ok(wildcard.disallow.includes(disallowed), `wildcard missing ${disallowed}`);
     assert.ok(googlebot.disallow.includes(disallowed), `googlebot missing ${disallowed}`);
@@ -127,4 +134,27 @@ test("safeJsonLdStringify escapes <, >, and & to prevent script-tag breakout XSS
   assert.ok(!serialized.includes(">"));
   assert.ok(serialized.includes("\\u003c/script\\u003e"));
   assert.ok(serialized.includes("\\u0026"));
+});
+
+test("buildSitemapImageUrl includes public raster assets, excludes sensitive/default folders, and escapes XML &", () => {
+  assert.equal(
+    buildSitemapImageUrl("/storage/public_images/berita/cover.webp"),
+    `${SITE_URL}/storage/public_images/berita/cover.webp`
+  );
+  assert.equal(
+    buildSitemapImageUrl("https://drive.google.com/file/d/ABC123xyz/view"),
+    "https://drive.google.com/thumbnail?id=ABC123xyz&amp;sz=w1200"
+  );
+  assert.equal(buildSitemapImageUrl("/posters/default-event.svg"), null);
+  assert.equal(buildSitemapImageUrl("/storage/public_images/pendaftaran/ktm.jpg"), null);
+  assert.equal(buildSitemapImageUrl("/storage/public_images/certificates/bg.png"), null);
+  assert.equal(buildSitemapImageUrl("/storage/public_images/avatars/u1.jpg"), null);
+});
+
+test("getSeoBreadcrumbLabels returns localized labels across all supported locales", () => {
+  assert.equal(getSeoBreadcrumbLabels("id").home, "Beranda");
+  assert.equal(getSeoBreadcrumbLabels("en").home, "Home");
+  assert.equal(getSeoBreadcrumbLabels("ar").berita, "الأخبار");
+  assert.equal(getSeoBreadcrumbLabels("ja").artikel, "記事");
+  assert.equal(getSeoBreadcrumbLabels("fr").agenda, "Événements");
 });

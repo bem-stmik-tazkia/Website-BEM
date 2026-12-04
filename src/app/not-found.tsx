@@ -69,7 +69,11 @@ export default function RootNotFound() {
   const t = i18n[lang] ?? i18n.id;
 
   return (
-    <>
+    <html lang={lang} dir={lang === "ar" ? "rtl" : "ltr"}>
+      <head>
+        <title>{`${t.title} - BEM STMIK Tazkia`}</title>
+      </head>
+      <body>
       <style href="not-found-style" precedence="default">{`
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap');
 
@@ -275,6 +279,7 @@ export default function RootNotFound() {
           BEM STMIK Tazkia &copy; {new Date().getFullYear()} &mdash; {t.footer}
         </p>
       </div>
-    </>
+      </body>
+    </html>
   );
 }

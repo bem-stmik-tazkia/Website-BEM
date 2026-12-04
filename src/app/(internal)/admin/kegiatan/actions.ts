@@ -4,6 +4,10 @@ import { createClient } from "@/utils/supabase/server";
 import { requireAdmin, getServiceRoleClient } from "@/lib/auth";
 import { after } from "next/server";
 import { revalidateAgendaCaches } from "@/lib/cache-revalidation";
+import {
+  cleanupUnreferencedRegistrationPrivatePaths,
+  scheduleUnreferencedPublicImageCleanup,
+} from "@/lib/storage-cleanup";
 import { AgendaItemInput, AgendaKegiatan, ApplicationStatus, DynamicFormField, KegiatanFormInput } from "@/types/agenda";
 import { sendDiscordKegiatanNotification } from "@/lib/discord";
 import { sendVolunteerModeratedNotification } from "@/lib/telegram";
@@ -13,7 +17,6 @@ import {
   formatAgendaSaveErrorMessage,
   getSafeHttpsUrl,
   isMissingColumnError,
-  isOwnRegistrationStorageUrl,
   isRegistrationPrivatePath,
   parseDeadlineInstant,
   parsePositiveQuota,
@@ -378,6 +381,39 @@ export async function saveKegiatan(
       require_login: true,
     };
 
+    // Ambil snapshot aset lama sebelum update agar file yatim dapat dibersihkan setelah commit
+    let oldAgendaSnapshot: {
+      agenda: {
+        image_url: string | null;
+        gallery: unknown;
+        description: string | null;
+        speakers: unknown;
+        form_schema: unknown;
+      } | null;
+      items: Array<{
+        description: string | null;
+        rulebook_url: string | null;
+        extra_fields: unknown;
+      }> | null;
+    } | null = null;
+    if (data.id) {
+      const [{ data: prevAgenda }, { data: prevItems }] = await Promise.all([
+        supabase
+          .from("agendas")
+          .select("image_url, gallery, description, speakers, form_schema")
+          .eq("id", data.id)
+          .maybeSingle(),
+        supabase
+          .from("agenda_items")
+          .select("description, rulebook_url, extra_fields")
+          .eq("agenda_id", data.id),
+      ]);
+      oldAgendaSnapshot = {
+        agenda: prevAgenda ?? null,
+        items: prevItems ?? null,
+      };
+    }
+
     let savedKegiatan: AgendaKegiatan | null = null;
 
     if (data.id) {
@@ -483,6 +519,13 @@ export async function saveKegiatan(
       );
     }
 
+    if (oldAgendaSnapshot) {
+      scheduleUnreferencedPublicImageCleanup(
+        [oldAgendaSnapshot.agenda, oldAgendaSnapshot.items],
+        "saveKegiatan:update"
+      );
+    }
+
     const [enrichedSaved] = savedKegiatan
       ? await enrichAgendasWithItemsAndCounts([savedKegiatan])
       : [null];
@@ -514,11 +557,53 @@ export async function saveKegiatan(
 
 export async function deleteKegiatan(id: string) {
   const { supabase } = await requireAdmin();
+
+  const [{ data: oldAgenda }, { data: oldItems }, { data: oldApplications }] =
+    await Promise.all([
+      supabase
+        .from("agendas")
+        .select("image_url, gallery, description, speakers, form_schema")
+        .eq("id", id)
+        .maybeSingle(),
+      supabase
+        .from("agenda_items")
+        .select("description, rulebook_url, extra_fields")
+        .eq("agenda_id", id),
+      supabase
+        .from("volunteer_applications")
+        .select("responses")
+        .eq("agenda_id", id),
+    ]);
+
   const { data, error } = await supabase.from("agendas").delete().eq("id", id);
 
   if (error) throw new Error(error.message);
 
   revalidateAllAgendaPaths(id);
+
+  const responseValues: unknown[] = [];
+  const privatePaths: string[] = [];
+  for (const app of oldApplications || []) {
+    if (app.responses && typeof app.responses === "object") {
+      for (const val of Object.values(app.responses as Record<string, unknown>)) {
+        responseValues.push(val);
+        if (typeof val === "string" && isRegistrationPrivatePath(val)) {
+          privatePaths.push(val);
+        }
+      }
+    }
+  }
+
+  scheduleUnreferencedPublicImageCleanup(
+    [oldAgenda, oldItems, responseValues],
+    "deleteKegiatan"
+  );
+
+  if (privatePaths.length > 0) {
+    after(async () => {
+      await cleanupUnreferencedRegistrationPrivatePaths(privatePaths, "deleteKegiatan");
+    });
+  }
 
   return data;
 }
@@ -775,51 +860,22 @@ export async function deleteVolunteerApplication(
     appRow.responses && typeof appRow.responses === "object"
       ? (appRow.responses as Record<string, unknown>)
       : {};
-  const storageUrls = Object.values(responsesObj).filter(
-    (val): val is string =>
-      typeof val === "string" && isOwnRegistrationStorageUrl(val)
-  );
-  const privatePaths = Object.values(responsesObj).filter(
+  const responseValues = Object.values(responsesObj);
+  const privatePaths = responseValues.filter(
     (val): val is string => isRegistrationPrivatePath(val)
   );
 
-  if (storageUrls.length > 0 || privatePaths.length > 0) {
+  scheduleUnreferencedPublicImageCleanup(
+    responseValues,
+    "deleteVolunteerApplication"
+  );
+
+  if (privatePaths.length > 0) {
     after(async () => {
-      try {
-        const bgService = getServiceRoleClient();
-        for (const url of storageUrls) {
-          const parsed = new URL(url);
-          const marker = "/storage/v1/object/public/public_images/";
-          const storagePath = parsed.pathname.includes(marker)
-            ? decodeURIComponent(parsed.pathname.split(marker)[1] || "")
-            : "";
-          if (!storagePath) continue;
-
-          const { count } = await bgService
-            .from("volunteer_applications")
-            .select("id", { count: "exact", head: true })
-            .eq("agenda_id", agendaId)
-            .filter("responses::text", "ilike", `%${storagePath}%`);
-
-          if ((count ?? 0) === 0) {
-            await bgService.storage.from("public_images").remove([storagePath]);
-          }
-        }
-
-        for (const privatePath of privatePaths) {
-          const { count } = await bgService
-            .from("volunteer_applications")
-            .select("id", { count: "exact", head: true })
-            .eq("agenda_id", agendaId)
-            .filter("responses::text", "ilike", `%${privatePath}%`);
-
-          if ((count ?? 0) === 0) {
-            await bgService.storage.from("registration_private").remove([privatePath]);
-          }
-        }
-      } catch (cleanupErr) {
-        console.warn("[deleteVolunteerApplication] Storage cleanup skipped:", cleanupErr);
-      }
+      await cleanupUnreferencedRegistrationPrivatePaths(
+        privatePaths,
+        "deleteVolunteerApplication"
+      );
     });
   }
 

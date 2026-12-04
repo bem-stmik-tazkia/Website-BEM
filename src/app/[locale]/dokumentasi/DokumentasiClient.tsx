@@ -73,7 +73,7 @@ function KategoriChip({ kategori }: { kategori: string }) {
   );
 }
 
-import Link from "next/link";
+import { Link } from "@/i18n/routing";
 import DokumentasiTourClient from "@/components/dokumentasi/DokumentasiTourClient";
 
 function DocCard({ item }: { item: any }) {
@@ -90,7 +90,7 @@ function DocCard({ item }: { item: any }) {
   }
 
   return (
-    <Link href={`/agenda/${item.id}?from=dokumentasi`} className="block w-full">
+    <Link href={`/agenda/${item.slug || item.id}?from=dokumentasi`} className="block w-full">
       <div className="group relative rounded-2xl overflow-hidden shadow-md cursor-pointer h-[260px] md:h-[300px] flex flex-col justify-end transition-all duration-300 hover:shadow-xl hover:-translate-y-1">
 
         {/* Full-bleed Image */}
@@ -256,13 +256,23 @@ export default function DokumentasiClient({ initialData }: { initialData: any[] 
     rawFilteredData, "agenda_kegiatan", locale, ["title", "category"]
   );
 
+  const rawCatById = useMemo(() => {
+    const map = new Map<string, string>();
+    rawFilteredData.forEach((it: any) => {
+      if (it?.id) map.set(it.id, it.category || "Event");
+    });
+    return map;
+  }, [rawFilteredData]);
+
   React.useEffect(() => {
     // Always map & display data — whether empty or not
     const mapped = translatedRawData.map((item: any) => {
       const photosCount = Array.isArray(item.gallery) ? item.gallery.filter(Boolean).length : 0;
+      const rawCat = rawCatById.get(item.id) || item.category || "Event";
       return {
         id: item.id,
-        kategori: item.category || "Event",
+        slug: item.slug || null,
+        kategori: rawCat,
         subKategori: item.category || "General",
         judul: item.title,
         tanggal: item.date ? new Date(item.date).toLocaleDateString(locale === 'en' ? 'en-GB' : locale === 'ar' ? 'ar-SA' : locale === 'fr' ? 'fr-FR' : locale === 'ja' ? 'ja-JP' : 'id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : "",
@@ -270,11 +280,11 @@ export default function DokumentasiClient({ initialData }: { initialData: any[] 
         video_url: item.video_url || null,
         hasVideo: typeof item.video_url === 'string' && item.video_url.trim().length > 0,
         image: getKegiatanPosterUrl(item.image_url, item.type || "event", item.gallery),
-        tags: [(item.category || "event").toLowerCase(), "semua"]
+        tags: [rawCat.toLowerCase(), "semua"]
       };
     });
     setDokumentasiData(mapped);
-  }, [translatedRawData, locale]);
+  }, [translatedRawData, rawCatById, locale]);
 
   const dynamicFilterTabs = useMemo(() => {
     const uniqueCategories = new Set<string>();

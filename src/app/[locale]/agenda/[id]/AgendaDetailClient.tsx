@@ -1,8 +1,8 @@
 "use client";
 
 import React, { Suspense } from "react";
-import Link from "next/link";
-import { useSearchParams, useRouter } from "next/navigation";
+import { Link, useRouter } from "@/i18n/routing";
+import { useSearchParams } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import { useTranslatedList } from "@/hooks/useTranslatedContent";
 import { motion, AnimatePresence } from "framer-motion";
@@ -208,18 +208,19 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
   };
 
   const getShareUrl = React.useCallback(() => {
+    const slugOrId = rawAgenda.slug || rawAgenda.id;
     if (typeof window === "undefined") {
-      return `https://bem.stmik.tazkia.ac.id/${locale}/agenda/${rawAgenda.id}`;
+      return `https://bem.stmik.tazkia.ac.id/${locale}/agenda/${slugOrId}`;
     }
     // Jika sedang di localhost, gunakan domain production agar crawler WhatsApp & medsos bisa mengambil preview banner
     if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") {
       return `https://bem.stmik.tazkia.ac.id${window.location.pathname}`;
     }
     return window.location.href;
-  }, [locale, rawAgenda.id]);
+  }, [locale, rawAgenda.id, rawAgenda.slug]);
 
   const [shareUrl, setShareUrl] = React.useState(
-    `https://bem.stmik.tazkia.ac.id/${locale}/agenda/${rawAgenda.id}`
+    `https://bem.stmik.tazkia.ac.id/${locale}/agenda/${rawAgenda.slug || rawAgenda.id}`
   );
 
   React.useEffect(() => {
@@ -900,7 +901,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
               )}
               {hasRegistration && (
                 <Link 
-                  href={isQuotaFull || isDeadlinePassed || isNotYetOpen ? '#' : `/agenda/${agenda.id}/apply`}
+                  href={isQuotaFull || isDeadlinePassed || isNotYetOpen ? '#' : `/agenda/${agenda.slug || agenda.id}/apply`}
                   className={`w-full sm:w-auto px-6 py-3 font-extrabold rounded-xl shadow-md transition-all text-center flex items-center justify-center gap-2 text-sm whitespace-nowrap ${isQuotaFull || isDeadlinePassed || isNotYetOpen ? 'bg-surface-variant text-on-surface-variant cursor-not-allowed' : 'bg-primary text-white hover:bg-primary/90 hover:scale-105'}`}
                   onClick={(e) => (isQuotaFull || isDeadlinePassed || isNotYetOpen) && e.preventDefault()}
                 >
@@ -958,7 +959,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
             </div>
             
             <Link 
-              href={isQuotaFull || isDeadlinePassed ? '#' : `/agenda/${agenda.id}/apply`}
+              href={isQuotaFull || isDeadlinePassed ? '#' : `/agenda/${agenda.slug || agenda.id}/apply`}
               className={`w-full sm:w-auto shrink-0 px-6 py-3 font-extrabold rounded-xl shadow-md transition-all text-center flex items-center justify-center gap-2 text-sm whitespace-nowrap ${isQuotaFull || isDeadlinePassed ? 'bg-white/30 text-white cursor-not-allowed' : 'bg-surface text-emerald-700 hover:bg-emerald-50 hover:scale-105'}`}
               onClick={(e) => (isQuotaFull || isDeadlinePassed) && e.preventDefault()}
             >
@@ -991,7 +992,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
               </div>
               {(agenda.type === "event" || agenda.type === "lomba") && agenda.allow_multiple_items !== false && items.length > 1 && !isNotYetOpen && !isDeadlinePassed && !isQuotaFull && (
                 <Link
-                  href={`/agenda/${agenda.id}/apply`}
+                  href={`/agenda/${agenda.slug || agenda.id}/apply`}
                   className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-1.5 text-xs font-bold bg-primary/10 text-primary hover:bg-primary hover:text-white px-4 py-2.5 sm:py-2 rounded-xl transition-colors whitespace-nowrap"
                 >
                   {t("registerMultiple")} <FiArrowRight size={14} />
@@ -1138,7 +1139,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                           />
 
                           <Link
-                            href={disabled ? "#" : `/agenda/${agenda.id}/apply?item=${item.id}`}
+                            href={disabled ? "#" : `/agenda/${agenda.slug || agenda.id}/apply?item=${item.id}`}
                             onClick={(e) => disabled && e.preventDefault()}
                             className={`w-full py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
                               disabled
@@ -1319,7 +1320,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
                                 }
                               >
                                 <Link
-                                  href={vDisabled ? "#" : `/agenda/${agenda.id}/apply?item=${vTr.id}`}
+                                  href={vDisabled ? "#" : `/agenda/${agenda.slug || agenda.id}/apply?item=${vTr.id}`}
                                   onClick={(e) => vDisabled && e.preventDefault()}
                                   className={`w-full py-2 px-3 ${
                                     hasVariantSlotRules ? "rounded-none" : "rounded-xl shadow-xs"

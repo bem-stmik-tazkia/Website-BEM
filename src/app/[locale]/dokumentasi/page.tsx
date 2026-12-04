@@ -1,7 +1,7 @@
 import React from "react";
 import DokumentasiClient from "./DokumentasiClient";
 import { getCachedAgenda } from "@/app/(public)/actions/public-data";
-import { getTranslations } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { buildPageMetadata } from "@/utils/seo";
 
 export async function generateMetadata({ params }: { params: Promise<{ locale: string }> }) {
@@ -17,7 +17,9 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
 
 export const revalidate = 60;
 
-export default async function DokumentasiPage() {
+export default async function DokumentasiPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  setRequestLocale(locale);
   const data = await getCachedAgenda();
 
   // Filter the data on the server:

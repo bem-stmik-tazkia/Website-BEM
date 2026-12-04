@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 import { verifyAdminApi, getServiceRoleClient } from "@/lib/auth";
 import { checkRateLimit, createRateLimitResponse } from "@/lib/rateLimit";
-import { isSafePdfBuffer, isValidImageSignature } from "@/lib/imageValidation";
+import { detectImageFormat, isSafePdfBuffer } from "@/lib/imageValidation";
+import { toPublicStorageProxyUrl } from "@/lib/storage-paths";
 
 const MAX_CERT_UPLOAD_BYTES = 5 * 1024 * 1024; // 5MB (selaras limit bucket public_images)
 const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -62,6 +64,9 @@ export async function POST(request: NextRequest) {
 
     const buffer = Buffer.from(await file.arrayBuffer());
 
+    let safeExt: string;
+    let safeContentType: string;
+
     if (isPdf) {
       if (!isSafePdfBuffer(buffer)) {
         return NextResponse.json(
@@ -72,29 +77,29 @@ export async function POST(request: NextRequest) {
           { status: 400, headers: rateLimit.headers }
         );
       }
-    } else if (!isValidImageSignature(buffer)) {
-      return NextResponse.json(
-        { error: "Pemeriksaan keamanan gagal: Berkas gambar tidak valid." },
-        { status: 400, headers: rateLimit.headers }
-      );
+      safeExt = "pdf";
+      safeContentType = "application/pdf";
+    } else {
+      const detected = detectImageFormat(buffer);
+      if (!detected || detected.ext === "gif") {
+        return NextResponse.json(
+          { error: "Pemeriksaan keamanan gagal: Berkas gambar tidak valid." },
+          { status: 400, headers: rateLimit.headers }
+        );
+      }
+      safeExt = detected.ext;
+      safeContentType = detected.mime;
     }
 
-    const extMap: Record<string, string> = {
-      "application/pdf": "pdf",
-      "image/png": "png",
-      "image/webp": "webp",
-      "image/jpeg": "jpg",
-    };
-    const safeExt = extMap[file.type] || "png";
     const safeKind = ["background", "signature", "custom"].includes(kind) ? kind : "asset";
-    const randomSuffix = Math.random().toString(36).slice(2, 10);
+    const randomSuffix = randomUUID().replace(/-/g, "").slice(0, 12);
     const storagePath = `certificates/${safeKind}/${Date.now()}_${randomSuffix}.${safeExt}`;
 
     const serviceClient = getServiceRoleClient();
     const { error: uploadError } = await serviceClient.storage
       .from("public_images")
       .upload(storagePath, buffer, {
-        contentType: file.type,
+        contentType: safeContentType,
         cacheControl: "3600",
         upsert: false,
       });
@@ -106,16 +111,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const {
-      data: { publicUrl },
-    } = serviceClient.storage.from("public_images").getPublicUrl(storagePath);
+    const publicUrl = toPublicStorageProxyUrl(storagePath);
 
     return NextResponse.json(
       {
         ok: true,
         publicUrl,
         storagePath,
-        mimeType: file.type,
+        mimeType: safeContentType,
       },
       { headers: rateLimit.headers }
     );

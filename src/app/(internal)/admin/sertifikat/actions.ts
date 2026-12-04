@@ -135,7 +135,7 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
   await requireAdmin();
   const service = getServiceRoleClient();
 
-  const [templatesRes, certsRes, agendasRes, appsRes] = await Promise.all([
+  const [templatesRes, certsRes, agendasRes] = await Promise.all([
     service
       .from("certificate_templates")
       .select("*")
@@ -148,9 +148,6 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
       .from("agendas")
       .select("id, title, type, date, location")
       .order("created_at", { ascending: false }),
-    service
-      .from("volunteer_applications")
-      .select("agenda_id, status"),
   ]);
 
   if (isMissingCertificatesTableError(templatesRes.error) || isMissingCertificatesTableError(certsRes.error)) {
@@ -166,6 +163,38 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
       },
       recentCertificates: [],
     };
+  }
+
+  const agendaIds = ((agendasRes.data || []) as Array<{ id: string }>).map((a) => a.id);
+  const acceptedCountMap = new Map<string, number>();
+  if (agendaIds.length > 0) {
+    const rpcCounts = await service.rpc("get_agenda_application_counts", {
+      p_agenda_ids: agendaIds,
+    });
+    if (!rpcCounts.error && Array.isArray(rpcCounts.data)) {
+      for (const row of rpcCounts.data as Array<{
+        agenda_id: string;
+        status?: string | null;
+        row_count?: number;
+      }>) {
+        if (row.status !== "rejected" && row.status !== "pending") {
+          acceptedCountMap.set(
+            row.agenda_id,
+            (acceptedCountMap.get(row.agenda_id) || 0) + Number(row.row_count || 0)
+          );
+        }
+      }
+    } else {
+      const appsRes = await service
+        .from("volunteer_applications")
+        .select("agenda_id, status")
+        .in("agenda_id", agendaIds);
+      for (const app of (appsRes.data || []) as Array<{ agenda_id: string; status: string | null }>) {
+        if (app.status !== "rejected" && app.status !== "pending") {
+          acceptedCountMap.set(app.agenda_id, (acceptedCountMap.get(app.agenda_id) || 0) + 1);
+        }
+      }
+    }
   }
 
   const certs = (certsRes.data || []) as CertificateRecord[];
@@ -188,13 +217,6 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
       issued_count: counts?.issued || 0,
     };
   });
-
-  const acceptedCountMap = new Map<string, number>();
-  for (const app of (appsRes.data || []) as Array<{ agenda_id: string; status: string | null }>) {
-    if (app.status !== "rejected" && app.status !== "pending") {
-      acceptedCountMap.set(app.agenda_id, (acceptedCountMap.get(app.agenda_id) || 0) + 1);
-    }
-  }
 
   const agendas: CertificateAgendaOption[] = ((agendasRes.data || []) as any[]).map((ag) => ({
     id: ag.id,
@@ -311,8 +333,7 @@ export async function getCertificateTemplateDetail(
         .from("volunteer_applications")
         .select("*")
         .eq("agenda_id", template.agenda_id)
-        .neq("status", "rejected")
-        .neq("status", "pending")
+        .or("status.is.null,and(status.neq.rejected,status.neq.pending)")
         .order("created_at", { ascending: true }),
       service
         .from("agenda_items")
@@ -582,12 +603,26 @@ export async function issueCertificatesBatch({
     }
 
     const service = getServiceRoleClient();
-    const [{ data: tpl, error: tplErr }, { data: existingCerts }] = await Promise.all([
+    const candidateAppIds = Array.from(
+      new Set(
+        recipients
+          .map((r) => r.application_id)
+          .filter((v): v is string => typeof v === "string" && UUID_REGEX.test(v))
+      )
+    );
+
+    const [{ data: tpl, error: tplErr }, { data: existingCerts }, globalAppCertsRes] = await Promise.all([
       service.from("certificate_templates").select("*").eq("id", templateId).single(),
       service
         .from("certificates")
-        .select("id, application_id, certificate_code")
+        .select("id, application_id, certificate_code, certificate_number")
         .eq("template_id", templateId),
+      candidateAppIds.length > 0
+        ? service
+            .from("certificates")
+            .select("application_id")
+            .in("application_id", candidateAppIds)
+        : Promise.resolve({ data: [] as Array<{ application_id: string | null }> }),
     ]);
 
     if (tplErr || !tpl) {
@@ -595,9 +630,10 @@ export async function issueCertificatesBatch({
     }
 
     const existingAppIds = new Set(
-      (existingCerts || [])
-        .map((c: any) => c.application_id)
-        .filter((v: unknown): v is string => typeof v === "string")
+      [
+        ...(existingCerts || []).map((c: any) => c.application_id),
+        ...(globalAppCertsRes.data || []).map((c: any) => c.application_id),
+      ].filter((v: unknown): v is string => typeof v === "string")
     );
     const usedCodes = new Set(
       (existingCerts || []).map((c: any) => String(c.certificate_code || "").toUpperCase())
@@ -608,7 +644,17 @@ export async function issueCertificatesBatch({
     const defaultIssuedLabel =
       (tpl as CertificateTemplate).issued_date_label || formatIndonesianLongDate(now);
 
-    let seq = (existingCerts || []).length + 1;
+    let maxExistingSeq = (existingCerts || []).length;
+    for (const cert of existingCerts || []) {
+      const m = String((cert as any).certificate_number || "").match(/^\s*(\d+)\//);
+      if (m) {
+        const parsedSeq = Number.parseInt(m[1], 10);
+        if (Number.isFinite(parsedSeq) && parsedSeq > maxExistingSeq) {
+          maxExistingSeq = parsedSeq;
+        }
+      }
+    }
+    let seq = maxExistingSeq + 1;
     let skippedCount = 0;
 
     const rowsToInsert: Record<string, unknown>[] = [];

@@ -1,6 +1,15 @@
 import { revalidatePath, revalidateTag, updateTag } from "next/cache";
+import { SUPPORTED_LOCALES } from "@/i18n/locales";
 
 type RevalidateTarget = string | { path: string; type: "page" | "layout" };
+
+function pushLocalizedPaths(targets: RevalidateTarget[], subPath: string) {
+  const clean = subPath.startsWith("/") ? subPath : `/${subPath}`;
+  targets.push(clean);
+  for (const loc of SUPPORTED_LOCALES) {
+    targets.push(`/${loc}${clean}`);
+  }
+}
 
 /**
  * Segarkan tag cache Next.js secara langsung (bukan stale-while-revalidate "max")
@@ -49,8 +58,7 @@ export function revalidateBeritaCaches(options?: {
   ];
 
   if (options?.slug) {
-    targets.push(`/berita/${options.slug}`);
-    targets.push({ path: `/[locale]/berita/${options.slug}`, type: "page" });
+    pushLocalizedPaths(targets, `/berita/${options.slug}`);
   }
 
   revalidateTargets(targets, "revalidateBeritaCaches");
@@ -80,14 +88,14 @@ export function revalidateAgendaCaches(options?: {
   ];
 
   if (options?.agendaId) {
-    targets.push({ path: `/[locale]/agenda/${options.agendaId}`, type: "page" });
-    targets.push({ path: `/[locale]/agenda/${options.agendaId}/apply`, type: "page" });
+    pushLocalizedPaths(targets, `/agenda/${options.agendaId}`);
+    pushLocalizedPaths(targets, `/agenda/${options.agendaId}/apply`);
     targets.push(`/admin/kegiatan/${options.agendaId}/pendaftar`);
   }
 
   if (options?.slug) {
-    targets.push({ path: `/[locale]/agenda/${options.slug}`, type: "page" });
-    targets.push({ path: `/[locale]/agenda/${options.slug}/apply`, type: "page" });
+    pushLocalizedPaths(targets, `/agenda/${options.slug}`);
+    pushLocalizedPaths(targets, `/agenda/${options.slug}/apply`);
   }
 
   if (options?.includeDashboard) {
@@ -99,6 +107,8 @@ export function revalidateAgendaCaches(options?: {
 }
 
 export function revalidateArtikelCaches(options?: { slug?: string | null }) {
+  expireCacheTag("artikel", true);
+
   const targets: RevalidateTarget[] = [
     "/admin",
     "/admin/artikel",
@@ -111,8 +121,7 @@ export function revalidateArtikelCaches(options?: { slug?: string | null }) {
   ];
 
   if (options?.slug) {
-    targets.push(`/artikel/${options.slug}`);
-    targets.push({ path: `/[locale]/artikel/${options.slug}`, type: "page" });
+    pushLocalizedPaths(targets, `/artikel/${options.slug}`);
   }
 
   revalidateTargets(targets, "revalidateArtikelCaches");

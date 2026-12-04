@@ -46,11 +46,12 @@ export default function ArticlePreviewModal({
 
   const displayTitle = displayArticle?.title || article?.title || "";
 
+  const articleContent = article?.content ?? "";
   const readingTime = useMemo(() => {
-    if (!article?.content) return 1;
-    const wordCount = article.content.trim().split(/\s+/).length;
+    if (!articleContent) return 1;
+    const wordCount = articleContent.trim().split(/\s+/).length;
     return Math.max(1, Math.ceil(wordCount / 200));
-  }, [article?.content]);
+  }, [articleContent]);
 
   const formattedDate = useMemo(() => {
     if (!article) return "";

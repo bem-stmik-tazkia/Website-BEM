@@ -13,6 +13,7 @@ import FormBuilder from "./FormBuilder";
 import { createClient } from "@/utils/supabase/client";
 import { compressImage } from "@/lib/imageCompression";
 import { clearPublicLatestDatesCache } from "@/lib/public-update-cache";
+import { toPublicStorageProxyUrl } from "@/lib/storage-paths";
 import {
   combineDeadlineWib,
   combineRegistrationOpenWib,
@@ -489,12 +490,16 @@ export default function KegiatanFormPage() {
       try {
         const compressedFile = await compressImage(file, 1, 1920);
         const ext = compressedFile.name.split(".").pop();
-        const fileName = `${Math.random().toString(36).slice(2)}_${Date.now()}.${ext}`;
+        const randId =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+            : Math.random().toString(36).slice(2);
+        const fileName = `${Date.now()}_${randId}.${ext}`;
         
-        const { error } = await supabase.storage.from("public_images").upload(`kabinet/${fileName}`, compressedFile, { cacheControl: "3600" });
+        const { error } = await supabase.storage.from("public_images").upload(`dokumentasi/${fileName}`, compressedFile, { cacheControl: "3600" });
         if (error) throw error;
         
-        const { data: { publicUrl } } = supabase.storage.from("public_images").getPublicUrl(`kabinet/${fileName}`);
+        const publicUrl = toPublicStorageProxyUrl(`dokumentasi/${fileName}`);
         
         setFormData((prev) => ({
           ...prev,
@@ -1325,6 +1330,7 @@ export default function KegiatanFormPage() {
                                 newSpeakers[index].photo = url;
                                 setFormData(prev => ({...prev, speakers: newSpeakers}));
                               }}
+                              folder="kegiatan"
                               className="w-32 h-32 rounded-full mx-auto md:mx-0"
                             />
                             <input 
@@ -2459,6 +2465,7 @@ export default function KegiatanFormPage() {
                           newGallery[i] = newUrl;
                           setFormData(prev => ({...prev, gallery: newGallery}));
                         }}
+                        folder="dokumentasi"
                         className="w-full"
                       />
                       <input 

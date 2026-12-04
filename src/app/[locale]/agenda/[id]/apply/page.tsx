@@ -1,6 +1,6 @@
 import React from "react";
 import { notFound } from "next/navigation";
-import { getKegiatanById, getVolunteerParticipantCount } from "@/app/(internal)/admin/kegiatan/actions";
+import { getPublicAgendaBySlugOrId, getPublicParticipantCount } from "@/app/(public)/actions/public-data";
 import {
   hasAnyFormQuestions,
   isDeadlinePassedJakarta,
@@ -12,7 +12,7 @@ import ApplyClientForm from "./ApplyClientForm";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string; locale: string }> }) {
   const { id, locale } = await params;
-  const agenda = await getKegiatanById(id);
+  const agenda = await getPublicAgendaBySlugOrId(id);
   const { getAlternates } = await import("@/utils/seo");
   const hasRegistration = hasAnyFormQuestions(agenda?.form_schema, agenda?.items);
 
@@ -45,7 +45,7 @@ export default async function ApplyPage({
   const resolvedSearchParams = searchParams ? await searchParams : {};
   const preselectedItemId = resolvedSearchParams?.item;
 
-  const agenda = await getKegiatanById(id);
+  const agenda = await getPublicAgendaBySlugOrId(id);
   const hasRegistration = hasAnyFormQuestions(agenda?.form_schema, agenda?.items);
 
   if (!agenda || !agenda.is_published || (agenda.type !== "volunteer" && !((agenda.type === "event" || agenda.type === "lomba") && hasRegistration))) {
@@ -53,7 +53,7 @@ export default async function ApplyPage({
   }
 
   const items = agenda.items || [];
-  const participantCount = await getVolunteerParticipantCount(agenda.id);
+  const participantCount = await getPublicParticipantCount(agenda.id);
   const maxQuota = agenda.max_participants;
 
   const isQuotaFull =

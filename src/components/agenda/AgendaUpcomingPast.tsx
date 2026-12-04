@@ -2,7 +2,7 @@
 
 import React, { useMemo } from "react";
 import { FiClock, FiMapPin, FiArrowRight, FiCheckCircle, FiBriefcase, FiImage } from "react-icons/fi";
-import Link from "next/link";
+import { Link } from "@/i18n/routing";
 import Image from "next/image";
 import { AgendaKegiatan } from "@/types/agenda";
 import { formatDateToIndo, formatDeadlineWib } from "@/utils/dateFormatter";
@@ -169,7 +169,7 @@ export default function AgendaUpcomingPast({ agendas, isVolunteer = false }: Age
 
                 return (
                     <Link
-                    href={`/agenda/${agenda.id}?from=${isVolunteer ? "agenda-volunteer" : "agenda-event"}`}
+                    href={`/agenda/${agenda.slug || agenda.id}?from=${isVolunteer ? "agenda-volunteer" : "agenda-event"}`}
                     key={agenda.id}
                     className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-surface-variant/40 transition-colors group"
                     >
@@ -258,7 +258,7 @@ export default function AgendaUpcomingPast({ agendas, isVolunteer = false }: Age
                   const hasGallery = !isVolunteer && agenda.gallery && agenda.gallery.length > 0;
                   return (
                     <Link
-                      href={`/agenda/${agenda.id}?from=${isVolunteer ? "agenda-volunteer" : "agenda-event"}`}
+                      href={`/agenda/${agenda.slug || agenda.id}?from=${isVolunteer ? "agenda-volunteer" : "agenda-event"}`}
                       key={agenda.id}
                       className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-surface-variant/40 transition-colors group opacity-85 hover:opacity-100"
                     >

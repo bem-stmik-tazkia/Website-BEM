@@ -8,18 +8,28 @@ import { FiX, FiPlus, FiHelpCircle } from "react-icons/fi";
 import { getAdminWhatsappContact } from "@/actions/public-settings";
 import { useTranslations } from "next-intl";
 import { useRouter, usePathname } from "@/i18n/routing";
+import { matchesRoutePrefix } from "@/lib/admin-path";
 
-export default function FloatingActionMenu() {
+export default function FloatingActionMenu({
+  initialWhatsapp,
+}: {
+  initialWhatsapp?: string;
+}) {
   const [isOpen, setIsOpen] = useState(false);
-  const [phone, setPhone] = useState<string>("");
+  const [phone, setPhone] = useState<string>(initialWhatsapp || "");
   const [hasTour, setHasTour] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   
+  const t = useTranslations("FloatingMenu");
   const router = useRouter();
   const pathname = usePathname();
   
-  // WhatsApp logic
+  // WhatsApp logic (hanya fetch di client bila belum dipasok lewat props SSR)
   useEffect(() => {
+    if (initialWhatsapp !== undefined) {
+      setPhone(initialWhatsapp);
+      return;
+    }
     async function fetchPhone() {
       try {
         const phoneValue = await getAdminWhatsappContact();
@@ -27,15 +37,18 @@ export default function FloatingActionMenu() {
       } catch (e) {}
     }
     fetchPhone();
-  }, []);
+  }, [initialWhatsapp]);
 
-  // Tour logic
+  // Tour logic (tanpa MutationObserver subtree: true pada document.body)
   useEffect(() => {
     const checkTour = () => setHasTour(!!document.querySelector('[data-tour-btn="true"]'));
     checkTour();
-    const observer = new MutationObserver(checkTour);
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true });
-    return () => observer.disconnect();
+    const t1 = setTimeout(checkTour, 300);
+    const t2 = setTimeout(checkTour, 1000);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
   }, [pathname]);
 
   // Click outside logic
@@ -61,7 +74,7 @@ export default function FloatingActionMenu() {
   const showToolsHub = pathname !== "/tools";
 
   // Jangan tampilkan Floating Action Menu / Tools di seluruh halaman dashboard (mahasiswa & admin)
-  if (pathname?.includes("/dashboard") || pathname?.includes("/admin")) {
+  if (matchesRoutePrefix(pathname, "dashboard") || matchesRoutePrefix(pathname, "admin")) {
     return null;
   }
 
@@ -84,6 +97,7 @@ export default function FloatingActionMenu() {
             {/* Tour Button Option */}
             {hasTour && (
               <motion.button
+                type="button"
                 variants={itemVariants}
                 initial="hidden"
                 animate="visible"
@@ -91,8 +105,8 @@ export default function FloatingActionMenu() {
                 onClick={triggerTour}
                 className="flex items-center gap-3 group"
               >
-                <span className="bg-surface text-on-surface-variant font-bold text-sm px-3 py-1.5 rounded-lg shadow-md border border-outline-variant/30 opacity-0 group-hover:opacity-100 transition-opacity">
-                  Mulai Tour
+                <span className="bg-surface text-on-surface-variant font-bold text-sm px-3 py-1.5 rounded-lg shadow-md border border-outline-variant/30 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-visible:opacity-100 transition-opacity">
+                  {t("startTour")}
                 </span>
                 <div className="w-12 h-12 bg-surface text-secondary border-2 border-secondary rounded-full flex items-center justify-center shadow-lg hover:scale-110 transition-transform">
                   <FiHelpCircle size={22} />
@@ -113,8 +127,8 @@ export default function FloatingActionMenu() {
                 onClick={() => setIsOpen(false)}
                 className="flex items-center gap-3 group"
               >
-                <span className="bg-surface text-on-surface-variant font-bold text-sm px-3 py-1.5 rounded-lg shadow-md border border-outline-variant/30 opacity-0 group-hover:opacity-100 transition-opacity">
-                  Kontak Admin
+                <span className="bg-surface text-on-surface-variant font-bold text-sm px-3 py-1.5 rounded-lg shadow-md border border-outline-variant/30 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-visible:opacity-100 transition-opacity">
+                  {t("contactAdmin")}
                 </span>
                 <div className="w-12 h-12 bg-[#25D366] text-white rounded-full flex items-center justify-center shadow-lg hover:scale-110 transition-transform">
                   <SiWhatsapp size={24} />
@@ -125,6 +139,7 @@ export default function FloatingActionMenu() {
             {/* Tools & Mini Games Hub Option */}
             {showToolsHub && (
               <motion.button
+                type="button"
                 variants={itemVariants}
                 initial="hidden"
                 animate="visible"
@@ -135,10 +150,10 @@ export default function FloatingActionMenu() {
                 }}
                 className="flex items-center gap-3 group"
               >
-                <div className="flex items-center gap-1.5 bg-surface text-on-surface-variant font-bold text-sm px-3 py-1.5 rounded-lg shadow-md border border-outline-variant/30 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
-                  <span>Tools & Mini Games</span>
+                <div className="flex items-center gap-1.5 bg-surface text-on-surface-variant font-bold text-sm px-3 py-1.5 rounded-lg shadow-md border border-outline-variant/30 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-visible:opacity-100 transition-opacity whitespace-nowrap">
+                  <span>{t("toolsTitle")}</span>
                   <span className="text-[10px] bg-secondary/15 text-secondary px-1.5 py-0.5 rounded-full font-semibold uppercase tracking-wider">
-                    Baru
+                    {t("badgeNew")}
                   </span>
                 </div>
                 <div className="w-12 h-12 rounded-full border-2 border-white dark:border-slate-700 shadow-lg flex items-center justify-center transition-transform">
@@ -194,11 +209,13 @@ export default function FloatingActionMenu() {
       </AnimatePresence>
 
       <motion.button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
         className="w-14 h-14 bg-white/70 dark:bg-slate-900/70 backdrop-blur-lg text-on-surface rounded-full flex items-center justify-center shadow-[0_8px_32px_rgba(0,0,0,0.12)] hover:shadow-xl border border-white/50 dark:border-white/10 transition-all relative overflow-hidden"
-        aria-label="Menu Aksi"
+        aria-label={t("menuLabel")}
+        aria-expanded={isOpen}
       >
         <AnimatePresence mode="wait">
           {isOpen ? (

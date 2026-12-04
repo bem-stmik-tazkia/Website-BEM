@@ -1,10 +1,9 @@
 "use client";
 
 import React, { useEffect } from "react";
-import Link from "next/link";
+import { Link } from "@/i18n/routing";
 import SafeLottie from "@/components/ui/SafeLottie";
 import { FiHome, FiRefreshCw } from "react-icons/fi";
-import Navbar from "@/components/layout/Navbar";
 import { useTranslations } from "next-intl";
 
 export default function ErrorBoundary({
@@ -22,8 +21,6 @@ export default function ErrorBoundary({
   }, [error]);
 
   return (
-    <>
-      <Navbar />
       <div className="min-h-[80vh] bg-background flex items-center justify-center pt-24 pb-16 px-4 relative overflow-hidden">
         {/* Background Gradients */}
         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-red-500/5 rounded-full blur-[100px] pointer-events-none"></div>
@@ -79,6 +76,5 @@ export default function ErrorBoundary({
           </div>
         </div>
       </div>
-    </>
   );
 }

@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
+import { Link } from "@/i18n/routing";
 import { useTranslations, useLocale } from "next-intl";
 import { FiArrowRight, FiHeart, FiEye, FiCalendar, FiClock, FiShare2, FiCheck } from "react-icons/fi";
 import { formatDateLocalized } from "@/utils/dateFormatter";

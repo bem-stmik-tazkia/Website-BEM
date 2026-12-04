@@ -12,6 +12,25 @@ import {
 } from "@/lib/telegram";
 import { createClient } from "@/utils/supabase/server";
 import { requireAdmin } from "@/lib/auth";
+import { checkPostgresRateLimit } from "@/lib/rateLimit";
+
+async function resolveProfileDisplayName(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  user: { id: string; user_metadata?: Record<string, any> },
+  fallback: string,
+  preferPayloadName?: string
+): Promise<string> {
+  let name = preferPayloadName || user?.user_metadata?.full_name;
+  if ((!name || name.includes("@")) && user?.id) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("full_name")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (profile?.full_name) name = profile.full_name;
+  }
+  return name || fallback;
+}
 
 /**
  * Notifikasi saat artikel baru atau revisi diajukan oleh mahasiswa.
@@ -23,18 +42,57 @@ export async function notifyArticleSubmitted(payload: ArticleSubmittedPayload) {
     if (authError || !user) {
       return { ok: false, error: "Unauthorized" };
     }
-    let authorName = payload.authorName || user?.user_metadata?.full_name;
-    if ((!authorName || authorName.includes("@")) && user?.id) {
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("full_name")
-        .eq("id", user.id)
-        .maybeSingle();
-      if (profile?.full_name) authorName = profile.full_name;
+
+    const rateLimit = await checkPostgresRateLimit(`tg_article_notif:${user.id}`, 10, 600);
+    if (!rateLimit.allowed) {
+      return { ok: false, error: "Too many notification requests" };
     }
+
+    if (!payload.slug) {
+      return { ok: false, error: "Invalid article reference" };
+    }
+
+    const { data: ownedArticle } = await supabase
+      .from("articles")
+      .select("id, title, category, slug")
+      .eq("slug", payload.slug)
+      .eq("author_id", user.id)
+      .maybeSingle();
+
+    if (!ownedArticle) {
+      return { ok: false, error: "Forbidden" };
+    }
+
+    let verifiedTitle = ownedArticle.title;
+    let verifiedCategory = ownedArticle.category;
+    if (payload.isRevision) {
+      const { data: pendingRev } = await supabase
+        .from("article_revisions")
+        .select("title, category")
+        .eq("article_id", ownedArticle.id)
+        .eq("status", "pending")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (pendingRev) {
+        verifiedTitle = pendingRev.title || verifiedTitle;
+        verifiedCategory = pendingRev.category || verifiedCategory;
+      }
+    }
+
+    const authorName = await resolveProfileDisplayName(
+      supabase,
+      user,
+      "Mahasiswa STMIK Tazkia",
+      payload.authorName
+    );
     return await sendArticleSubmittedNotification({
-      ...payload,
-      authorName: authorName || "Mahasiswa STMIK Tazkia",
+      title: verifiedTitle,
+      category: verifiedCategory,
+      slug: ownedArticle.slug,
+      isRevision: Boolean(payload.isRevision),
+      authorName,
+      authorEmail: user.email,
     });
   } catch (err: any) {
     console.error("[notifyArticleSubmitted] Exception:", err);
@@ -52,19 +110,35 @@ export async function notifyArticleWithdrawn(payload: ArticleWithdrawnPayload) {
     if (authError || !user) {
       return { ok: false, error: "Unauthorized" };
     }
-    let authorName = payload.authorName || user?.user_metadata?.full_name;
-    if ((!authorName || authorName.includes("@")) && user?.id) {
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("full_name")
-        .eq("id", user.id)
-        .maybeSingle();
-      if (profile?.full_name) authorName = profile.full_name;
+
+    const rateLimit = await checkPostgresRateLimit(`tg_article_notif:${user.id}`, 10, 600);
+    if (!rateLimit.allowed) {
+      return { ok: false, error: "Too many notification requests" };
     }
+
+    const { data: ownedArticle } = await supabase
+      .from("articles")
+      .select("id, title, category")
+      .eq("title", payload.title)
+      .eq("author_id", user.id)
+      .limit(1)
+      .maybeSingle();
+
+    if (!ownedArticle) {
+      return { ok: false, error: "Forbidden" };
+    }
+
+    const authorName = await resolveProfileDisplayName(
+      supabase,
+      user,
+      "Mahasiswa STMIK Tazkia",
+      payload.authorName
+    );
     return await sendArticleWithdrawnNotification({
-      ...payload,
-      authorName: authorName || "Mahasiswa STMIK Tazkia",
-      authorEmail: payload.authorEmail || user?.email,
+      title: ownedArticle.title,
+      category: ownedArticle.category || payload.category,
+      authorName,
+      authorEmail: user.email,
     });
   } catch (err: any) {
     console.error("[notifyArticleWithdrawn] Exception:", err);
@@ -78,16 +152,11 @@ export async function notifyArticleWithdrawn(payload: ArticleWithdrawnPayload) {
 export async function notifyArticleModerated(payload: ArticleModeratedPayload) {
   try {
     const { user, supabase } = await requireAdmin();
-    let adminName = user?.user_metadata?.full_name;
-    if (!adminName && user?.id) {
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("full_name")
-        .eq("id", user.id)
-        .maybeSingle();
-      if (profile?.full_name) adminName = profile.full_name;
-    }
-    if (!adminName) adminName = payload.adminName || user?.email || "Administrator BEM";
+    const adminName = await resolveProfileDisplayName(
+      supabase,
+      user,
+      payload.adminName || user?.email || "Administrator BEM"
+    );
 
     return await sendArticleModeratedNotification({
       ...payload,
@@ -105,16 +174,11 @@ export async function notifyArticleModerated(payload: ArticleModeratedPayload) {
 export async function notifyMaintenanceMode(payload: MaintenanceModePayload) {
   try {
     const { user, supabase } = await requireAdmin();
-    let adminName = user?.user_metadata?.full_name;
-    if (!adminName && user?.id) {
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("full_name")
-        .eq("id", user.id)
-        .maybeSingle();
-      if (profile?.full_name) adminName = profile.full_name;
-    }
-    if (!adminName) adminName = payload.adminName || user?.email || "Administrator BEM";
+    const adminName = await resolveProfileDisplayName(
+      supabase,
+      user,
+      payload.adminName || user?.email || "Administrator BEM"
+    );
 
     return await sendMaintenanceModeNotification({
       ...payload,

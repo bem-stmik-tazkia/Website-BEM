@@ -4,20 +4,27 @@ import React, { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import Navbar from "./Navbar";
 import Footer from "./Footer";
-import MaintenanceAndUpdatesWrapper from "@/components/maintenance/MaintenanceAndUpdatesWrapper";
+import MaintenanceAndUpdatesWrapper, {
+  type PublicMaintenanceSettingsData,
+} from "@/components/maintenance/MaintenanceAndUpdatesWrapper";
 import FloatingKaryaPrompt from "./FloatingKarya";
 import FloatingActionMenu from "./FloatingActionMenu";
+import { isAdminLoginPath, matchesRoutePrefix } from "@/lib/admin-path";
 
 export default function LayoutClientWrapper({
   children,
+  initialMaintenanceSettings,
+  initialAdminWhatsapp,
 }: {
   children: React.ReactNode;
+  initialMaintenanceSettings?: PublicMaintenanceSettingsData;
+  initialAdminWhatsapp?: string;
 }) {
   const pathname = usePathname();
-  const isLoginPage = pathname?.includes("/login") || false;
-  const isAdminPage = pathname?.includes("/admin") || false;
-  const isMasukPage = pathname?.includes("/masuk") || false;
-  const isDashboardPage = pathname?.includes("/dashboard") || false;
+  const isLoginPage = isAdminLoginPath(pathname);
+  const isAdminPage = matchesRoutePrefix(pathname, "admin");
+  const isMasukPage = matchesRoutePrefix(pathname, "masuk");
+  const isDashboardPage = matchesRoutePrefix(pathname, "dashboard");
   const hideLayout = isLoginPage || isAdminPage || isMasukPage;
 
   useEffect(() => {
@@ -61,7 +68,7 @@ export default function LayoutClientWrapper({
   }, [pathname]);
 
   return (
-    <MaintenanceAndUpdatesWrapper>
+    <MaintenanceAndUpdatesWrapper initialSettings={initialMaintenanceSettings}>
       {!hideLayout && <Navbar />}
       <main className={hideLayout ? "w-full max-w-full" : "flex-1 flex flex-col w-full max-w-full"}>
         {children}
@@ -69,7 +76,9 @@ export default function LayoutClientWrapper({
       {!hideLayout && (
         <>
           {!isDashboardPage && <FloatingKaryaPrompt />}
-          {!isDashboardPage && !isAdminPage && <FloatingActionMenu />}
+          {!isDashboardPage && !isAdminPage && (
+            <FloatingActionMenu initialWhatsapp={initialAdminWhatsapp} />
+          )}
           {!isDashboardPage && <Footer />}
         </>
       )}

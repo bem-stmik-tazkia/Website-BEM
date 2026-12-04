@@ -30,7 +30,7 @@ import { fetchAdminArticlesData, deleteArticleAdmin } from "./actions";
 type TabType = "pending" | "revisions" | "draft" | "published" | "all";
 
 export default function AdminArtikelPage() {
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const searchParams = useSearchParams();
   const initialTabParam = searchParams?.get("tab") as TabType | null;
   const { toast } = useToast();

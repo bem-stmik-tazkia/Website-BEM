@@ -3,19 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { sanitizeNextPath, STUDENT_ALLOWED_NEXT_PREFIXES } from '@/utils/auth-url';
 import { isRandomAdminPathActive, verifyAdminToken } from '@/lib/admin-token';
 import { ADMIN_TOKEN_REGEX } from '@/lib/admin-path';
-
-/**
- * D13: Timing-safe string comparison to prevent timing attacks on bypass secret.
- * Fails closed (returns false) if either value is falsy or lengths differ.
- */
-function isTimingSafeMatch(a: string | undefined, b: string | undefined): boolean {
-  if (!a || !b || a.length !== b.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < a.length; i++) {
-    mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return mismatch === 0;
-}
+import { verifyBypassCookieToken } from '@/lib/bypass-token';
 
 export async function updateSession(request: NextRequest, customSupabase?: any) {
   let supabaseResponse = NextResponse.next({
@@ -28,8 +16,9 @@ export async function updateSession(request: NextRequest, customSupabase?: any) 
   const isTokenPath = isRandomActive && pathname.length === 76 && pathname.startsWith('/') && ADMIN_TOKEN_REGEX.test(tokenCandidate);
 
   // Rute yang membutuhkan verifikasi token via getUser() atau token rewrite
+  const localeAdminMatch = pathname.match(/^\/(?:id|en|ar|fr|ja)(\/admin(?:\/.*)?)$/);
   const isApiAdmin = pathname.startsWith('/api/admin');
-  const isAdminRoute = pathname.startsWith('/admin');
+  const isAdminRoute = pathname.startsWith('/admin') || Boolean(localeAdminMatch);
   const isLoginRoute = pathname === '/login' || pathname.startsWith('/login/');
   const isDashboardRoute = pathname.startsWith('/dashboard') || /^\/(?:id|en|ar|fr|ja)\/dashboard(?:\/|$)/.test(pathname);
   const isMasukRoute = pathname === '/masuk' || pathname.startsWith('/masuk/');
@@ -119,7 +108,7 @@ export async function updateSession(request: NextRequest, customSupabase?: any) 
     if (!user) {
       const bypassCookie = request.cookies.get('maintenance_bypass')?.value;
       const expectedSecret = process.env.MAINTENANCE_BYPASS_SECRET;
-      const isBypassValid = Boolean(expectedSecret && bypassCookie && isTimingSafeMatch(bypassCookie, expectedSecret));
+      const isBypassValid = await verifyBypassCookieToken(bypassCookie, expectedSecret);
 
       if (isBypassValid && !isRandomActive) {
         const url = request.nextUrl.clone();
@@ -141,6 +130,11 @@ export async function updateSession(request: NextRequest, customSupabase?: any) 
         const notFoundUrl = new URL('/not-found', request.url);
         return NextResponse.rewrite(notFoundUrl, { status: 404 });
       }
+      if (localeAdminMatch) {
+        const cleanUrl = request.nextUrl.clone();
+        cleanUrl.pathname = localeAdminMatch[1];
+        return NextResponse.redirect(cleanUrl);
+      }
     } catch (err) {
       console.error('[Middleware] Supabase is_admin check failed:', err);
       const notFoundUrl = new URL('/not-found', request.url);
@@ -160,7 +154,7 @@ export async function updateSession(request: NextRequest, customSupabase?: any) 
 
     try {
       const { data: isRpcAdmin } = await supabase.rpc('is_admin');
-      if (isRpcAdmin === true && !pathname.includes('/dashboard/artikel')) {
+      if (isRpcAdmin === true && !/^\/(?:(?:id|en|ar|fr|ja)\/)?dashboard\/artikel(?:\/|$)/.test(pathname)) {
         // Sesi admin dialihkan ke /admin jika bukan halaman artikel
         const url = request.nextUrl.clone();
         url.pathname = '/admin';
@@ -182,13 +176,9 @@ export async function updateSession(request: NextRequest, customSupabase?: any) 
       try {
         const { data: isRpcAdmin } = await supabase.rpc('is_admin');
         isUserAdmin = isRpcAdmin === true;
-      } catch {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', user.id)
-          .maybeSingle();
-        isUserAdmin = profile?.role === 'admin';
+      } catch (err) {
+        console.error('[Middleware] Supabase is_admin check failed (auth redirect):', err);
+        isUserAdmin = false;
       }
 
       if (isUserAdmin) {
@@ -219,13 +209,9 @@ export async function updateSession(request: NextRequest, customSupabase?: any) 
       try {
         const { data: isRpcAdmin } = await supabase.rpc('is_admin');
         isUserAdmin = isRpcAdmin === true;
-      } catch {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', user.id)
-          .maybeSingle();
-        isUserAdmin = profile?.role === 'admin';
+      } catch (err) {
+        console.error('[Middleware] Supabase is_admin check failed (auth redirect):', err);
+        isUserAdmin = false;
       }
 
       if (isUserAdmin) {
@@ -239,7 +225,7 @@ export async function updateSession(request: NextRequest, customSupabase?: any) 
 
     const bypassCookie = request.cookies.get('maintenance_bypass')?.value;
     const expectedSecret = process.env.MAINTENANCE_BYPASS_SECRET;
-    const isBypassValid = Boolean(expectedSecret && bypassCookie && isTimingSafeMatch(bypassCookie, expectedSecret));
+    const isBypassValid = await verifyBypassCookieToken(bypassCookie, expectedSecret);
 
     if (!isBypassValid) {
       // Mengetik /login di URL tanpa Konami code ditolak dan diarahkan ke homepage

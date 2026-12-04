@@ -61,7 +61,7 @@ export default function AdminDashboardClient({
   const [activeTab, setActiveTab] = useState<"overview" | "monitoring" | "logs">("overview");
 
   const totalVisitors =
-    visitorData?.reduce((acc, curr) => acc + curr.Pengunjung, 0) || 0;
+    visitorData?.length ? visitorData[visitorData.length - 1].Pengunjung || 0 : 0;
 
   const quickShortcuts = [
     {

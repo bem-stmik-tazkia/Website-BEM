@@ -84,7 +84,7 @@ export default function StudentRegistrationsClient({
   const t = useTranslations("StudentDashboard");
   const locale = useLocale();
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const [statusFilter, setStatusFilter] = useState<FilterStatus>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -394,14 +394,14 @@ export default function StudentRegistrationsClient({
                 : null;
             const matchedCertificate = isAccepted
               ? certificates.find(
-                  (c) =>
-                    c.status === "issued" &&
-                    (c.application_id === reg.id ||
-                      (!c.application_id && c.agenda_id && c.agenda_id === reg.agenda_id))
+                  (c) => c.status === "issued" && c.application_id === reg.id
                 ) ||
                 certificates.find(
                   (c) =>
-                    c.status === "issued" && c.agenda_id && c.agenda_id === reg.agenda_id
+                    c.status === "issued" &&
+                    !c.application_id &&
+                    Boolean(c.agenda_id) &&
+                    c.agenda_id === reg.agenda_id
                 ) ||
                 null
               : null;

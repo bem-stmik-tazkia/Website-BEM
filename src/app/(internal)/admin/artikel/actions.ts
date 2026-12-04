@@ -2,6 +2,7 @@
 
 import { requireAdmin, getServiceRoleClient } from "@/lib/auth";
 import { revalidateArtikelCaches } from "@/lib/cache-revalidation";
+import { scheduleUnreferencedPublicImageCleanup } from "@/lib/storage-cleanup";
 import {
   ModerationArticle,
   ModerationRevision,
@@ -197,8 +198,27 @@ export async function deleteArticleAdmin(articleId: string): Promise<{ success?:
   try {
     await requireAdmin();
     const serviceClient = getServiceRoleClient();
+
+    const [{ data: oldArticle }, { data: oldRevisions }] = await Promise.all([
+      serviceClient
+        .from("articles")
+        .select("cover_url, content")
+        .eq("id", articleId)
+        .maybeSingle(),
+      serviceClient
+        .from("article_revisions")
+        .select("cover_url, content")
+        .eq("article_id", articleId),
+    ]);
+
     const { error } = await serviceClient.from("articles").delete().eq("id", articleId);
     if (error) throw error;
+
+    scheduleUnreferencedPublicImageCleanup(
+      [oldArticle, oldRevisions],
+      "deleteArticleAdmin"
+    );
+
     revalidateArtikelCaches();
     return { success: true };
   } catch (err: any) {
@@ -209,14 +229,15 @@ export async function deleteArticleAdmin(articleId: string): Promise<{ success?:
 
 export async function unpublishArticleAdmin(articleId: string): Promise<{ success?: boolean; error?: string }> {
   try {
-    await requireAdmin();
+    const { user } = await requireAdmin();
     const serviceClient = getServiceRoleClient();
 
-    // 1. Update status artikel ke draft
+    // 1. Update status artikel ke draft & catat reviewer admin
     const { error: artErr } = await serviceClient
       .from("articles")
       .update({
         status: "draft",
+        reviewed_by: user.id,
         updated_at: new Date().toISOString(),
       })
       .eq("id", articleId);
@@ -229,6 +250,7 @@ export async function unpublishArticleAdmin(articleId: string): Promise<{ succes
         .from("article_revisions")
         .update({
           status: "rejected",
+          reviewed_by: user.id,
           review_note: "Revisi ditutup otomatis karena artikel induk diturunkan dari publik oleh admin.",
           reviewed_at: new Date().toISOString(),
         })

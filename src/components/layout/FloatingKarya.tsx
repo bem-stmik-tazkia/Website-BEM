@@ -6,18 +6,28 @@ import { useState, useEffect } from "react";
 import { FiArrowRight, FiX } from "react-icons/fi";
 import SafeLottie from "@/components/ui/SafeLottie";
 
+const DISMISSED_SESSION_KEY = "karya_prompt_dismissed";
+
 export default function FloatingKaryaPrompt() {
   const t = useTranslations("Footer");
-  const [isVisible, setIsVisible] = useState(true);
+  const [isVisible, setIsVisible] = useState(false);
+  const [lottieReady, setLottieReady] = useState(false);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const isBypassed =
-        sessionStorage.getItem("_bk") === "1" ||
-        document.cookie.includes("maintenance_bypass_ui=1") ||
-        document.cookie.includes("maintenance_bypass=");
-      if (isBypassed) setIsVisible(false);
+    if (typeof window === "undefined") return;
+    const isBypassed =
+      sessionStorage.getItem("_bk") === "1" ||
+      sessionStorage.getItem(DISMISSED_SESSION_KEY) === "1" ||
+      document.cookie.includes("maintenance_bypass_ui=1") ||
+      document.cookie.includes("maintenance_bypass=");
+    if (isBypassed) {
+      setIsVisible(false);
+      return;
     }
+
+    setIsVisible(true);
+    const timer = setTimeout(() => setLottieReady(true), 850);
+    return () => clearTimeout(timer);
   }, []);
 
   if (!isVisible) return null;
@@ -46,6 +56,9 @@ export default function FloatingKaryaPrompt() {
           <button
             onClick={(e) => {
               e.preventDefault();
+              try {
+                sessionStorage.setItem(DISMISSED_SESSION_KEY, "1");
+              } catch {}
               setIsVisible(false);
             }}
             className="absolute -top-2 -right-2 md:-top-3 md:-right-3 bg-surface text-on-surface-variant hover:text-red-500 rounded-full p-1.5 shadow-md border border-outline-variant/30 z-20 opacity-100 transition-opacity duration-300"
@@ -68,7 +81,9 @@ export default function FloatingKaryaPrompt() {
             <div className="flex items-center gap-3 relative z-10">
               <div className="shrink-0 w-[60px] h-[60px] md:w-[86px] md:h-[86px] flex items-center justify-center -ml-2 md:-ml-4 -my-1 relative z-10">
                 <div className="w-[125%] h-[125%] hover:scale-110 transition-transform duration-300">
-                  <SafeLottie src="/animations/man_scope.lottie" loop autoplay className="w-full h-full" />
+                  {lottieReady ? (
+                    <SafeLottie src="/animations/man_scope.lottie" loop autoplay className="w-full h-full" />
+                  ) : null}
                 </div>
               </div>
               <div>

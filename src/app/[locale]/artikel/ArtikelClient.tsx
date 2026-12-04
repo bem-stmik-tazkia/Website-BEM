@@ -208,15 +208,15 @@ export default function ArtikelClient({ initialArticles }: { initialArticles: Pu
   );
 
   // Pagination calculation
-  const hasFeatured = !searchQuery.trim() && currentPage === 1;
-  const featuredArticle = hasFeatured && translatedArticles.length > 0 ? translatedArticles[0] : null;
+  const hasFeaturedSection = !searchQuery.trim() && translatedArticles.length > 0;
+  const featuredArticle = hasFeaturedSection && currentPage === 1 ? translatedArticles[0] : null;
 
   const gridSourceArticles = useMemo(() => {
-    if (hasFeatured) {
+    if (hasFeaturedSection) {
       return translatedArticles.slice(1);
     }
     return translatedArticles;
-  }, [translatedArticles, hasFeatured]);
+  }, [translatedArticles, hasFeaturedSection]);
 
   const totalPages = Math.max(1, Math.ceil(gridSourceArticles.length / ITEMS_PER_PAGE));
   const paginatedGridArticles = useMemo(() => {

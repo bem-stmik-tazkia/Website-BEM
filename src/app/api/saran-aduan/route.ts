@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { z } from 'zod';
 import { getServiceRoleClient } from '@/lib/auth';
 import { checkRateLimit, getClientIp, createRateLimitResponse } from '@/lib/rateLimit';
@@ -150,50 +150,60 @@ export async function POST(req: Request) {
       );
     }
 
-    // 4. Integrasi Webhook Make / Sheets & Kredensial Notifikasi
-    const webhookUrl = await getSecret('google_sheets_webhook_url');
-    const excelLink = await getSecret('excel_view_url');
+    // 4. Jalankan Integrasi Webhook Make / Sheets & Telegram secara asinkron (after response)
+    const sanitizeSheetCell = (val: string) => (/^[=+\-@\t\r]/.test(val) ? `'${val}` : val);
+    after(async () => {
+      try {
+        const [webhookUrl, excelLink] = await Promise.all([
+          getSecret('google_sheets_webhook_url'),
+          getSecret('excel_view_url'),
+        ]);
 
-    try {
-      // A. Trigger Webhook Google Sheets
-      if (webhookUrl) {
-        await fetch(webhookUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        // A. Trigger Webhook Google Sheets
+        if (webhookUrl) {
+          try {
+            await fetch(webhookUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                nama: sanitizeSheetCell(finalNama),
+                kategori: sanitizeSheetCell(kategori),
+                deskripsi: sanitizeSheetCell(deskripsi),
+                tanggal: new Date().toLocaleString('id-ID', {
+                  timeZone: 'Asia/Jakarta',
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit'
+                }) + ' WIB'
+              }),
+              signal: AbortSignal.timeout(5000),
+            });
+          } catch (webhookErr) {
+            console.error("[saran-aduan] Gagal mengirim ke Google Sheets Webhook:", webhookErr);
+          }
+        }
+
+        // B. Trigger Telegram Notification (Internal & Teknis)
+        try {
+          const teleRes = await sendSaranAduanNotification({
             nama: finalNama,
             kategori,
             deskripsi,
-            tanggal: new Date().toLocaleString('id-ID', {
-              timeZone: 'Asia/Jakarta', 
-              day: 'numeric', 
-              month: 'long', 
-              year: 'numeric', 
-              hour: '2-digit', 
-              minute: '2-digit',
-              second: '2-digit'
-            }) + ' WIB'
-          })
-        });
+            excelLink,
+          });
+          if (!teleRes.ok && teleRes.error) {
+            console.warn("[saran-aduan] Telegram notify info:", teleRes.error);
+          }
+        } catch (teleErr) {
+          console.error("[saran-aduan] Gagal mengirim notif Telegram:", teleErr);
+        }
+      } catch (bgErr) {
+        console.error("[saran-aduan] Background notification error:", bgErr);
       }
-    } catch (webhookErr) {
-      console.error("[saran-aduan] Gagal mengirim ke Google Sheets Webhook:", webhookErr);
-    }
-
-    // 5. Trigger Telegram Notification (Internal & Teknis)
-    try {
-      const teleRes = await sendSaranAduanNotification({
-        nama: finalNama,
-        kategori,
-        deskripsi,
-        excelLink,
-      });
-      if (!teleRes.ok && teleRes.error) {
-        console.warn("[saran-aduan] Telegram notify info:", teleRes.error);
-      }
-    } catch (teleErr) {
-      console.error("[saran-aduan] Gagal mengirim notif Telegram:", teleErr);
-    }
+    });
 
     return NextResponse.json({ success: true }, { headers: ipRateLimit.headers });
   } catch (error: any) {

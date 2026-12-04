@@ -27,3 +27,17 @@ export function isAdminLoginPath(pathname: string | null | undefined): boolean {
   return false;
 }
 
+/**
+ * Mengecek kecocokan segmen route (dengan atau tanpa prefix locale /id|/en|/ar|/fr|/ja)
+ * agar tidak salah cocok terhadap slug publik seperti `/berita/cara-masuk-bem`.
+ */
+export function matchesRoutePrefix(
+  pathname: string | null | undefined,
+  segment: "admin" | "dashboard" | "masuk"
+): boolean {
+  if (!pathname) return false;
+  const cleanPath = pathname.split('?')[0].split('#')[0];
+  const regex = new RegExp(`^/(?:(?:id|en|ar|fr|ja)/)?${segment}(?:/|$)`);
+  return regex.test(cleanPath);
+}
+

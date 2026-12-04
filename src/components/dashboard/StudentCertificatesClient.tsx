@@ -31,7 +31,7 @@ export default function StudentCertificatesClient({
   const t = useTranslations("StudentDashboard");
   const locale = useLocale();
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);

@@ -347,6 +347,7 @@ export async function fetchStudentNotificationFeed(
     const certsRes = await supabase
       .from("certificates")
       .select("id, activity_title, role_title, certificate_code, issued_at")
+      .eq("user_id", userId)
       .eq("status", "issued")
       .order("issued_at", { ascending: false })
       .limit(15);

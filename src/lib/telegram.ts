@@ -5,6 +5,7 @@ import {
   stripHtml,
   getBaseSiteUrl,
   isValidHttpUrl,
+  resolveNotificationImageUrl,
   truncateText,
   formatWibDate,
   formatWibDateTime,
@@ -282,7 +283,7 @@ export async function sendNewBeritaNotification(
     ],
   ];
 
-  const validImageUrl = isValidHttpUrl(berita.image_url);
+  const validImageUrl = resolveNotificationImageUrl(berita.image_url);
 
   if (validImageUrl) {
     return await sendTelegramPhoto(validImageUrl, message, { inlineButtons });

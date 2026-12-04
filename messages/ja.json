@@ -58,7 +58,7 @@
     "quickLinks": "クイックリンク",
     "contact": "お問い合わせ",
     "social": "ソーシャルメディア",
-    "copyright": "BEM STMIK Tazkia. All rights reserved.",
+    "copyright": "BEM STMIK Tazkia. 無断複写・転載を禁じます。",
     "ctaTitle": "素晴らしいプロジェクトやイノベーションがありますか？",
     "ctaDesc": "STMIK Tazkia の学術コミュニティ全体にあなたの最高の作品を披露しましょう。大学のメールアドレスでログインして、プロジェクトをアップロードしてください！",
     "ctaBtn": "プロジェクトをアップロード",
@@ -1239,7 +1239,9 @@
     "winner": "当選者: ",
     "groupPrefix": "グループ ",
     "close": "閉じる",
-    "emptyError": "少なくとも1つの名前を入力してください。"
+    "emptyError": "少なくとも1つの名前を入力してください。",
+    "desc": "名前をランダムに抽選したり、公平で楽しくグループ分けができるツールです。",
+    "participantList": "参加者リスト"
   },
   "ArticlePortal": {
     "newTitle": "新しい学生記事を書く",
@@ -1649,5 +1651,12 @@
     "issuedAtLabel": "発行日",
     "signersLabel": "署名",
     "backToHome": "ホームへ戻る"
+  },
+  "FloatingMenu": {
+    "startTour": "ツアーを開始",
+    "contactAdmin": "管理者に連絡",
+    "toolsTitle": "ツール＆ミニゲーム",
+    "badgeNew": "新着",
+    "menuLabel": "クイックアクションメニュー"
   }
 }

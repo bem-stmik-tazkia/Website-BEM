@@ -2,45 +2,19 @@ import React from "react";
 import Link from "next/link";
 import { getKegiatans, deleteKegiatan } from "@/app/(internal)/admin/kegiatan/actions";
 import { requireAdmin } from "@/lib/auth";
-import { FiPlus, FiEdit2, FiTrash2, FiAlertTriangle, FiCheckCircle, FiAward } from "react-icons/fi";
+import { FiPlus, FiEdit2, FiTrash2, FiAlertTriangle, FiCheckCircle, FiAward, FiUsers } from "react-icons/fi";
 import { revalidatePath } from "next/cache";
 import DeleteButton from "@/app/(internal)/admin/kegiatan/DeleteButton";
 import BroadcastKegiatanButton from "@/app/(internal)/admin/kegiatan/BroadcastKegiatanButton";
 import AddDocumentationButton from "./AddDocumentationButton";
 import RealtimeRefresher from "@/components/RealtimeRefresher";
 import { formatDateToIndo } from "@/utils/dateFormatter";
+import { getAdminEventStatusLabel, hasAnyFormQuestions } from "@/lib/registration-validation";
 import {
   getDefaultPosterBgClass,
   getKegiatanPosterUrl,
   isDefaultPosterPath,
 } from "@/lib/default-posters";
-
-const getEventStatus = (item: any) => {
-  if (!item.date) return "Akan Datang";
-  const eventDate = new Date(item.date);
-  const now = new Date();
-  const today = new Date(now);
-  eventDate.setHours(0,0,0,0);
-  today.setHours(0,0,0,0);
-  
-  if (eventDate < today) return "Selesai";
-  if (eventDate.getTime() === today.getTime()) {
-    if (item.time_range) {
-      const timeMatch = item.time_range.match(/(\d{1,2})[:.](\d{2})\s*(?:-|s\/d|to)\s*(\d{1,2})[:.](\d{2})/i);
-      if (timeMatch) {
-        const endHour = parseInt(timeMatch[3], 10);
-        const endMin = parseInt(timeMatch[4], 10);
-        const eventEnd = new Date(today);
-        eventEnd.setHours(endHour, endMin, 0, 0);
-        if (now.getTime() > eventEnd.getTime()) {
-          return "Selesai";
-        }
-      }
-    }
-    return "Live";
-  }
-  return "Akan Datang";
-};
 
 export const metadata = {
   title: "Kelola Dokumentasi BEM",
@@ -49,11 +23,15 @@ export const metadata = {
 export default async function DokumentasiAdminPage() {
   const allKegiatans = await getKegiatans();
   
-  // Filter for finished events, events happening today (Live), or manual documentation
-  const dokumentasiList = allKegiatans.filter(k => 
-    (k.type === 'event' && (getEventStatus(k) === 'Selesai' || getEventStatus(k) === 'Live')) || 
-    k.type === 'dokumentasi'
-  );
+  // Filter for finished/live events or lomba, or manual documentation
+  const dokumentasiList = allKegiatans.filter((k) => {
+    if (k.type === "dokumentasi") return true;
+    if (k.type === "event" || k.type === "lomba") {
+      const status = getAdminEventStatusLabel(k);
+      return status === "Selesai" || status === "Live";
+    }
+    return false;
+  });
 
   const handleDelete = async (formData: FormData) => {
     "use server";
@@ -159,6 +137,15 @@ export default async function DokumentasiAdminPage() {
                           title={item.title}
                           isPublished={item.is_published}
                         />
+                        {(item.type === 'event' || item.type === 'lomba') && hasAnyFormQuestions(item.form_schema, item.items) && (
+                          <Link
+                            href={`/admin/kegiatan/${item.id}/pendaftar`}
+                            className="h-8 px-3 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white inline-flex items-center justify-center gap-1.5 text-xs font-bold transition-colors"
+                            title="Lihat Pendaftar"
+                          >
+                            <FiUsers size={14} /> Pendaftar
+                          </Link>
+                        )}
                         <Link
                           href={`/admin/sertifikat?agendaId=${item.id}`}
                           className="h-8 px-3 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-600 hover:text-white inline-flex items-center justify-center gap-1.5 text-xs font-bold transition-colors"

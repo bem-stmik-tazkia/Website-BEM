@@ -24,6 +24,7 @@ import { ArticleItem } from "./ArticleCard";
 import UnsavedChangesModal from "./UnsavedChangesModal";
 import { notifyArticleSubmitted, notifyArticleModerated } from "@/actions/telegram-notifications";
 import { notifyDiscordArticlePublished } from "@/actions/discord-notifications";
+import { cleanupReplacedArticleImagesAction } from "@/actions/article";
 import { revalidateArtikelModerationAction } from "@/app/(internal)/admin/artikel/actions";
 import { clearPublicLatestDatesCache } from "@/lib/public-update-cache";
 import dynamic from "next/dynamic";
@@ -355,6 +356,10 @@ export default function ArticleForm({ initialData, mode }: ArticleFormProps) {
         }
 
         setIsSubmitted(true);
+        cleanupReplacedArticleImagesAction([
+          initialData.cover_url,
+          initialData.content,
+        ]).catch(() => {});
         try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch {}
         toast(targetStatus === "pending" ? t("toastRevisionSubmitted") : t("toastDraftSaved"), "success");
         navigateTo(returnUrl);
@@ -422,6 +427,10 @@ export default function ArticleForm({ initialData, mode }: ArticleFormProps) {
         }
 
         setIsSubmitted(true);
+        cleanupReplacedArticleImagesAction([
+          initialData.cover_url,
+          initialData.content,
+        ]).catch(() => {});
         try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch {}
         toast(targetStatus === "published" ? t("toastDirectPublished") : targetStatus === "pending" ? t("toastSubmitted") : t("toastDraftSaved"), "success");
         navigateTo(isFromAdmin ? (targetStatus === "draft" ? "/admin/artikel?tab=draft" : "/admin/artikel") : (targetStatus === "published" ? "/admin/artikel" : "/dashboard/artikel"));

@@ -1,11 +1,13 @@
 import React from "react";
 import { notFound } from "next/navigation";
-import { getKegiatanById, getVolunteerParticipantCount } from "@/app/(internal)/admin/kegiatan/actions";
+import { setRequestLocale } from "next-intl/server";
+import { getPublicAgendaBySlugOrId, getPublicParticipantCount } from "@/app/(public)/actions/public-data";
 import AgendaDetailClient from "./AgendaDetailClient";
 import {
   SITE_URL,
   buildBreadcrumbJsonLd,
   buildPageMetadata,
+  getSeoBreadcrumbLabels,
   resolveValidOgImage,
   safeJsonLdStringify,
   stripHtmlAndMarkdown,
@@ -15,7 +17,7 @@ export const revalidate = 60;
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string; locale: string }> }) {
   const { id, locale } = await params;
-  const agenda = await getKegiatanById(id);
+  const agenda = await getPublicAgendaBySlugOrId(id);
 
   if (!agenda || !agenda.is_published) {
     return {
@@ -50,13 +52,14 @@ export default async function EventDetailPage({
   params: Promise<{ id: string; locale: string }>;
 }) {
   const { id, locale } = await params;
-  const agenda = await getKegiatanById(id);
+  setRequestLocale(locale);
+  const agenda = await getPublicAgendaBySlugOrId(id);
 
   if (!agenda || !agenda.is_published) {
     notFound();
   }
 
-  const participantCount = await getVolunteerParticipantCount(agenda.id);
+  const participantCount = await getPublicParticipantCount(agenda.id);
   const canonicalSlug = agenda.slug || id;
   const pageUrl = `${SITE_URL}/${locale}/agenda/${canonicalSlug}`;
   const ogImage = resolveValidOgImage(agenda.image_url);
@@ -100,9 +103,10 @@ export default async function EventDetailPage({
     },
   };
 
+  const bc = getSeoBreadcrumbLabels(locale);
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
-    { name: "Beranda", url: `${SITE_URL}/${locale}` },
-    { name: "Agenda", url: `${SITE_URL}/${locale}/agenda` },
+    { name: bc.home, url: `${SITE_URL}/${locale}` },
+    { name: bc.agenda, url: `${SITE_URL}/${locale}/agenda` },
     { name: agenda.title, url: pageUrl },
   ]);
 

@@ -1,7 +1,6 @@
 const DEFAULT_OPTIMIZABLE_IMAGE_HOSTS = [
   "picsum.photos",
   "images.unsplash.com",
-  "pmrowiyvuqnxgzmlbfzx.supabase.co",
   "dfeokmrfwgrufruieunh.supabase.co",
   "lh3.googleusercontent.com",
 ];

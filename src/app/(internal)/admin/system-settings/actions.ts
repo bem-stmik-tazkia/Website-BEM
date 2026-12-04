@@ -4,6 +4,16 @@ import { requireAdmin, getServiceRoleClient } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { ALLOWED_SECRET_KEYS, AppSecretKey } from "@/lib/secrets";
 import { revalidateSystemSettingsCaches } from "@/lib/cache-revalidation";
+import {
+  scanOrphanPublicImages,
+  purgeOrphanPublicImages,
+  OrphanStorageScanResult,
+} from "@/lib/storage-cleanup";
+import {
+  scanMisplacedPublicImages,
+  reorganizeMisplacedPublicImages,
+  MisplacedStorageScanResult,
+} from "@/lib/storage-reorganize";
 
 export interface SecretStatusInfo {
   key: AppSecretKey;
@@ -322,4 +332,76 @@ export async function getSecretStatus(): Promise<SecretStatusMap> {
 export async function revalidatePublicSystemSettings(): Promise<void> {
   await requireAdmin();
   revalidateSystemSettingsCaches();
+}
+
+export async function scanOrphanStorageAction(): Promise<{
+  success: boolean;
+  data?: OrphanStorageScanResult;
+  error?: string;
+}> {
+  try {
+    await requireAdmin();
+    const data = await scanOrphanPublicImages(15);
+    return { success: true, data };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Gagal memindai storage.",
+    };
+  }
+}
+
+export async function purgeOrphanStorageAction(): Promise<{
+  success: boolean;
+  deletedCount?: number;
+  freedBytes?: number;
+  error?: string;
+}> {
+  try {
+    await requireAdmin();
+    const res = await purgeOrphanPublicImages(15);
+    return { success: true, ...res };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Gagal membersihkan file tak terpakai.",
+    };
+  }
+}
+
+export async function scanMisplacedStorageAction(): Promise<{
+  success: boolean;
+  data?: MisplacedStorageScanResult;
+  error?: string;
+}> {
+  try {
+    await requireAdmin();
+    const data = await scanMisplacedPublicImages();
+    return { success: true, data };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Gagal memeriksa posisi folder storage.",
+    };
+  }
+}
+
+export async function reorganizeStorageAction(): Promise<{
+  success: boolean;
+  movedCount?: number;
+  updatedRowsCount?: number;
+  failedCount?: number;
+  skippedSharedCount?: number;
+  error?: string;
+}> {
+  try {
+    await requireAdmin();
+    const res = await reorganizeMisplacedPublicImages();
+    return { success: true, ...res };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Gagal merapikan struktur folder storage.",
+    };
+  }
 }

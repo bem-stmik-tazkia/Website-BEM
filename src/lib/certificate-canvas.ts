@@ -123,7 +123,7 @@ function drawQrCodeOnCanvas(
   ctx.stroke();
 
   try {
-    const qr = QRCode.create(verifyUrl || "https://bem.stmiktazkia.ac.id/sertifikat", {
+    const qr = QRCode.create(verifyUrl || "https://bem.stmik.tazkia.ac.id/sertifikat", {
       errorCorrectionLevel: "M",
     });
     const moduleCount = qr.modules.size;

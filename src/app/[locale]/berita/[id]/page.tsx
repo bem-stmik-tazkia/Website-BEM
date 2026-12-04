@@ -1,5 +1,6 @@
-import React from "react";
+import React, { cache } from "react";
 import { notFound } from "next/navigation";
+import { setRequestLocale } from "next-intl/server";
 import { createPublicClient } from "@/utils/supabase/public";
 import BeritaDetailClient, { NewsDetail } from "./BeritaDetailClient";
 import {
@@ -7,6 +8,7 @@ import {
   SITE_URL,
   buildBreadcrumbJsonLd,
   buildPageMetadata,
+  getSeoBreadcrumbLabels,
   resolveValidOgImage,
   safeJsonLdStringify,
   stripHtmlAndMarkdown,
@@ -14,7 +16,7 @@ import {
 
 export const revalidate = 60;
 
-async function getBeritaBySlug(slug: string): Promise<NewsDetail | null> {
+const getBeritaBySlug = cache(async function getBeritaBySlug(slug: string): Promise<NewsDetail | null> {
   try {
     const supabase = createPublicClient();
     const { data, error } = await supabase
@@ -32,9 +34,9 @@ async function getBeritaBySlug(slug: string): Promise<NewsDetail | null> {
     console.error("Error fetching berita by slug:", err);
     return null;
   }
-}
+});
 
-async function getRelatedBerita(currentId: string, category?: string | null): Promise<NewsDetail[]> {
+const getRelatedBerita = cache(async function getRelatedBerita(currentId: string, category?: string | null): Promise<NewsDetail[]> {
   try {
     const supabase = createPublicClient();
     let query = supabase
@@ -54,7 +56,7 @@ async function getRelatedBerita(currentId: string, category?: string | null): Pr
   } catch {
     return [];
   }
-}
+});
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string; locale: string }> }) {
   const { id, locale } = await params;
@@ -94,6 +96,7 @@ export default async function BeritaDetailPage({
   params: Promise<{ id: string; locale: string }>;
 }) {
   const { id, locale } = await params;
+  setRequestLocale(locale);
   const berita = await getBeritaBySlug(id);
 
   if (!berita) {
@@ -136,9 +139,10 @@ export default async function BeritaDetailPage({
       : {}),
   };
 
+  const bc = getSeoBreadcrumbLabels(locale);
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
-    { name: "Beranda", url: `${SITE_URL}/${locale}` },
-    { name: "Berita", url: `${SITE_URL}/${locale}/berita` },
+    { name: bc.home, url: `${SITE_URL}/${locale}` },
+    { name: bc.berita, url: `${SITE_URL}/${locale}/berita` },
     { name: berita.title, url: pageUrl },
   ]);
 

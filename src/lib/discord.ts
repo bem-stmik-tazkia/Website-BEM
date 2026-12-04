@@ -4,7 +4,7 @@ import { getSecret } from "@/lib/secrets";
 import {
   stripHtml,
   getBaseSiteUrl,
-  isValidHttpUrl,
+  resolveNotificationImageUrl,
   truncateText,
   formatWibDate,
   formatWibDateTime,
@@ -52,6 +52,46 @@ export interface DiscordWebhookPayload {
   username?: string;
   avatar_url?: string;
   embeds?: DiscordEmbed[];
+  allowed_mentions?: {
+    parse?: Array<"roles" | "users" | "everyone">;
+  };
+}
+
+function sanitizeDiscordMentions(text: string): string {
+  return text.replace(/@/g, "@\u200b");
+}
+
+function sanitizeDiscordEmbed(embed: DiscordEmbed): DiscordEmbed {
+  return {
+    ...embed,
+    ...(embed.title ? { title: sanitizeDiscordMentions(embed.title) } : {}),
+    ...(embed.description ? { description: sanitizeDiscordMentions(embed.description) } : {}),
+    ...(embed.author
+      ? {
+          author: {
+            ...embed.author,
+            name: sanitizeDiscordMentions(embed.author.name),
+          },
+        }
+      : {}),
+    ...(embed.footer
+      ? {
+          footer: {
+            ...embed.footer,
+            text: sanitizeDiscordMentions(embed.footer.text),
+          },
+        }
+      : {}),
+    ...(embed.fields
+      ? {
+          fields: embed.fields.map((field) => ({
+            ...field,
+            name: sanitizeDiscordMentions(field.name),
+            value: sanitizeDiscordMentions(field.value),
+          })),
+        }
+      : {}),
+  };
 }
 
 export interface DiscordSendResult {
@@ -140,8 +180,11 @@ export async function sendDiscordWebhookMessage(
     }
 
     const bodyPayload: DiscordWebhookPayload = {
-      username: payload.username || "BEM STMIK Tazkia",
+      username: sanitizeDiscordMentions(payload.username || "BEM STMIK Tazkia"),
       ...payload,
+      ...(payload.content ? { content: sanitizeDiscordMentions(payload.content) } : {}),
+      ...(payload.embeds ? { embeds: payload.embeds.map(sanitizeDiscordEmbed) } : {}),
+      allowed_mentions: { parse: [] },
     };
 
     const res = await fetch(`${webhookUrl}?wait=true`, {
@@ -250,7 +293,7 @@ export async function sendDiscordBeritaNotification(
     fields.push({ name: "🏷️ Topik", value: truncateText(tagsText, 250), inline: false });
   }
 
-  const validImageUrl = isValidHttpUrl(berita.image_url);
+  const validImageUrl = resolveNotificationImageUrl(berita.image_url);
 
   const embed: DiscordEmbed = {
     author: {
@@ -294,7 +337,7 @@ export async function sendDiscordArticlePublishedNotification(
   const articleUrl = payload.slug
     ? `${siteUrl}/id/artikel/${encodeURIComponent(payload.slug)}`
     : `${siteUrl}/id/artikel`;
-  const validCoverUrl = isValidHttpUrl(payload.coverUrl);
+  const validCoverUrl = resolveNotificationImageUrl(payload.coverUrl);
 
   const embed: DiscordEmbed = {
     author: {
@@ -467,7 +510,9 @@ export async function sendDiscordKegiatanNotification(
   }
 
   const galleryFirst = Array.isArray(kegiatan.gallery)
-    ? kegiatan.gallery.find((url) => Boolean(isValidHttpUrl(url)))
+    ? kegiatan.gallery
+        .map((url) => resolveNotificationImageUrl(url))
+        .find((url): url is string => Boolean(url))
     : null;
 
   if (Array.isArray(kegiatan.items) && kegiatan.items.length > 0 && typeKey !== "dokumentasi") {
@@ -486,7 +531,7 @@ export async function sendDiscordKegiatanNotification(
     !isDefaultPosterPath(kegiatan.image_url) && !isSvgImageUrl(kegiatan.image_url)
       ? kegiatan.image_url
       : null;
-  const validImageUrl = isValidHttpUrl(rawCandidateImage) || isValidHttpUrl(galleryFirst);
+  const validImageUrl = resolveNotificationImageUrl(rawCandidateImage) || galleryFirst;
 
   const cleanDesc = truncateText(stripHtml(kegiatan.description || ""), 360);
   const descBody = cleanDesc

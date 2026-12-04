@@ -86,6 +86,7 @@ export default function PapanSkorClient() {
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRefA = useRef<HTMLInputElement>(null);
   const inputRefB = useRef<HTMLInputElement>(null);
+  const popSeqRef = useRef(0);
 
   // Deteksi perangkat mobile & orientasi layar
   useEffect(() => {
@@ -251,6 +252,9 @@ export default function PapanSkorClient() {
   ) => {
     playScorePop(team === "B");
 
+    popSeqRef.current += 1;
+    const popId = popSeqRef.current;
+
     let x = 50;
     let y = 60;
 
@@ -262,14 +266,13 @@ export default function PapanSkorClient() {
       if (rect.width > 0 && rect.height > 0) {
         const rawX = ((e.clientX - rect.left) / rect.width) * 100;
         const rawY = ((e.clientY - rect.top) / rect.height) * 100;
-        const jitterX = (Math.random() - 0.5) * 6;
-        const jitterY = (Math.random() - 0.5) * 4;
+        const jitterX = ((popId % 7) - 3) * 1;
+        const jitterY = (((popId * 3) % 5) - 2) * 1;
         x = Math.max(12, Math.min(88, rawX + jitterX));
         y = Math.max(15, Math.min(85, rawY + jitterY));
       }
     }
 
-    const popId = Date.now() + Math.random();
     const text = delta > 0 ? `+${delta} POIN` : `${delta} POIN`;
 
     if (team === "A") {

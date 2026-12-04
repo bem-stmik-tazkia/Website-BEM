@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import { setRequestLocale } from "next-intl/server";
 import TicTacToeClient from "./TicTacToeClient";
 import { buildPageMetadata } from "@/utils/seo";
 
@@ -34,6 +35,8 @@ export async function generateMetadata({
   });
 }
 
-export default function TicTacToePage() {
+export default async function TicTacToePage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  setRequestLocale(locale);
   return <TicTacToeClient />;
 }

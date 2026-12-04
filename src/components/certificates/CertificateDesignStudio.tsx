@@ -87,7 +87,7 @@ export default function CertificateDesignStudio({
       verifyUrl:
         typeof window !== "undefined"
           ? `${window.location.origin}/sertifikat/TZK-2026-SAMPLE88`
-          : "https://bem.stmiktazkia.ac.id/sertifikat/TZK-2026-SAMPLE88",
+          : "https://bem.stmik.tazkia.ac.id/sertifikat/TZK-2026-SAMPLE88",
     }),
     [
       numberPrefix,
@@ -486,7 +486,7 @@ export default function CertificateDesignStudio({
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
-                      checked={Boolean(layoutConfig.showBorder)}
+                      checked={layoutConfig.showBorder !== false}
                       onChange={(e) =>
                         setLayoutConfig((prev) => ({ ...prev, showBorder: e.target.checked }))
                       }
@@ -505,6 +505,41 @@ export default function CertificateDesignStudio({
                   </label>
                 </div>
               </div>
+            </div>
+          )}
+
+          {designPreset !== "custom-bg" && (
+            <div className="rounded-xl border border-outline-variant/30 bg-surface-variant/15 p-3 flex flex-wrap items-center gap-4 text-xs font-bold">
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={layoutConfig.showLogo !== false}
+                  onChange={(e) =>
+                    setLayoutConfig((prev) => ({ ...prev, showLogo: e.target.checked }))
+                  }
+                />
+                Logo BEM
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={layoutConfig.showBorder !== false}
+                  onChange={(e) =>
+                    setLayoutConfig((prev) => ({ ...prev, showBorder: e.target.checked }))
+                  }
+                />
+                Bingkai Garis
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={layoutConfig.showQr !== false}
+                  onChange={(e) =>
+                    setLayoutConfig((prev) => ({ ...prev, showQr: e.target.checked }))
+                  }
+                />
+                QR Verifikasi
+              </label>
             </div>
           )}
         </div>

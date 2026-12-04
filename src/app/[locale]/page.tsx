@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import Hero from "@/components/home/Hero";
 import SaranAduan from "@/components/home/SaranAduan";
 import BeritaSorotan from "@/components/home/BeritaSorotan";
@@ -26,7 +26,9 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   });
 }
 
-export default function Home() {
+export default async function Home({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  setRequestLocale(locale);
   return (
     <>
       {/* Hero tidak menunggu data apapun — langsung tampil */}

@@ -2,6 +2,7 @@ import type { AgendaItem, AgendaKegiatan, DynamicFormField, RepeaterSubField } f
 import {
   DEFAULT_REPEATER_SUB_FIELDS,
   getRepeaterSubFields,
+  getSafeAgendaImageUrl,
   getSafeHttpsUrl,
   isOwnRegistrationStorageUrl,
   isRegistrationPrivatePath,
@@ -25,6 +26,105 @@ export const ALLOWED_ROOT_DOMAINS = [
   "onedrive.live.com",
   "1drv.ms",
 ];
+
+/**
+ * Normalizes a date/timestamp string into YYYY-MM-DD in Asia/Jakarta (WIB).
+ */
+export function normalizeYmdWib(value?: string | null): string | null {
+  const raw = value?.trim();
+  if (!raw) return null;
+  if (!raw.includes("T") && /^\d{4}-\d{2}-\d{2}/.test(raw)) {
+    return raw.slice(0, 10);
+  }
+  const dt = new Date(raw);
+  if (Number.isNaN(dt.getTime())) {
+    const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : null;
+  }
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(dt);
+  const y = parts.find((p) => p.type === "year")?.value;
+  const m = parts.find((p) => p.type === "month")?.value;
+  const d = parts.find((p) => p.type === "day")?.value;
+  return y && m && d ? `${y}-${m}-${d}` : null;
+}
+
+export type WibEventPhase = "upcoming" | "live" | "past";
+
+/**
+ * Classifies an event/lomba/agenda against current WIB (Asia/Jakarta) time,
+ * respecting multi-day spans (`end_date || date`) and `time_range`.
+ */
+export function classifyWibEventStatus(
+  item: {
+    date?: string | null;
+    end_date?: string | null;
+    time_range?: string | null;
+  },
+  now: Date = new Date()
+): WibEventPhase {
+  const startYmd = normalizeYmdWib(item.date);
+  if (!startYmd) return "upcoming";
+
+  const endYmdRaw = normalizeYmdWib(item.end_date);
+  const effectiveEndYmd = endYmdRaw && endYmdRaw >= startYmd ? endYmdRaw : startYmd;
+
+  const wibParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+  const getPart = (t: string) => wibParts.find((p) => p.type === t)?.value || "00";
+  const todayYmd = `${getPart("year")}-${getPart("month")}-${getPart("day")}`;
+
+  if (todayYmd < startYmd) return "upcoming";
+  if (todayYmd > effectiveEndYmd) return "past";
+
+  const nowMinutes = (Number.parseInt(getPart("hour"), 10) % 24) * 60 + Number.parseInt(getPart("minute"), 10);
+  if (item.time_range) {
+    const timeMatch = item.time_range.match(/(\d{1,2})[:.](\d{2})\s*(?:-|s\/d|to)\s*(\d{1,2})[:.](\d{2})/i);
+    if (timeMatch) {
+      const startMinutes = Number.parseInt(timeMatch[1], 10) * 60 + Number.parseInt(timeMatch[2], 10);
+      const endMinutes = Number.parseInt(timeMatch[3], 10) * 60 + Number.parseInt(timeMatch[4], 10);
+      if (todayYmd === startYmd && nowMinutes < startMinutes) return "upcoming";
+      if (todayYmd === effectiveEndYmd && nowMinutes > endMinutes) return "past";
+    }
+  }
+
+  return "live";
+}
+
+/**
+ * Shared admin display label helper for Kegiatan & Dokumentasi tables.
+ */
+export function getAdminEventStatusLabel(
+  item: {
+    type?: string | null;
+    date?: string | null;
+    end_date?: string | null;
+    time_range?: string | null;
+    deadline?: string | null;
+  },
+  now: Date = new Date()
+): string {
+  if (item.type === "volunteer") {
+    if (!item.deadline) return "Buka";
+    return isDeadlinePassedJakarta(item.deadline, now) ? "Ditutup" : "Pendaftaran Buka";
+  }
+
+  const phase = classifyWibEventStatus(item, now);
+  if (phase === "past") return "Selesai";
+  if (phase === "live") return "Live";
+  return "Akan Datang";
+}
 
 /**
  * Checks whether a registration deadline (YYYY-MM-DD or ISO timestamp) has passed
@@ -199,7 +299,7 @@ export function sanitizeFormFields(fields?: DynamicFormField[] | null): DynamicF
     )
     .map((f) => {
       const isInfoImage = f.type === "info_image";
-      const safeImage = getSafeHttpsUrl(f.image_url);
+      const safeImage = getSafeAgendaImageUrl(f.image_url);
       return {
         ...f,
         id: f.id.trim(),

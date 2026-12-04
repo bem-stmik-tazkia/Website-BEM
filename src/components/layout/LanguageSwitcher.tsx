@@ -5,6 +5,7 @@ import { useRouter, usePathname } from "@/i18n/routing";
 import { useState, useRef, useEffect, useTransition } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FiChevronDown } from "react-icons/fi";
+import { isAdminLoginPath, matchesRoutePrefix } from "@/lib/admin-path";
 
 // ─────────────────────────────────────────────
 // CRISP SVG FLAGS (Tampil sempurna di Windows, Mac, iOS, Android)
@@ -89,22 +90,25 @@ export default function LanguageSwitcher({
   const [hasFloatingMenu, setHasFloatingMenu] = useState(true);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Deteksi keberadaan menu lingkaran (FloatingActionMenu) di halaman
+  // Deteksi keberadaan menu lingkaran (FloatingActionMenu) berdasarkan rute tanpa polling/MutationObserver global
   useEffect(() => {
-    const checkFloatingMenu = () => {
+    const isHidden =
+      matchesRoutePrefix(pathname, "dashboard") ||
+      matchesRoutePrefix(pathname, "admin") ||
+      matchesRoutePrefix(pathname, "masuk") ||
+      isAdminLoginPath(pathname);
+
+    if (isHidden) {
+      setHasFloatingMenu(false);
+      return;
+    }
+
+    setHasFloatingMenu(true);
+    const raf = requestAnimationFrame(() => {
       const menu = document.querySelector('[data-floating-action-menu="true"]');
-      setHasFloatingMenu(!!menu);
-    };
-
-    checkFloatingMenu();
-    const interval = setInterval(checkFloatingMenu, 500);
-    const observer = new MutationObserver(checkFloatingMenu);
-    observer.observe(document.body, { childList: true, subtree: true });
-
-    return () => {
-      clearInterval(interval);
-      observer.disconnect();
-    };
+      if (menu !== null) setHasFloatingMenu(true);
+    });
+    return () => cancelAnimationFrame(raf);
   }, [pathname]);
 
   // Close dropdown saat klik di luar
@@ -133,7 +137,10 @@ export default function LanguageSwitcher({
   };
 
   // Sembunyikan LanguageSwitcher saat sedang di area admin internal (Admin tetap Bahasa Indonesia)
-  if (pathname.startsWith("/admin") || (typeof window !== "undefined" && window.location.pathname.startsWith("/admin"))) {
+  if (
+    matchesRoutePrefix(pathname, "admin") ||
+    (typeof window !== "undefined" && matchesRoutePrefix(window.location.pathname, "admin"))
+  ) {
     return null;
   }
 

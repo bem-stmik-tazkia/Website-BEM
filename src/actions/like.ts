@@ -2,7 +2,7 @@
 
 import { createClient } from "@/utils/supabase/server";
 import { headers } from "next/headers";
-import { checkPostgresRateLimit } from "@/lib/rateLimit";
+import { checkPostgresRateLimit, getClientIp } from "@/lib/rateLimit";
 import { getServiceRoleClient } from "@/lib/auth";
 
 export async function toggleLike(
@@ -11,40 +11,29 @@ export async function toggleLike(
   _increment?: boolean,
   deviceId?: string
 ): Promise<boolean> {
+  void _increment;
   if (!id || (table !== 'berita' && table !== 'articles')) {
     return false;
   }
 
-  // 1. Anti-Cheat: Validasi deviceId (dengan fallback otomatis jika kosong)
-  let cleanDeviceId = (deviceId || '').trim();
-  if (cleanDeviceId.length < 5 || cleanDeviceId.length > 100) {
-    try {
-      const headersList = await headers();
-      const vercelIp = headersList.get("x-vercel-forwarded-for");
-      const clientIp = vercelIp
-        ? vercelIp.split(",")[0].trim()
-        : (headersList.get("x-forwarded-for")?.split(",")[0].trim() || "127.0.0.1");
-      cleanDeviceId = `ip_${clientIp.replace(/[^a-zA-Z0-9]/g, '_')}`;
-    } catch {
-      cleanDeviceId = 'guest_device';
-    }
-  }
-
-  // 2. Anti-Spam: Rate Limit berbasis IP (maks 25 aksi like per menit per IP)
+  let clientIp = "unknown-ip";
   try {
     const headersList = await headers();
-    const vercelIp = headersList.get("x-vercel-forwarded-for");
-    const clientIp = vercelIp
-      ? vercelIp.split(",")[0].trim()
-      : (headersList.get("x-forwarded-for")?.split(",")[0].trim() || "127.0.0.1");
-
+    clientIp = getClientIp({ headers: headersList });
     const rateLimit = await checkPostgresRateLimit(`like:${clientIp}`, 25, 60);
     if (!rateLimit.allowed) {
       console.warn(`[toggleLike] Rate limit like terlampaui untuk IP: ${clientIp}`);
       return false;
     }
   } catch (err) {
-    console.error("[toggleLike] Rate limit check error:", err);
+    console.error("[toggleLike] Rate limit check error (fail closed):", err);
+    return false;
+  }
+
+  // 1. Anti-Cheat: Validasi deviceId (dengan fallback berbasis IP tepercaya jika kosong)
+  let cleanDeviceId = (deviceId || '').trim();
+  if (cleanDeviceId.length < 5 || cleanDeviceId.length > 100) {
+    cleanDeviceId = `ip_${clientIp.replace(/[^a-zA-Z0-9]/g, '_')}`;
   }
 
   const supabase = await createClient();
@@ -77,27 +66,25 @@ export async function toggleLike(
       const currentLikes = bData?.likes || 0;
 
       if (existingLog) {
-        await service.from('berita_like_logs').delete().eq('id', existingLog.id);
-        await service.from('berita').update({ likes: Math.max(0, currentLikes - 1) }).eq('id', id);
+        const { error: delErr } = await service.from('berita_like_logs').delete().eq('id', existingLog.id);
+        if (!delErr) {
+          await service.from('berita').update({ likes: Math.max(0, currentLikes - 1) }).eq('id', id);
+        }
         return false;
       } else {
-        await service.from('berita_like_logs').insert({
+        const { error: insErr } = await service.from('berita_like_logs').insert({
           berita_id: id,
           device_id: cleanDeviceId,
           user_id: userId,
         });
-        await service.from('berita').update({ likes: currentLikes + 1 }).eq('id', id);
-        return true;
+        if (!insErr) {
+          await service.from('berita').update({ likes: currentLikes + 1 }).eq('id', id);
+          return true;
+        }
+        return false;
       }
     } catch (fErr) {
       console.error('[toggleLike] Berita fallback error:', fErr);
-      try {
-        const service = getServiceRoleClient();
-        const { data: bData } = await service.from('berita').select('likes').eq('id', id).single();
-        const nextLikes = _increment ? (bData?.likes || 0) + 1 : Math.max(0, (bData?.likes || 0) - 1);
-        await service.from('berita').update({ likes: nextLikes }).eq('id', id);
-        return Boolean(_increment);
-      } catch {}
       return false;
     }
   } else {
@@ -138,28 +125,25 @@ export async function toggleLike(
       const currentLikes = currentArt?.likes || 0;
 
       if (existingLog) {
-        await service.from('article_like_logs').delete().eq('id', existingLog.id);
-        await service.from('articles').update({ likes: Math.max(0, currentLikes - 1) }).eq('id', id);
+        const { error: delErr } = await service.from('article_like_logs').delete().eq('id', existingLog.id);
+        if (!delErr) {
+          await service.from('articles').update({ likes: Math.max(0, currentLikes - 1) }).eq('id', id);
+        }
         return false;
       } else {
-        await service.from('article_like_logs').insert({
+        const { error: insErr } = await service.from('article_like_logs').insert({
           article_id: id,
           device_id: cleanDeviceId,
           user_id: userId,
         });
-        await service.from('articles').update({ likes: currentLikes + 1 }).eq('id', id);
-        return true;
+        if (!insErr) {
+          await service.from('articles').update({ likes: currentLikes + 1 }).eq('id', id);
+          return true;
+        }
+        return false;
       }
     } catch (fallbackErr) {
       console.error("[toggleLike] Article fallback error:", fallbackErr);
-      // Fallback terakhir update counter langsung
-      try {
-        const service = getServiceRoleClient();
-        const { data: currentArt } = await service.from('articles').select('likes').eq('id', id).single();
-        const nextLikes = _increment ? (currentArt?.likes || 0) + 1 : Math.max(0, (currentArt?.likes || 0) - 1);
-        await service.from('articles').update({ likes: nextLikes }).eq('id', id);
-        return Boolean(_increment);
-      } catch {}
       return false;
     }
   }

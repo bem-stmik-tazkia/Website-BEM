@@ -24,6 +24,37 @@ export function getSafeHttpsUrl(urlString: unknown): { href: string; hostname: s
 }
 
 /**
+ * Validates same-origin storage proxy URLs (`/storage/public_images/...`),
+ * blocking traversal, whitespace, control characters, and inline SVGs.
+ */
+export function isSafeOwnProxyStorageUrl(urlString: unknown): string | null {
+  if (typeof urlString !== "string") return null;
+  const trimmed = urlString.trim();
+  if (
+    !trimmed ||
+    trimmed.length > 500 ||
+    !trimmed.startsWith("/storage/public_images/") ||
+    trimmed.includes("..") ||
+    /[\s\x00-\x1F\x7F]/.test(trimmed) ||
+    trimmed.split(/[?#]/)[0].toLowerCase().endsWith(".svg")
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+/**
+ * Accepts safe public HTTPS image URLs or same-origin `/storage/public_images/...` proxy URLs.
+ */
+export function getSafeAgendaImageUrl(urlString: unknown): { href: string } | null {
+  const safeHttps = getSafeHttpsUrl(urlString);
+  if (safeHttps) return { href: safeHttps.href };
+  const safeProxy = isSafeOwnProxyStorageUrl(urlString);
+  if (safeProxy) return { href: safeProxy };
+  return null;
+}
+
+/**
  * Extracts Google Drive file ID from common Drive URLs (/file/d/<ID>/ or ?id=<ID>).
  */
 export function extractGoogleDriveFileId(urlString: string): string | null {
@@ -49,6 +80,11 @@ export function extractGoogleDriveFileId(urlString: string): string | null {
  * Supports Supabase public storage URLs, direct raster image links, and Google Drive file links.
  */
 export function getRegistrationImagePreviewUrl(rawValue: unknown): string | null {
+  const safeProxy = isSafeOwnProxyStorageUrl(rawValue);
+  if (safeProxy) {
+    return safeProxy;
+  }
+
   const safe = getSafeHttpsUrl(rawValue);
   if (!safe) return null;
 
@@ -112,6 +148,9 @@ export function isRegistrationPrivatePath(
  * Checks if a given URL string points to our own Supabase public_images registration folder.
  */
 export function isOwnRegistrationStorageUrl(urlString: string): boolean {
+  if (typeof urlString === "string" && urlString.trim().startsWith("/storage/public_images/pendaftaran/") && !urlString.includes("..")) {
+    return true;
+  }
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!supabaseUrl) return false;
   try {

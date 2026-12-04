@@ -10,6 +10,7 @@ import { saveKegiatan } from "@/app/(internal)/admin/kegiatan/actions";
 import { createClient } from "@/utils/supabase/client";
 import { compressImage } from "@/lib/imageCompression";
 import { clearPublicLatestDatesCache } from "@/lib/public-update-cache";
+import { toPublicStorageProxyUrl } from "@/lib/storage-paths";
 
 const CATEGORIES = ["Event", "Sosial", "Internal", "Seminar", "Galeri", "Lainnya"];
 
@@ -40,13 +41,16 @@ function PhotoSlot({
       const compressedFile = await compressImage(file, 1, 1920);
 
       const ext = compressedFile.name.split(".").pop();
-      const fileName = `${Math.random().toString(36).slice(2)}_${Date.now()}.${ext}`;
+      const randId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+          : Math.random().toString(36).slice(2);
+      const fileName = `${Date.now()}_${randId}.${ext}`;
       const { data, error } = await supabase.storage
         .from("public_images")
-        .upload(`kabinet/${fileName}`, compressedFile, { cacheControl: "3600", upsert: false });
+        .upload(`dokumentasi/${fileName}`, compressedFile, { cacheControl: "3600", upsert: false });
       if (error) throw error;
-      const { data: { publicUrl } } = supabase.storage.from("public_images").getPublicUrl(`kabinet/${fileName}`);
-      onUpload(index, publicUrl);
+      onUpload(index, toPublicStorageProxyUrl(`dokumentasi/${fileName}`));
     } catch (err: any) {
       alert("Gagal upload: " + err.message);
     } finally {
@@ -242,12 +246,16 @@ export default function TambahDokumentasiPage() {
         // Kompres file sebelum upload (max 1MB, 1920px)
         const compressedFile = await compressImage(file, 1, 1920);
         const ext = compressedFile.name.split(".").pop();
-        const fileName = `${Math.random().toString(36).slice(2)}_${Date.now()}.${ext}`;
+        const randId =
+          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID().replace(/-/g, "").slice(0, 12)
+            : Math.random().toString(36).slice(2);
+        const fileName = `${Date.now()}_${randId}.${ext}`;
         
-        const { error } = await supabase.storage.from("public_images").upload(`kabinet/${fileName}`, compressedFile, { cacheControl: "3600" });
+        const { error } = await supabase.storage.from("public_images").upload(`dokumentasi/${fileName}`, compressedFile, { cacheControl: "3600" });
         if (error) throw error;
         
-        const { data: { publicUrl } } = supabase.storage.from("public_images").getPublicUrl(`kabinet/${fileName}`);
+        const publicUrl = toPublicStorageProxyUrl(`dokumentasi/${fileName}`);
         
         // Update state per foto yang selesai, agar muncul satu-satu (lebih interaktif)
         setForm((prev) => ({

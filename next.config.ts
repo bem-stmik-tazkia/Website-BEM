@@ -5,14 +5,49 @@ const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 
 const isDev = process.env.NODE_ENV === 'development';
 
+const rawSupabaseUrl = (
+  process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://dfeokmrfwgrufruieunh.supabase.co'
+).replace(/\/+$/, '');
+
+const storagePublicBaseUrl = (
+  process.env.NEXT_PUBLIC_STORAGE_PUBLIC_BASE_URL ||
+  process.env.STORAGE_PUBLIC_BASE_URL ||
+  `${rawSupabaseUrl}/storage/v1/object/public`
+).replace(/\/+$/, '');
+
+function tryParseHostname(urlStr: string): string | null {
+  try {
+    return new URL(urlStr).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function tryParseOrigin(urlStr: string): string | null {
+  try {
+    return new URL(urlStr).origin;
+  } catch {
+    return null;
+  }
+}
+
+const supabaseHost = tryParseHostname(rawSupabaseUrl);
+const storagePublicHost = tryParseHostname(storagePublicBaseUrl);
+const storagePublicOrigin = tryParseOrigin(storagePublicBaseUrl);
+
+const extraCspOrigin =
+  storagePublicOrigin && !storagePublicOrigin.endsWith('.supabase.co')
+    ? ` ${storagePublicOrigin}`
+    : '';
+
 const ContentSecurityPolicy = `
   default-src 'self';
   script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' 'unsafe-inline' https://challenges.cloudflare.com https://va.vercel-scripts.com https://cdn.jsdelivr.net https://unpkg.com blob:;
   style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
   img-src 'self' data: blob: https:;
   font-src 'self' https://fonts.gstatic.com data:;
-  connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com https://date.nager.at https://translate.googleapis.com https://lottie.host https://va.vercel-scripts.com https://cdn.jsdelivr.net https://unpkg.com blob: data: ${isDev ? 'ws: http: localhost:*' : ''};
-  media-src 'self' blob: data: https://*.supabase.co https://drive.google.com;
+  connect-src 'self' https://*.supabase.co wss://*.supabase.co${extraCspOrigin} https://challenges.cloudflare.com https://date.nager.at https://translate.googleapis.com https://lottie.host https://va.vercel-scripts.com https://cdn.jsdelivr.net https://unpkg.com blob: data: ${isDev ? 'ws: http: localhost:*' : ''};
+  media-src 'self' blob: data: https://*.supabase.co${extraCspOrigin} https://drive.google.com;
   frame-src 'self' https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com https://drive.google.com https://docs.google.com https://www.instagram.com;
   worker-src 'self' blob:;
   object-src 'none';
@@ -94,12 +129,11 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://dfeokmrfwgrufruieunh.supabase.co';
     return [
       {
-        // Masking URL Supabase Storage agar disajikan via domain sendiri (/storage/public_images/...)
+        // Masking URL storage agar disajikan via domain sendiri (/storage/public_images/...)
         source: '/storage/:path*',
-        destination: `${supabaseUrl}/storage/v1/object/public/:path*`,
+        destination: `${storagePublicBaseUrl}/:path*`,
       },
     ];
   },
@@ -153,6 +187,10 @@ const nextConfig: NextConfig = {
             key: 'X-Robots-Tag',
             value: 'noindex, nofollow, noarchive',
           },
+          {
+            key: 'Cache-Control',
+            value: 'private, no-store',
+          },
         ],
       },
       {
@@ -162,35 +200,76 @@ const nextConfig: NextConfig = {
             key: 'X-Robots-Tag',
             value: 'noindex, nofollow, noarchive',
           },
+          {
+            key: 'Cache-Control',
+            value: 'private, no-store',
+          },
         ],
       },
+      {
+        // Foto profil pengguna tetap di-cache ringan untuk browser, namun tidak diindeks Google Images
+        source: '/storage/:bucket/avatars/:path*',
+        headers: [
+          {
+            key: 'X-Robots-Tag',
+            value: 'noindex, nofollow, noarchive',
+          },
+        ],
+      },
+      {
+        source: '/storage/avatars/:path*',
+        headers: [
+          {
+            key: 'X-Robots-Tag',
+            value: 'noindex, nofollow, noarchive',
+          },
+        ],
+      },
+      ...[
+        '/api/:path*',
+        '/admin/:path*',
+        '/:locale(en|id|ar|ja|fr)/admin/:path*',
+        '/dashboard/:path*',
+        '/:locale(en|id|ar|ja|fr)/dashboard/:path*',
+        '/profil',
+        '/:locale(en|id|ar|ja|fr)/profil',
+        '/login',
+        '/masuk',
+        '/:locale(en|id|ar|ja|fr)/masuk',
+        '/auth/:path*',
+        '/agenda/:id/apply',
+        '/:locale(en|id|ar|ja|fr)/agenda/:id/apply',
+        '/sertifikat/:code',
+        '/:locale(en|id|ar|ja|fr)/sertifikat/:code',
+      ].map((source) => ({
+        source,
+        headers: [
+          {
+            key: 'X-Robots-Tag',
+            value: 'noindex, nofollow, noarchive',
+          },
+        ],
+      })),
     ];
   },
   images: {
     formats: ["image/avif", "image/webp"],
     qualities: [40, 75, 90],
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "picsum.photos",
-      },
-      {
-        protocol: "https",
-        hostname: "images.unsplash.com",
-      },
-      {
-        protocol: "https",
-        hostname: "pmrowiyvuqnxgzmlbfzx.supabase.co",
-      },
-      {
-        protocol: "https",
-        hostname: "dfeokmrfwgrufruieunh.supabase.co",
-      },
-      {
-        protocol: "https",
-        hostname: "lh3.googleusercontent.com",
-      },
-    ],
+    remotePatterns: Array.from(
+      new Set(
+        [
+          "picsum.photos",
+          "images.unsplash.com",
+          "dfeokmrfwgrufruieunh.supabase.co",
+          "lh3.googleusercontent.com",
+          supabaseHost,
+          storagePublicHost,
+        ].filter((h): h is string => Boolean(h))
+      )
+    ).map((hostname) => ({
+      protocol: "https" as const,
+      hostname,
+    })),
   },
 };
 

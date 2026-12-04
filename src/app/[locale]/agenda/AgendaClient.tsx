@@ -92,9 +92,36 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
   const [volunteerStatusFilter, setVolunteerStatusFilter] = useState<"all" | "open" | "closed">("all");
   const [currentPage, setCurrentPage] = useState(1);
 
-  const EVENT_CATEGORIES = [t("catAll"), t("catCadre"), t("catTech"), t("catSocial"), t("catAcademic"), t("catSport"), t("catArt"), t("catReligion"), t("catEntrepreneur"), t("catOther")];
-  const VOLUNTEER_CATEGORIES = [t("catAll"), t("catCommittee"), t("catBoard"), t("catVolunteer"), t("catIntern"), t("catDelegation"), t("catOther")];
-  
+  const rawCategoryById = useMemo(() => {
+    const map = new Map<string, string>();
+    data.forEach((d) => {
+      if (d?.id) map.set(d.id, (d.category || "").toLowerCase());
+    });
+    return map;
+  }, [data]);
+
+  const EVENT_CATEGORIES = [
+    { key: "ALL", label: t("catAll") },
+    { key: "Kaderisasi", label: t("catCadre") },
+    { key: "Teknologi", label: t("catTech") },
+    { key: "Sosial Masyarakat", label: t("catSocial") },
+    { key: "Akademik & Pendidikan", label: t("catAcademic") },
+    { key: "Olahraga", label: t("catSport") },
+    { key: "Seni & Budaya", label: t("catArt") },
+    { key: "Keagamaan", label: t("catReligion") },
+    { key: "Kewirausahaan", label: t("catEntrepreneur") },
+    { key: "Lainnya", label: t("catOther") },
+  ];
+  const VOLUNTEER_CATEGORIES = [
+    { key: "ALL", label: t("catAll") },
+    { key: "Kepanitiaan", label: t("catCommittee") },
+    { key: "Pengurus BEM", label: t("catBoard") },
+    { key: "Relawan / Volunteer", label: t("catVolunteer") },
+    { key: "Magang / Internship", label: t("catIntern") },
+    { key: "Delegasi / Lomba", label: t("catDelegation") },
+    { key: "Lainnya", label: t("catOther") },
+  ];
+
   const categories = activeTab === 'event' ? EVENT_CATEGORIES : VOLUNTEER_CATEGORIES;
 
   React.useEffect(() => {
@@ -217,7 +244,12 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
           (item.description || "").toLowerCase().includes(debouncedSearchQuery.toLowerCase());
         
         const isAllCat = selectedCategory === "ALL" || selectedCategory === t("catAll") || selectedCategory === "Semua";
-        const matchesCategory = isAllCat || item.category === selectedCategory;
+        const rawCat = rawCategoryById.get(item.id) || (item.category || "").toLowerCase();
+        const matchesCategory =
+          isAllCat ||
+          rawCat === selectedCategory.toLowerCase() ||
+          rawCat.split("/").map((s) => s.trim()).includes(selectedCategory.toLowerCase()) ||
+          item.category === selectedCategory;
 
         const st = getEventStatusType(item.date, item.end_date, item.time_range);
         let matchesStatus = true;
@@ -251,7 +283,7 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
         if (!isDoneA && !isDoneB) return timeA - timeB;
         return timeB - timeA;
       });
-  }, [debouncedSearchQuery, allPublishedAgendas, selectedCategory, statusFilter, t]);
+  }, [debouncedSearchQuery, allPublishedAgendas, selectedCategory, statusFilter, rawCategoryById, t]);
 
   // Filter & Sort Logic untuk Volunteer
   const filteredVolunteers = useMemo(() => {
@@ -263,7 +295,12 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
           (vol.description || "").toLowerCase().includes(debouncedVolunteerQuery.toLowerCase());
         
         const isAllCat = selectedCategory === "ALL" || selectedCategory === t("catAll") || selectedCategory === "Semua";
-        const matchesCategory = isAllCat || vol.category === selectedCategory;
+        const rawCat = rawCategoryById.get(vol.id) || (vol.category || "").toLowerCase();
+        const matchesCategory =
+          isAllCat ||
+          rawCat === selectedCategory.toLowerCase() ||
+          rawCat.split("/").map((s) => s.trim()).includes(selectedCategory.toLowerCase()) ||
+          vol.category === selectedCategory;
 
         const st = getVolunteerStatusType(vol.deadline);
         let matchesStatus = true;
@@ -493,20 +530,20 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
 
         {/* Category Filter */}
         <div id="tour-agenda-filters" className="flex items-center gap-2 mb-8 overflow-x-auto scrollbar-hide pb-2">
-          {categories.map((cat, idx) => {
-            const isAllCat = selectedCategory === "ALL" || selectedCategory === t("catAll") || selectedCategory === "Semua";
-            const isSelected = idx === 0 ? isAllCat : selectedCategory === cat;
+          {categories.map((cat) => {
+            const isSelected = selectedCategory === cat.key;
             return (
               <button
-                key={cat}
-                onClick={() => { setSelectedCategory(idx === 0 ? "ALL" : cat); setCurrentPage(1); }}
+                key={cat.key}
+                type="button"
+                onClick={() => { setSelectedCategory(cat.key); setCurrentPage(1); }}
                 className={`px-4 py-2 rounded-full text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
                   isSelected
                     ? "bg-secondary text-white shadow-md"
                     : "bg-surface text-on-surface-variant border border-outline-variant/30 hover:border-secondary hover:text-secondary"
                 }`}
               >
-                {cat}
+                {cat.label}
               </button>
             );
           })}
@@ -543,7 +580,7 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
                       key={agenda.id}
                     >
                       <Link
-                        href={`/agenda/${agenda.id}?from=agenda-event`}
+                        href={`/agenda/${agenda.slug || agenda.id}?from=agenda-event`}
                         className={`group bg-surface border border-outline-variant/30 rounded-2xl overflow-hidden shadow-sm hover:shadow-xl hover:border-primary/40 transition-all duration-300 flex flex-col h-full ${
                           statusType === "done" ? "opacity-90 hover:opacity-100" : ""
                         }`}
@@ -847,7 +884,7 @@ function AgendaPageContent({ data }: { data: AgendaKegiatan[] }) {
                         </div>
 
                         <Link
-                          href={`/agenda/${vol.id}?from=agenda-volunteer`}
+                          href={`/agenda/${vol.slug || vol.id}?from=agenda-volunteer`}
                           className={`w-full flex items-center justify-center gap-2 text-xs md:text-sm font-bold py-2.5 md:py-3 rounded-xl transition-all duration-300 mt-auto ${
                             isClosed
                               ? "bg-surface-variant/60 text-on-surface-variant border border-outline-variant/30 hover:bg-surface-variant"

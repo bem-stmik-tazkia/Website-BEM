@@ -1,19 +1,23 @@
+export interface DetectedImageFormat {
+  ext: "jpg" | "png" | "webp" | "gif";
+  mime: "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+}
+
 /**
- * Validasi Magic Bytes biner gambar.
- * Memastikan file yang diunggah benar-benar file raster gambar murni (JPEG/PNG/WebP/GIF)
- * dan menolak executable, script berbahaya, SVG XSS, atau berkas polyglot.
+ * Deteksi format raster gambar murni dari magic bytes biner (JPEG/PNG/WebP/GIF).
+ * Mengembalikan null bila berkas bukan gambar raster asli (mencegah SVG XSS, polyglot, webshell).
  */
-export function isValidImageSignature(buffer: Buffer): boolean {
-  if (buffer.length < 12) return false;
+export function detectImageFormat(buffer: Buffer): DetectedImageFormat | null {
+  if (buffer.length < 12) return null;
 
   // JPEG: FF D8 FF
   if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return true;
+    return { ext: "jpg", mime: "image/jpeg" };
   }
 
   // PNG: 89 50 4E 47
   if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
-    return true;
+    return { ext: "png", mime: "image/png" };
   }
 
   // WebP: RIFF .... WEBP
@@ -27,15 +31,24 @@ export function isValidImageSignature(buffer: Buffer): boolean {
     buffer[10] === 0x42 &&
     buffer[11] === 0x50
   ) {
-    return true;
+    return { ext: "webp", mime: "image/webp" };
   }
 
   // GIF: GIF87a or GIF89a
   if (buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x38) {
-    return true;
+    return { ext: "gif", mime: "image/gif" };
   }
 
-  return false;
+  return null;
+}
+
+/**
+ * Validasi Magic Bytes biner gambar.
+ * Memastikan file yang diunggah benar-benar file raster gambar murni (JPEG/PNG/WebP/GIF)
+ * dan menolak executable, script berbahaya, SVG XSS, atau berkas polyglot.
+ */
+export function isValidImageSignature(buffer: Buffer): boolean {
+  return detectImageFormat(buffer) !== null;
 }
 
 /**
@@ -54,11 +67,22 @@ export function isValidPdfSignature(buffer: Buffer): boolean {
 
 /**
  * Validasi PDF aman: memastikan header %PDF- valid dan bebas dari action/skrip aktif
- * berbahaya (/JavaScript, /Launch, /RichMedia, /SubmitForm).
+ * berbahaya (/JavaScript, /JS, /Launch, /OpenAction, /AA, /GoToR, /ImportData, /RichMedia, /SubmitForm, /AcroForm).
  */
 export function isSafePdfBuffer(buffer: Buffer): boolean {
   if (!isValidPdfSignature(buffer)) return false;
-  const dangerousMarkers = ["/JavaScript", "/Launch", "/RichMedia", "/SubmitForm"];
+  const dangerousMarkers = [
+    "/JavaScript",
+    "/JS",
+    "/Launch",
+    "/OpenAction",
+    "/AA",
+    "/GoToR",
+    "/ImportData",
+    "/RichMedia",
+    "/SubmitForm",
+    "/AcroForm",
+  ];
   for (const marker of dangerousMarkers) {
     if (buffer.includes(Buffer.from(marker, "ascii"))) {
       return false;

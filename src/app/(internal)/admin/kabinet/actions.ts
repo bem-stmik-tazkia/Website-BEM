@@ -3,6 +3,7 @@
 import { requireAdmin } from "@/lib/auth";
 import { KabinetProfile } from "@/types/kabinet";
 import { revalidateKabinetCaches } from "@/lib/cache-revalidation";
+import { scheduleUnreferencedPublicImageCleanup } from "@/lib/storage-cleanup";
 
 export async function saveKabinetProfile(
   profile: KabinetProfile
@@ -11,6 +12,12 @@ export async function saveKabinetProfile(
     const { supabase } = await requireAdmin();
 
     if (profile.id) {
+      const { data: oldKabinet } = await supabase
+        .from("kabinet_profiles")
+        .select("pengurus_inti, proker_utama, departemen")
+        .eq("id", profile.id)
+        .maybeSingle();
+
       const { error } = await supabase
         .from("kabinet_profiles")
         .update({
@@ -26,11 +33,17 @@ export async function saveKabinetProfile(
         .eq("id", profile.id);
 
       if (error) throw new Error(error.message);
+
+      if (oldKabinet) {
+        scheduleUnreferencedPublicImageCleanup([oldKabinet], "saveKabinetProfile");
+      }
     } else {
-      await supabase
+      const { error: resetError } = await supabase
         .from("kabinet_profiles")
         .update({ is_active: false })
         .neq("id", "00000000-0000-0000-0000-000000000000");
+
+      if (resetError) throw new Error(resetError.message);
 
       const { error } = await supabase
         .from("kabinet_profiles")

@@ -17,22 +17,46 @@ export default function KabinetForm({ initialData }: { initialData: KabinetProfi
   const { success, error: showError, toast } = useToast();
   const toastShown = React.useRef(false);
 
-  React.useEffect(() => {
-    const saved = localStorage.getItem("kabinet_draft");
-    if (saved) {
-      try {
-        setFormData(JSON.parse(saved));
-        if (!toastShown.current) {
-          toast("Draft tersimpan dimuat ulang.", "success");
-          toastShown.current = true;
-        }
-      } catch (e) {}
-    }
-  }, [toast]);
+  const draftStorageKey = `kabinet_draft_${initialData?.id || "new"}`;
+  const baseUpdatedAt = initialData?.updated_at || null;
 
   React.useEffect(() => {
-    localStorage.setItem("kabinet_draft", JSON.stringify(formData));
-  }, [formData]);
+    const saved = localStorage.getItem(draftStorageKey);
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        // Hanya muat draf jika berasal dari versi DB yang sama dan memang berbeda dari snapshot DB
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          "data" in parsed &&
+          parsed.baseUpdatedAt === baseUpdatedAt &&
+          JSON.stringify(parsed.data) !== JSON.stringify(initialData)
+        ) {
+          setFormData(parsed.data);
+          if (!toastShown.current) {
+            toast("Draft tersimpan dimuat ulang.", "success");
+            toastShown.current = true;
+          }
+        } else if (parsed && !("data" in parsed)) {
+          localStorage.removeItem(draftStorageKey);
+        }
+      } catch {
+        localStorage.removeItem(draftStorageKey);
+      }
+    }
+  }, [draftStorageKey, baseUpdatedAt, initialData, toast]);
+
+  React.useEffect(() => {
+    if (JSON.stringify(formData) === JSON.stringify(savedSnapshot)) {
+      localStorage.removeItem(draftStorageKey);
+      return;
+    }
+    localStorage.setItem(
+      draftStorageKey,
+      JSON.stringify({ baseUpdatedAt, data: formData })
+    );
+  }, [formData, savedSnapshot, draftStorageKey, baseUpdatedAt]);
 
   const isDirty = JSON.stringify(formData) !== JSON.stringify(savedSnapshot);
 
@@ -57,7 +81,7 @@ export default function KabinetForm({ initialData }: { initialData: KabinetProfi
         showError("Gagal menyimpan data: " + (res?.error || "Terjadi kesalahan server."));
         return;
       }
-      localStorage.removeItem("kabinet_draft");
+      localStorage.removeItem(draftStorageKey);
       setSavedSnapshot(JSON.parse(JSON.stringify(formData)));
       success("Profil Kabinet berhasil disimpan!");
     } catch (e: any) {

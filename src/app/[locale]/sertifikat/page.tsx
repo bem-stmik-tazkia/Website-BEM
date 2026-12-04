@@ -1,5 +1,5 @@
 import React from "react";
-import { getTranslations } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import CertificateVerifyClient from "@/components/certificates/CertificateVerifyClient";
 import { buildPageMetadata } from "@/utils/seo";
 
@@ -18,6 +18,8 @@ export async function generateMetadata({
   });
 }
 
-export default function CertificateLookupPage() {
+export default async function CertificateLookupPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  setRequestLocale(locale);
   return <CertificateVerifyClient initialCode="" schemaReady={true} verification={null} />;
 }

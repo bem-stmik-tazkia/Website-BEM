@@ -4,6 +4,7 @@ import { createClient } from "@/utils/supabase/server";
 import { getServiceRoleClient } from "@/lib/auth";
 import { notifyArticleWithdrawn } from "@/actions/telegram-notifications";
 import { revalidateArtikelCaches } from "@/lib/cache-revalidation";
+import { scheduleUnreferencedPublicImageCleanup } from "@/lib/storage-cleanup";
 
 /**
  * Menarik artikel (baik berstatus 'pending' antrean moderasi maupun 'published' yang sedang tayang)
@@ -126,3 +127,99 @@ export async function withdrawArticleSubmission(articleId: string) {
 
 /** Alias untuk keterbacaan kode arsitektur */
 export const retractArticleToDraft = withdrawArticleSubmission;
+
+/**
+ * Menghapus artikel draf/ditolak milik mahasiswa secara aman dan membersihkan
+ * gambar sampul/konten yang tidak lagi direferensikan di Supabase Storage.
+ */
+export async function deleteMyArticleAction(
+  articleId: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return { success: false, error: "Sesi telah berakhir. Silakan login kembali." };
+    }
+
+    const service = getServiceRoleClient();
+    const [{ data: article, error: fetchErr }, { data: revisions }] = await Promise.all([
+      service
+        .from("articles")
+        .select("id, author_id, status, slug, cover_url, content")
+        .eq("id", articleId)
+        .maybeSingle(),
+      service
+        .from("article_revisions")
+        .select("cover_url, content")
+        .eq("article_id", articleId),
+    ]);
+
+    if (fetchErr || !article) {
+      return { success: false, error: "Artikel tidak ditemukan." };
+    }
+
+    if (article.author_id !== user.id) {
+      return { success: false, error: "Anda tidak memiliki izin untuk menghapus artikel ini." };
+    }
+
+    if (article.status !== "draft" && article.status !== "rejected") {
+      return {
+        success: false,
+        error: "Hanya artikel berstatus draf atau perlu revisi yang dapat dihapus.",
+      };
+    }
+
+    const { error: delErr } = await service
+      .from("articles")
+      .delete()
+      .eq("id", articleId)
+      .eq("author_id", user.id);
+
+    if (delErr) {
+      return { success: false, error: delErr.message || "Gagal menghapus artikel." };
+    }
+
+    scheduleUnreferencedPublicImageCleanup(
+      [article.cover_url, article.content, revisions],
+      "deleteMyArticleAction"
+    );
+
+    revalidateArtikelCaches({ slug: article.slug });
+    return { success: true };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || "Terjadi kesalahan saat menghapus artikel.",
+    };
+  }
+}
+
+/**
+ * Dipanggil setelah penulis memperbarui/menyimpan artikel atau revisi agar
+ * gambar sampul/konten lama yang terganti bersih otomatis jika sudah yatim.
+ */
+export async function cleanupReplacedArticleImagesAction(
+  previousValues: Array<string | null | undefined>
+): Promise<void> {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+
+    const cleanInputs = previousValues.filter(
+      (v): v is string => typeof v === "string" && v.trim().length > 0
+    );
+    if (cleanInputs.length === 0) return;
+
+    scheduleUnreferencedPublicImageCleanup(cleanInputs, "cleanupReplacedArticleImagesAction");
+  } catch (err) {
+    console.warn("[cleanupReplacedArticleImagesAction] Warning:", err);
+  }
+}

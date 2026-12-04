@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
 import { checkUserIsAdmin, getServiceRoleClient } from "@/lib/auth";
 import { createClient } from "@/utils/supabase/server";
 import { getClientIp, checkRateLimit, createRateLimitResponse } from "@/lib/rateLimit";
-import { isValidImageSignature } from "@/lib/imageValidation";
+import { detectImageFormat } from "@/lib/imageValidation";
 import {
   hasAnyImageField,
   isDeadlinePassedJakarta,
@@ -170,22 +171,21 @@ export async function POST(request: NextRequest) {
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
-    if (!isValidImageSignature(buffer)) {
+    const detectedFormat = detectImageFormat(buffer);
+    if (!detectedFormat) {
       return NextResponse.json(
         { error: getPublicApiMessage(locale, "invalidImageSignature") },
         { status: 400, headers: rateLimitResult.headers }
       );
     }
 
-    const rawExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
-    const safeExt = ["jpg", "jpeg", "png", "webp", "gif"].includes(rawExt) ? rawExt : "jpg";
-    const randomHash = Math.random().toString(36).substring(2, 12);
-    const filePath = `pendaftaran/${agendaId}/${authUser.id}/${Date.now()}_${randomHash}.${safeExt}`;
+    const randomHash = randomUUID().replace(/-/g, "").slice(0, 12);
+    const filePath = `pendaftaran/${agendaId}/${authUser.id}/${Date.now()}_${randomHash}.${detectedFormat.ext}`;
 
     const { error: uploadError } = await serviceClient.storage
       .from("registration_private")
       .upload(filePath, buffer, {
-        contentType: file.type,
+        contentType: detectedFormat.mime,
         cacheControl: "3600",
         upsert: false,
       });

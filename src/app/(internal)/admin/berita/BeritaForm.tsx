@@ -57,12 +57,12 @@ export default function BeritaForm({ initialData = null }: { initialData?: any }
     is_published: initialData?.is_published ?? true,
   });
 
-  // Auto-slug from title
+  // Auto-slug from title (hanya saat membuat berita baru agar permalink berita lama tidak berubah)
   const handleTitleChange = (val: string) => {
     setFormData((prev) => ({
       ...prev,
       title: val,
-      slug: generateSlug(val),
+      ...(initialData ? {} : { slug: generateSlug(val) }),
     }));
     setIsDirty(true);
     if (formErrors.title) setFormErrors((e) => { const n = {...e}; delete n.title; return n; });

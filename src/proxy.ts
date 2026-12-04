@@ -8,15 +8,7 @@ import { ADMIN_TOKEN_REGEX } from './lib/admin-path';
 const handleI18nRouting = createIntlMiddleware(routing);
 
 export default async function middleware(request: NextRequest) {
-  // 0. Jika URL admin tidak sengaja memiliki prefix bahasa (misal /en/admin/artikel atau /id/admin/...),
-  // langsung redirect bersih ke /admin/... tanpa prefix agar tidak 404
   const pathname = request.nextUrl.pathname;
-  const localeAdminMatch = pathname.match(/^\/(?:id|en|ar|fr|ja)(\/admin(?:\/.*)?)$/);
-  if (localeAdminMatch) {
-    const cleanUrl = request.nextUrl.clone();
-    cleanUrl.pathname = localeAdminMatch[1];
-    return NextResponse.redirect(cleanUrl);
-  }
 
   // 0b. Jika Supabase OAuth fallback ke Site URL (/ atau /<locale>) membawa ?code=...,
   // teruskan ke /auth/callback agar cookie auth_next & PKCE tetap diproses ke halaman tujuan.
@@ -58,9 +50,8 @@ export default async function middleware(request: NextRequest) {
   
   // Gabungkan cookie dari Supabase (jika ada refresh session) ke response next-intl
   supabaseResponse.cookies.getAll().forEach((cookie) => {
-    intlResponse.cookies.set(cookie.name, cookie.value, {
-      ...cookie,
-    });
+    const { name, value, ...options } = cookie;
+    intlResponse.cookies.set(name, value, options);
   });
 
   return intlResponse;

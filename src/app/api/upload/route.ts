@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { createClient } from "@/utils/supabase/server";
 import { getServiceRoleClient } from "@/lib/auth";
-import { isValidImageSignature } from "@/lib/imageValidation";
+import { detectImageFormat } from "@/lib/imageValidation";
 import { checkRateLimit, createRateLimitResponse, getClientIp } from "@/lib/rateLimit";
+import { toPublicStorageProxyUrl } from "@/lib/storage-paths";
 
 const ADMIN_ALLOWED_FOLDERS = new Set([
   "artikel",
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
 
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
-    const rawFolder = ((formData.get("folder") as string) || "artikel").trim().toLowerCase();
+    const rawFolder = ((formData.get("folder") as string | null) || "").trim().toLowerCase();
 
     if (!file) {
       return NextResponse.json(
@@ -89,24 +90,27 @@ export async function POST(request: NextRequest) {
     const buffer = Buffer.from(await file.arrayBuffer());
 
     // 4. Validasi Magic Bytes Biner (Mencegah Webshell, Polyglot, dan Skrip Berbahaya Tersembunyi)
-    if (!isValidImageSignature(buffer)) {
+    const detectedFormat = detectImageFormat(buffer);
+    if (!detectedFormat) {
       return NextResponse.json(
         { error: "Pemeriksaan keamanan gagal: Berkas bukan gambar asli atau mengandung format yang tidak diizinkan." },
         { status: 400, headers: userRateLimit.headers }
       );
     }
 
-    // 5. Validasi whitelist folder (mencegah path traversal)
-    const targetFolder = isAdmin
-      ? (ADMIN_ALLOWED_FOLDERS.has(rawFolder) ? rawFolder : "artikel")
-      : (USER_ALLOWED_FOLDERS.has(rawFolder) ? rawFolder : "artikel");
+    // 5. Validasi whitelist folder secara ketat (mencegah path traversal & salah folder diam-diam)
+    const allowedFolders = isAdmin ? ADMIN_ALLOWED_FOLDERS : USER_ALLOWED_FOLDERS;
+    const normalizedFolder = rawFolder || (isAdmin ? "general" : "");
+    if (!normalizedFolder || !allowedFolders.has(normalizedFolder)) {
+      return NextResponse.json(
+        { error: "Folder tujuan unggahan tidak valid atau tidak diizinkan." },
+        { status: 400, headers: userRateLimit.headers }
+      );
+    }
+    const targetFolder = normalizedFolder;
 
-    // 6. Generate nama file unik dengan ekstensi aman & CSPRNG UUID
-    const fileExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
-    const safeExt = ["jpg", "jpeg", "png", "webp", "gif"].includes(fileExt)
-      ? fileExt
-      : "jpg";
-    const fileName = `${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 12)}.${safeExt}`;
+    // 6. Generate nama file unik dengan ekstensi & Content-Type tepercaya dari magic bytes
+    const fileName = `${Date.now()}_${randomUUID().replace(/-/g, "").slice(0, 12)}.${detectedFormat.ext}`;
     const filePath = `${targetFolder}/${fileName}`;
 
     // 7. Upload menggunakan Service Role Client agar aman & tidak terhalang RLS storage
@@ -114,7 +118,7 @@ export async function POST(request: NextRequest) {
     const { error: uploadError } = await serviceClient.storage
       .from("public_images")
       .upload(filePath, buffer, {
-        contentType: file.type,
+        contentType: detectedFormat.mime,
         cacheControl: "3600",
         upsert: false,
       });
@@ -127,10 +131,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 8. Ambil URL publik gambar
-    const {
-      data: { publicUrl },
-    } = serviceClient.storage.from("public_images").getPublicUrl(filePath);
+    // 8. Kembalikan URL proxy domain sendiri agar link DB tetap portabel jika akun/storage berpindah
+    const publicUrl = toPublicStorageProxyUrl(filePath);
 
     return NextResponse.json({ ok: true, publicUrl }, { headers: userRateLimit.headers });
   } catch (err: unknown) {

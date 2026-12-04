@@ -43,6 +43,7 @@ import {
   createEmptyRepeaterRow,
   getRegistrationImagePreviewUrl,
   getRepeaterSubFields,
+  getSafeAgendaImageUrl,
   getSafeHttpsUrl,
   groupAgendaItems,
   isInAppBrowser,
@@ -1126,7 +1127,7 @@ export default function ApplyClientForm({
 
   const renderFormField = (field: DynamicFormField) => {
     if (field.type === "info_image") {
-      const safeInfoImg = getSafeHttpsUrl(field.image_url);
+      const safeInfoImg = getSafeAgendaImageUrl(field.image_url);
       return (
         <div
           key={field.id}
@@ -1167,7 +1168,7 @@ export default function ApplyClientForm({
     const displayNumber = fieldNumberMap[field.id] ?? 0;
     const errorMsg = invalidFields[field.id];
     const isInvalid = !!errorMsg;
-    const safeAttachedImg = getSafeHttpsUrl(field.image_url);
+    const safeAttachedImg = getSafeAgendaImageUrl(field.image_url);
     return (
       <div
         key={field.id}

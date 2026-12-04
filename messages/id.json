@@ -1651,5 +1651,12 @@
     "issuedAtLabel": "Diterbitkan",
     "signersLabel": "Disahkan Oleh",
     "backToHome": "Kembali ke Beranda"
+  },
+  "FloatingMenu": {
+    "startTour": "Mulai Tour",
+    "contactAdmin": "Kontak Admin",
+    "toolsTitle": "Tools & Mini Games",
+    "badgeNew": "Baru",
+    "menuLabel": "Menu Aksi Cepat"
   }
 }

@@ -5,10 +5,11 @@ import { ToastProvider } from "@/components/ui/Toast";
 import NextTopLoader from 'nextjs-toploader';
 import SiteVisitorTracker from "@/components/SiteVisitorTracker";
 import { NextIntlClientProvider } from 'next-intl';
-import { getMessages } from 'next-intl/server';
+import { getMessages, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { routing } from '@/i18n/routing';
 import { SITE_NAME, SITE_URL, getOgLocale, safeJsonLdStringify } from '@/utils/seo';
+import { getPublicMaintenanceSettings, getAdminWhatsappContact } from '@/actions/public-settings';
 import "../globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -138,6 +139,10 @@ const organizationJsonLd = {
   },
 };
 
+export function generateStaticParams() {
+  return routing.locales.map((locale) => ({ locale }));
+}
+
 export default async function RootLayout({
   children,
   params,
@@ -152,10 +157,16 @@ export default async function RootLayout({
     notFound();
   }
 
-  const messages = await getMessages();
+  setRequestLocale(locale);
+
+  const [messages, initialMaintenanceSettings, initialAdminWhatsapp] = await Promise.all([
+    getMessages(),
+    getPublicMaintenanceSettings(),
+    getAdminWhatsappContact(),
+  ]);
 
   return (
-    <html lang={locale} dir="ltr" className={`light ${plusJakartaSans.variable} ${outfit.variable}`} suppressHydrationWarning>
+    <html lang={locale} dir={locale === "ar" ? "rtl" : "ltr"} className={`light ${plusJakartaSans.variable} ${outfit.variable}`} suppressHydrationWarning>
       <head>
         <meta name="color-scheme" content="light only" />
         <meta name="supported-color-schemes" content="light only" />
@@ -180,7 +191,12 @@ export default async function RootLayout({
         <NextIntlClientProvider messages={messages}>
             <ToastProvider>
               <SiteVisitorTracker />
-              <LayoutClientWrapper>{children}</LayoutClientWrapper>
+              <LayoutClientWrapper
+                initialMaintenanceSettings={initialMaintenanceSettings}
+                initialAdminWhatsapp={initialAdminWhatsapp}
+              >
+                {children}
+              </LayoutClientWrapper>
             </ToastProvider>
         </NextIntlClientProvider>
       </body>

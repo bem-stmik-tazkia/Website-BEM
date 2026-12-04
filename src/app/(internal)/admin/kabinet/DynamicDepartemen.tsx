@@ -219,6 +219,7 @@ export default function DynamicDepartemen({ departemen, onChange }: DynamicDepar
                               <LottieUpload 
                                 value={dept.icon} 
                                 onChange={(url) => handleChangeDept(deptIndex, 'icon', url)} 
+                                folder="kabinet"
                                 className="w-28" 
                               />
                             </div>
@@ -292,7 +293,7 @@ export default function DynamicDepartemen({ departemen, onChange }: DynamicDepar
                             <div className="flex flex-col md:flex-row gap-4">
                               <div className="shrink-0 flex flex-col gap-1 items-center w-24">
                                 <label className="text-[10px] font-bold text-on-surface-variant uppercase">Foto</label>
-                                <ImageUpload value={ang.foto || ""} onChange={(url) => handleChangeAnggota(deptIndex, angIdx, 'foto', url)} className="w-full" />
+                                <ImageUpload value={ang.foto || ""} onChange={(url) => handleChangeAnggota(deptIndex, angIdx, 'foto', url)} folder="kabinet" className="w-full" />
                                 <input 
                                   type="text" 
                                   value={ang.foto || ""} 

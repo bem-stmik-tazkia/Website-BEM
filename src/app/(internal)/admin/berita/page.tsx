@@ -8,6 +8,7 @@ import BroadcastBeritaButton from "./BroadcastBeritaButton";
 import TelegramBeritaWidget from "./TelegramBeritaWidget";
 import RealtimeRefresher from "@/components/RealtimeRefresher";
 import { revalidateBeritaCaches } from "@/lib/cache-revalidation";
+import { scheduleUnreferencedPublicImageCleanup } from "@/lib/storage-cleanup";
 
 export const revalidate = 0;
 
@@ -16,8 +17,21 @@ async function handleDelete(formData: FormData) {
   const { supabase } = await requireAdmin();
   const id = formData.get("id") as string;
   if (id) {
+    const { data: oldBerita } = await supabase
+      .from("berita")
+      .select("image_url, content")
+      .eq("id", id)
+      .maybeSingle();
+
     const { error } = await supabase.from("berita").delete().eq("id", id);
     if (error) throw new Error(error.message);
+
+    if (oldBerita) {
+      scheduleUnreferencedPublicImageCleanup(
+        [oldBerita.image_url, oldBerita.content],
+        "admin/berita:delete"
+      );
+    }
 
     revalidateBeritaCaches({ fromServerAction: true });
   }
@@ -29,7 +43,14 @@ async function handleTogglePublish(formData: FormData) {
   const id = formData.get("id") as string;
   const currentStatus = formData.get("is_published") === "true";
   if (id) {
-    await supabase.from("berita").update({ is_published: !currentStatus }).eq("id", id);
+    const { error } = await supabase
+      .from("berita")
+      .update({ is_published: !currentStatus })
+      .eq("id", id);
+    if (error) {
+      console.error("[admin/berita] Gagal toggle publish:", error.message);
+      return;
+    }
     revalidateBeritaCaches({ fromServerAction: true });
   }
 }

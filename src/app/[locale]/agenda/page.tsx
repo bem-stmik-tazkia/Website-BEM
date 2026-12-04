@@ -2,7 +2,7 @@ import React from "react";
 import AgendaClient from "./AgendaClient";
 import { getCachedAgenda } from "@/app/(public)/actions/public-data";
 import { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { buildPageMetadata } from "@/utils/seo";
 
 // Revalidate at most every 60s; fine-grained invalidation via revalidateTag("agenda")
@@ -19,7 +19,9 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   });
 }
 
-export default async function AgendaPage() {
+export default async function AgendaPage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  setRequestLocale(locale);
   const kegiatans = await getCachedAgenda();
 
   return <AgendaClient data={kegiatans as any[]} />;

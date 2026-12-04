@@ -168,6 +168,16 @@ export function sanitizeCertificateAssetUrl(
 }
 
 export function extractOwnCertificateStoragePath(urlString: string): string | null {
+  const trimmed = urlString.trim();
+  const proxyPrefix = "/storage/public_images/";
+  if (trimmed.startsWith(proxyPrefix)) {
+    const storagePath = decodeURIComponent(trimmed.slice(proxyPrefix.length).split(/[?#]/)[0] || "");
+    if (storagePath.startsWith("certificates/") && !storagePath.includes("..")) {
+      return storagePath;
+    }
+    return null;
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!supabaseUrl) return null;
   try {
@@ -201,7 +211,7 @@ export function clampCertificateLayoutConfig(
     textColor: sanitizeHexColor(raw.textColor),
     accentColor: sanitizeHexColor(raw.accentColor),
     showLogo: typeof raw.showLogo === "boolean" ? raw.showLogo : true,
-    showBorder: typeof raw.showBorder === "boolean" ? raw.showBorder : false,
+    showBorder: typeof raw.showBorder === "boolean" ? raw.showBorder : true,
     showQr: typeof raw.showQr === "boolean" ? raw.showQr : true,
     badgeText: raw.badgeText ? sanitizeCertificateText(raw.badgeText, 80) : undefined,
     contentOffsetY: Number.isFinite(offset)

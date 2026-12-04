@@ -146,6 +146,7 @@ export default function DynamicPengurus({ pengurus, onChange }: DynamicPengurusP
                       <ImageUpload 
                         value={item.foto} 
                         onChange={(url) => handleChange(index, 'foto', url)} 
+                        folder="kabinet"
                         className="mt-1"
                       />
                       <input 

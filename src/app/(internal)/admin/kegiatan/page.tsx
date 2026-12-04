@@ -9,9 +9,9 @@ import BroadcastKegiatanButton from "./BroadcastKegiatanButton";
 import RealtimeRefresher from "@/components/RealtimeRefresher";
 import { formatDateToIndo, formatDeadlineWib } from "@/utils/dateFormatter";
 import {
+  getAdminEventStatusLabel,
   getRegistrationWindowStatus,
   hasAnyFormQuestions,
-  isDeadlinePassedJakarta,
 } from "@/lib/registration-validation";
 import {
   getDefaultPosterBgClass,
@@ -19,37 +19,7 @@ import {
   isDefaultPosterPath,
 } from "@/lib/default-posters";
 
-const getEventStatus = (item: any) => {
-  if (item.type === 'volunteer') {
-    if (!item.deadline) return "Buka";
-    return isDeadlinePassedJakarta(item.deadline) ? "Ditutup" : "Pendaftaran Buka";
-  }
-
-  if (!item.date) return "Akan Datang";
-  const eventDate = new Date(item.date);
-  const now = new Date();
-  const today = new Date(now);
-  eventDate.setHours(0,0,0,0);
-  today.setHours(0,0,0,0);
-  
-  if (eventDate < today) return "Selesai";
-  if (eventDate.getTime() === today.getTime()) {
-    if (item.time_range) {
-      const timeMatch = item.time_range.match(/(\d{1,2})[:.](\d{2})\s*(?:-|s\/d|to)\s*(\d{1,2})[:.](\d{2})/i);
-      if (timeMatch) {
-        const endHour = parseInt(timeMatch[3], 10);
-        const endMin = parseInt(timeMatch[4], 10);
-        const eventEnd = new Date(today);
-        eventEnd.setHours(endHour, endMin, 0, 0);
-        if (now.getTime() > eventEnd.getTime()) {
-          return "Selesai";
-        }
-      }
-    }
-    return "Live";
-  }
-  return "Akan Datang";
-};
+const getEventStatus = (item: any) => getAdminEventStatusLabel(item);
 
 export const metadata = {
   title: "Kelola Kegiatan BEM",
