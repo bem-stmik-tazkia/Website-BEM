@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireAdmin, getServiceRoleClient } from "@/lib/auth";
+import { cleanupUnreferencedPublicImages } from "@/lib/storage-cleanup";
+import { toPublicStorageProxyUrl } from "@/lib/storage-paths";
 import type { AgendaKegiatan, VolunteerApplication } from "@/types/agenda";
 import type {
   CertificateDesignPreset,
@@ -72,41 +74,10 @@ async function cleanupUnreferencedCertificateAssets(assetUrls: Array<string | nu
   );
   if (storagePaths.length === 0) return;
 
-  try {
-    const bgService = getServiceRoleClient();
-    for (const storagePath of storagePaths) {
-      const [{ count: tplBgCount }, { count: tplSigCount }, { count: certFileCount }, { count: certSnapCount }] =
-        await Promise.all([
-          bgService
-            .from("certificate_templates")
-            .select("id", { count: "exact", head: true })
-            .ilike("background_image_url", `%${storagePath}%`),
-          bgService
-            .from("certificate_templates")
-            .select("id", { count: "exact", head: true })
-            .filter("signers::text", "ilike", `%${storagePath}%`),
-          bgService
-            .from("certificates")
-            .select("id", { count: "exact", head: true })
-            .ilike("custom_file_url", `%${storagePath}%`),
-          bgService
-            .from("certificates")
-            .select("id", { count: "exact", head: true })
-            .filter("render_snapshot::text", "ilike", `%${storagePath}%`),
-        ]);
-
-      if (
-        (tplBgCount ?? 0) === 0 &&
-        (tplSigCount ?? 0) === 0 &&
-        (certFileCount ?? 0) === 0 &&
-        (certSnapCount ?? 0) === 0
-      ) {
-        await bgService.storage.from("public_images").remove([storagePath]);
-      }
-    }
-  } catch (err) {
-    console.warn("[cleanupUnreferencedCertificateAssets] Storage cleanup skipped:", err);
-  }
+  await cleanupUnreferencedPublicImages(
+    storagePaths.map((p) => toPublicStorageProxyUrl(p)),
+    "cleanupUnreferencedCertificateAssets"
+  );
 }
 
 export interface CertificateAgendaOption {

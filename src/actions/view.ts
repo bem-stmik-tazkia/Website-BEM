@@ -52,6 +52,7 @@ export async function recordView(
     });
 
     if (error) {
+      console.error('[recordView] Berita RPC error:', error.code, error.message);
       try {
         const service = getServiceRoleClient();
         const { data: servCounted, error: servErr } = await service.rpc('record_berita_view', {
@@ -59,6 +60,9 @@ export async function recordView(
           p_device_id: cleanDeviceId,
           p_cooldown_hours: safeCooldown,
         });
+        if (servErr) {
+          console.error('[recordView] Berita service RPC error:', servErr.code, servErr.message);
+        }
         if (!servErr && typeof servCounted === 'boolean') {
           return servCounted;
         }
@@ -81,6 +85,10 @@ export async function recordView(
       return counted;
     }
 
+    if (error) {
+      console.error('[recordView] Article RPC error:', error.code, error.message);
+    }
+
     // 2. Fallback service role RPC (tetap menggunakan cooldown di DB, tanpa increment langsung)
     try {
       const service = getServiceRoleClient();
@@ -89,6 +97,10 @@ export async function recordView(
         p_device_id: cleanDeviceId,
         p_cooldown_hours: safeCooldown,
       });
+
+      if (servRpcErr) {
+        console.error('[recordView] Article service RPC error:', servRpcErr.code, servRpcErr.message);
+      }
 
       if (!servRpcErr && typeof servCounted === 'boolean') {
         return servCounted;

@@ -1,11 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getClientIp, checkRateLimit, createRateLimitResponse } from "@/lib/rateLimit";
 import { isRandomAdminPathActive, generateAdminToken } from "@/lib/admin-token";
-
+import { createHash, timingSafeEqual } from "crypto";
 import { createBypassCookieToken } from "@/lib/bypass-token";
 
 // POST /api/maintenance/bypass
 // Dipanggil setelah Konami code diinput di halaman publik atau maintenance.
+function isPinValid(input: unknown): boolean {
+  const expected = process.env.MAINTENANCE_BYPASS_PIN;
+  if (!expected) return false // pin blm diatur = tolak semua
+  if (typeof input !== "string" || input.length === 0 || input.length > 100) return false;
+
+  const a = createHash("sha256").update(input).digest();
+  const b = createHash("sha256").update(expected).digest();
+  return timingSafeEqual(a, b);
+}
+
 export async function POST(req: NextRequest) {
   const secret = process.env.MAINTENANCE_BYPASS_SECRET;
 
@@ -63,6 +73,15 @@ export async function POST(req: NextRequest) {
       rateLimitRes
     );
   }
+  
+  let body: { pin?: unknown } ={};
+    try {
+      body = await req.json();
+    } catch {
+      body = {};
+    }if (!isPinValid(body.pin)) {
+      return NextResponse.json({ error: "PIN salah" }, { status: 401 });
+    }
 
   // 2. Tentukan target path dan token
   let adminPath = '/login';

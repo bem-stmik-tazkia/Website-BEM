@@ -125,6 +125,8 @@ export default function ArtikelDetailClient({ article, relatedArticles }: Props)
           localStorage.setItem(`liked_art_${article.id}`, String(likedStatus));
         }
 
+        const freshViews = statsRes.data?.views ?? article.views ?? 0;
+
         // 3. Multi-User View Tracking (dengan optimasi instan tanpa menunggu network)
         const viewKey = userId
           ? `viewed_art_${article.id}_${userId}`
@@ -135,7 +137,7 @@ export default function ArtikelDetailClient({ article, relatedArticles }: Props)
         const isStillInCooldown = Boolean(
           lastViewedAt && 
           now - parseInt(lastViewedAt, 10) < cooldownMs &&
-          ((article.views || 0) > 0)
+          freshViews > 0
         );
 
         if (!isStillInCooldown) {

@@ -376,7 +376,7 @@ export default function ArtikelClient({ initialArticles }: { initialArticles: Pu
                   <div>
                     <div className="flex items-center gap-2 text-[11px] sm:text-xs text-on-surface-variant mb-1.5 sm:mb-2 flex-wrap">
                       <span className="font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-md text-[11px]">
-                        {featuredArticle.category || "Artikel"}
+                        {translateCategory(featuredArticle.category || "Artikel")}
                       </span>
                       <span>•</span>
                       <span className="inline-flex items-center gap-1">

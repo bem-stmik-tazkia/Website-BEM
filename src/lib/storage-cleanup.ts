@@ -194,18 +194,22 @@ export async function cleanupUnreferencedRegistrationPrivatePaths(
 
   try {
     const service = getServiceRoleClient();
-    const toRemove: string[] = [];
+    const { data: rows, error: queryErr } = await service
+      .from("volunteer_applications")
+      .select("responses");
 
-    for (const privatePath of uniquePaths) {
-      const { count, error } = await service
-        .from("volunteer_applications")
-        .select("id", { count: "exact", head: true })
-        .filter("responses::text", "ilike", `%${privatePath}%`);
-
-      if (!error && (count ?? 0) === 0) {
-        toRemove.push(privatePath);
-      }
+    if (queryErr || !rows) {
+      console.warn(`[${contextLabel}] Private storage cleanup aborted safely:`, queryErr?.message);
+      return 0;
     }
+
+    const serializedResponses = rows.map((row) =>
+      typeof row.responses === "string" ? row.responses : JSON.stringify(row.responses ?? "")
+    );
+
+    const toRemove = uniquePaths.filter(
+      (privatePath) => !serializedResponses.some((blob) => blob.includes(privatePath))
+    );
 
     let removed = 0;
     for (let i = 0; i < toRemove.length; i += REMOVE_BATCH_SIZE) {

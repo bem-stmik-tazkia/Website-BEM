@@ -360,9 +360,20 @@ export async function saveKegiatan(
       deadline: data.deadline || null,
       is_urgent: Boolean(data.is_urgent),
       is_published: Boolean(data.is_published),
-      gallery: Array.isArray(data.gallery) ? data.gallery.filter(Boolean) : [],
-      video_url: data.video_url || null,
-      online_link: data.online_link || null,
+      gallery: Array.isArray(data.gallery)
+        ? data.gallery
+            .filter((u): u is string => typeof u === "string")
+            .map((u) => u.trim())
+            .filter((u) => /^https?:\/\//i.test(u) || (u.startsWith("/") && !u.startsWith("//")))
+        : [],
+      video_url:
+        typeof data.video_url === "string" && /^https?:\/\//i.test(data.video_url.trim())
+          ? data.video_url.trim()
+          : null,
+      online_link:
+        typeof data.online_link === "string" && /^https?:\/\//i.test(data.online_link.trim())
+          ? data.online_link.trim()
+          : null,
       form_schema: Array.isArray(data.form_schema) ? sanitizeFormFields(data.form_schema) : [],
       speakers: Array.isArray(data.speakers) ? data.speakers : [],
       max_participants: hasSubItems
@@ -623,7 +634,25 @@ export async function getVolunteerApplications(agendaId: string) {
 
 export async function getVolunteerParticipantCount(agendaId: string): Promise<number> {
   try {
+    if (!agendaId || typeof agendaId !== "string") return 0;
     const supabase = getServiceRoleClient();
+
+    // Pastikan agenda berstatus published, kecuali pemanggil adalah admin
+    const { data: agendaRow } = await supabase
+      .from("agendas")
+      .select("is_published")
+      .eq("id", agendaId)
+      .maybeSingle();
+
+    if (!agendaRow) return 0;
+    if (!agendaRow.is_published) {
+      try {
+        await requireAdmin();
+      } catch {
+        return 0;
+      }
+    }
+
     const { count, error } = await supabase
       .from("volunteer_applications")
       .select("*", { count: "exact", head: true })

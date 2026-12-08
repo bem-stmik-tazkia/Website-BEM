@@ -28,9 +28,14 @@ export async function POST(req: Request) {
       send_telegram,
     } = body;
 
-    if (!title || !slug || !excerpt || !content) {
+    if (
+      typeof title !== "string" || !title.trim() ||
+      typeof slug !== "string" || !slug.trim() ||
+      typeof excerpt !== "string" || !excerpt.trim() ||
+      typeof content !== "string" || !content.trim()
+    ) {
       return NextResponse.json(
-        { error: "Field wajib tidak boleh kosong" },
+        { error: "Field wajib tidak boleh kosong dan harus berupa teks" },
         { status: 400 }
       );
     }
@@ -38,10 +43,10 @@ export async function POST(req: Request) {
     const data = {
       title: title.trim(),
       slug: slug.trim(),
-      category,
+      category: typeof category === "string" ? category.trim() : category,
       excerpt: excerpt.trim(),
       content: content.trim(),
-      image_url: image_url?.trim() || null,
+      image_url: typeof image_url === "string" ? image_url.trim() || null : null,
       tags: Array.isArray(tags) ? tags : [],
       is_published: is_published ?? true,
     };

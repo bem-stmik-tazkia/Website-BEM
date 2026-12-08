@@ -119,8 +119,13 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
             !profile.avatar_url &&
             user.user_metadata?.avatar_cleared !== true
           ) {
-            await supabase.from('profiles').update({ avatar_url: userAvatar }).eq('id', user.id);
-            profile.avatar_url = userAvatar;
+            const { error: avatarUpdateErr } = await supabase
+              .from('profiles')
+              .update({ avatar_url: userAvatar })
+              .eq('id', user.id);
+            if (!avatarUpdateErr) {
+              profile.avatar_url = userAvatar;
+            }
           }
 
           setUserProfile({ ...user, ...profile, role: effectiveRole });

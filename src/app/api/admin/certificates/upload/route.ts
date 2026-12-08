@@ -105,8 +105,9 @@ export async function POST(request: NextRequest) {
       });
 
     if (uploadError) {
+      console.error("[certificates/upload] Storage upload error:", uploadError.message);
       return NextResponse.json(
-        { error: `Gagal mengunggah berkas sertifikat: ${uploadError.message}` },
+        { error: "Gagal mengunggah berkas sertifikat. Silakan coba lagi." },
         { status: 500, headers: rateLimit.headers }
       );
     }
@@ -123,8 +124,9 @@ export async function POST(request: NextRequest) {
       { headers: rateLimit.headers }
     );
   } catch (err: any) {
+    console.error("[certificates/upload] Unexpected error:", err);
     return NextResponse.json(
-      { error: err?.message || "Gagal mengunggah berkas sertifikat." },
+      { error: "Terjadi kesalahan saat mengunggah berkas sertifikat." },
       { status: 500 }
     );
   }

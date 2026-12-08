@@ -268,19 +268,30 @@ export default function MaintenanceAndUpdatesWrapper({
         konamiProgress.current += 1;
         if (konamiProgress.current === KONAMI.length) {
           konamiProgress.current = 0;
+          const pin = window.prompt("Masukan PIN akses pengurus BEM:");
+          if(!pin) return;
+
           try {
-            // Panggil API untuk set bypass cookie (dan dapatkan path token jika random path aktif)
-            const res = await fetch("/api/maintenance/bypass", { method: "POST" });
-            if (res.ok) {
-              const data = await res.json();
-              if (data.path) {
-                setBypassAdminPath(data.path);
-              }
+            const res = await fetch("/api/maintenance/bypass", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ pin }),
+            });
+
+            if (!res.ok) {
+              alert("PIN salah atau terlalu banyak percobaan. Coba lagi nanti");
+              return;
+            }
+
+            const data = await res.json();
+            if (data.path) {
+              setBypassAdminPath(data.path);
             }
           } catch (err) {
-            console.error("Failed to set bypass cookie:", err);
+            console.error("Failed to set bypass cookie;", err);
+            return;
           }
-          // Set session gate then navigate
+
           sessionStorage.setItem("_bk", "1");
           setIsBypassChecked(true);
           setKonamiUnlocked(true);

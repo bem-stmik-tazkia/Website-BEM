@@ -219,10 +219,6 @@ export default function BeritaDetailClient({
             if (userId) {
               localStorage.setItem(`viewed_berita_${processedData.id}`, String(now));
             }
-          } else if (!lastViewedAt) {
-            // DB bilang masih cooldown padahal localStorage kosong (user hapus data),
-            // update localStorage agar guard bekerja lagi ke depannya
-            localStorage.setItem(viewKey, String(now));
           }
         }
 
@@ -260,10 +256,14 @@ export default function BeritaDetailClient({
 
     try {
       const deviceId = getDeviceId();
-      const isNowLiked = await toggleLike('berita', newsDetail.id, !prevLiked, deviceId);
+      const nextLiked = !prevLiked;
+      const isNowLiked = await toggleLike('berita', newsDetail.id, nextLiked, deviceId);
 
-      // Sync with actual DB result
+      // Sync with actual DB result & rollback count if server disagreed
       setLiked(isNowLiked);
+      if (isNowLiked !== nextLiked) {
+        setLikeCount(prevCount);
+      }
     } catch (err) {
       console.error("[BeritaDetail] Toggle like error:", err);
       // Revert optimistic update on error

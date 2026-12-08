@@ -89,9 +89,9 @@ function GoogleDriveFolderCard({ url, folderId }: { url: string; folderId: strin
             {showPreview ? t("hidePreview") : t("togglePreview")}
           </button>
           <a
-            href={url}
+            href={/^https?:\/\//i.test(url) ? url : `https://drive.google.com/drive/folders/${folderId}`}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-primary text-white text-xs font-bold rounded-xl hover:bg-primary/90 transition-all shadow-sm hover:shadow-md hover:scale-[1.02]"
           >
             <FiExternalLink size={14} /> {t("openDriveFolder")}
@@ -627,20 +627,23 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
       );
     }
     
-    const isDriveFolder = url.match(/drive\.google\.com\/drive\/folders\/([a-zA-Z0-9_-]+)/i);
+    const isDriveFolder = url.match(/^https?:\/\/drive\.google\.com\/drive\/folders\/([a-zA-Z0-9_-]+)/i);
     if (isDriveFolder && isDriveFolder[1]) {
       return (
         <GoogleDriveFolderCard key={url} url={url} folderId={isDriveFolder[1]} />
       );
     }
+
+    const safeDocUrl = /^https?:\/\//i.test(url.trim()) ? url.trim() : null;
+    if (!safeDocUrl) return null;
     
     return (
       <div className="p-4 rounded-xl border border-outline-variant/30 bg-surface-variant/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 overflow-hidden w-full">
           <FiLink className="text-primary shrink-0" size={24} />
-          <span className="truncate text-sm font-medium">{url}</span>
+          <span className="truncate text-sm font-medium">{safeDocUrl}</span>
         </div>
-        <a href={url} target="_blank" rel="noreferrer" className="shrink-0 px-4 py-2 bg-primary text-white text-xs font-bold rounded-lg hover:bg-primary/90 transition-colors w-full sm:w-auto text-center inline-flex items-center justify-center gap-1.5">
+        <a href={safeDocUrl} target="_blank" rel="noopener noreferrer" className="shrink-0 px-4 py-2 bg-primary text-white text-xs font-bold rounded-lg hover:bg-primary/90 transition-colors w-full sm:w-auto text-center inline-flex items-center justify-center gap-1.5">
           <FiExternalLink size={14} /> {t("openDocumentationLink")}
         </a>
       </div>
@@ -889,11 +892,11 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
             </div>
             
             <div className="flex flex-col sm:flex-row w-full sm:w-auto shrink-0 gap-3">
-              {agenda.online_link && (
+              {agenda.online_link && /^https?:\/\//i.test(agenda.online_link.trim()) && (
                 <a 
-                  href={agenda.online_link} 
+                  href={agenda.online_link.trim()} 
                   target="_blank" 
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className={`w-full sm:w-auto px-6 py-3 font-extrabold rounded-xl shadow-md transition-all text-center flex items-center justify-center gap-2 text-sm whitespace-nowrap ${isLive ? 'bg-surface text-red-600 hover:bg-red-50 hover:scale-105' : 'bg-secondary text-white hover:bg-secondary/90'}`}
                 >
                   {isLive ? t("enterLive") : t("onlineLink")} <FiExternalLink size={16} />

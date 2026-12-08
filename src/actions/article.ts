@@ -5,6 +5,8 @@ import { getServiceRoleClient } from "@/lib/auth";
 import { notifyArticleWithdrawn } from "@/actions/telegram-notifications";
 import { revalidateArtikelCaches } from "@/lib/cache-revalidation";
 import { scheduleUnreferencedPublicImageCleanup } from "@/lib/storage-cleanup";
+import { checkPostgresRateLimit } from "@/lib/rateLimit";
+import { collectPublicImagePathsFromUnknown, toPublicStorageProxyUrl } from "@/lib/storage-paths";
 
 /**
  * Menarik artikel (baik berstatus 'pending' antrean moderasi maupun 'published' yang sedang tayang)
@@ -72,7 +74,9 @@ export async function withdrawArticleSubmission(articleId: string) {
       const { error: updateErr } = await service
         .from("articles")
         .update(updatePayload)
-        .eq("id", articleId);
+        .eq("id", articleId)
+        .eq("author_id", user.id)
+        .in("status", ["pending", "published"]);
 
       if (updateErr) {
         return {
@@ -178,7 +182,8 @@ export async function deleteMyArticleAction(
       .from("articles")
       .delete()
       .eq("id", articleId)
-      .eq("author_id", user.id);
+      .eq("author_id", user.id)
+      .in("status", ["draft", "rejected"]);
 
     if (delErr) {
       return { success: false, error: delErr.message || "Gagal menghapus artikel." };
@@ -211,14 +216,22 @@ export async function cleanupReplacedArticleImagesAction(
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (!user) return;
+  if (!user) return;
+  if (!Array.isArray(previousValues) || previousValues.length > 20) return;
+  const rateLimit = await checkPostgresRateLimit(`cleanup_artikel:${user.id}`, 10, 60);
+  if (!rateLimit.allowed) return;
+  const cleanInputs = previousValues.filter(
+    (v): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= 25000);
 
-    const cleanInputs = previousValues.filter(
-      (v): v is string => typeof v === "string" && v.trim().length > 0
-    );
-    if (cleanInputs.length === 0) return;
+  if (cleanInputs.length === 0) return;
 
-    scheduleUnreferencedPublicImageCleanup(cleanInputs, "cleanupReplacedArticleImagesAction");
+  const articlePaths = collectPublicImagePathsFromUnknown(cleanInputs).filter((p) => p.startsWith("artikel/"));
+  if (articlePaths.length ===0) return;
+
+  scheduleUnreferencedPublicImageCleanup(
+    articlePaths.map((p) => toPublicStorageProxyUrl(p)),
+    "cleanupReplacedArticleImagesAction"
+  );
   } catch (err) {
     console.warn("[cleanupReplacedArticleImagesAction] Warning:", err);
   }

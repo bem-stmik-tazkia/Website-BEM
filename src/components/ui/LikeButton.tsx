@@ -61,19 +61,24 @@ export default function LikeButton({
     if (isLiking) return;
 
     setIsLiking(true);
-    const newLikedState = !liked;
+    const prevLiked = liked;
+    const prevCount = likesCount;
+    const newLikedState = !prevLiked;
     setLiked(newLikedState);
-    setLikesCount(prev => newLikedState ? prev + 1 : Math.max(0, prev - 1));
+    setLikesCount(newLikedState ? prevCount + 1 : Math.max(0, prevCount - 1));
 
     try {
       const deviceId = getDeviceId();
       const actualLiked = await toggleLike(table, id, newLikedState, deviceId);
       setLiked(actualLiked);
+      if (actualLiked !== newLikedState) {
+        setLikesCount(prevCount);
+      }
     } catch (err) {
       console.error("[LikeButton] toggleLike error:", err);
       // rollback jika error
-      setLiked(liked);
-      setLikesCount(prev => liked ? prev + 1 : Math.max(0, prev - 1));
+      setLiked(prevLiked);
+      setLikesCount(prevCount);
     } finally {
       setIsLiking(false);
     }
