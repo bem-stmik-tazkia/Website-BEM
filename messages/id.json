@@ -1658,5 +1658,15 @@
     "toolsTitle": "Tools & Mini Games",
     "badgeNew": "Baru",
     "menuLabel": "Menu Aksi Cepat"
+  },
+  "HomeArticles": {
+    "title": "Artikel Mahasiswa",
+    "subtitle": "Karya tulis, opini, dan gagasan terbaru dari mahasiswa STMIK Tazkia.",
+    "seeAll": "Lihat Semua Artikel",
+    "writeArticle": "Tulis Artikel",
+    "minRead": "{min} mnt baca",
+    "defaultAuthor": "Mahasiswa Tazkia",
+    "views": "Pembaca",
+    "likes": "Suka"
   }
 }

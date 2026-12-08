@@ -136,29 +136,32 @@ export default function ArticleModerationModal({
 
       const resolvedSlug = 'slug' in item ? item.slug : (item.article?.slug || undefined);
       const resolvedCover = item.cover_url || articleItem?.cover_url || undefined;
+      const wasPreviouslyPublished = Boolean(articleItem?.published_at);
 
       await revalidateArtikelModerationAction(resolvedSlug).catch(() => {});
       clearPublicLatestDatesCache();
 
-      // Notifikasi Telegram Approval (Audit Internal)
-      notifyArticleModerated({
-        title: item.title,
-        action: "approved",
-        category: item.category || undefined,
-        authorName: author?.full_name || undefined,
-        slug: resolvedSlug,
-        isRevision: isRevisionItem,
-      }).catch((err) => console.warn("[Telegram] Gagal kirim notif approve:", err));
-
-      // Siaran Discord #Berita hanya untuk artikel perdana yang baru resmi tayang (bukan revisi)
-      if (!isRevisionItem) {
-        notifyDiscordArticlePublished({
+      // Notifikasi Telegram & Discord hanya untuk artikel baru (bukan yang sebelumnya sudah pernah tayang lalu ditarik & diedit ulang)
+      if (!wasPreviouslyPublished) {
+        notifyArticleModerated({
           title: item.title,
+          action: "approved",
           category: item.category || undefined,
           authorName: author?.full_name || undefined,
           slug: resolvedSlug,
-          coverUrl: resolvedCover,
-        }).catch((err) => console.warn("[Discord] Gagal kirim notif artikel tayang:", err));
+          isRevision: isRevisionItem,
+        }).catch((err) => console.warn("[Telegram] Gagal kirim notif approve:", err));
+
+        // Siaran Discord #Berita hanya untuk artikel perdana yang baru resmi tayang (bukan revisi)
+        if (!isRevisionItem) {
+          notifyDiscordArticlePublished({
+            title: item.title,
+            category: item.category || undefined,
+            authorName: author?.full_name || undefined,
+            slug: resolvedSlug,
+            coverUrl: resolvedCover,
+          }).catch((err) => console.warn("[Discord] Gagal kirim notif artikel tayang:", err));
+        }
       }
 
       onSuccess();

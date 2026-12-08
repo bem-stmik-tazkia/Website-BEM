@@ -45,3 +45,33 @@ export function EventVolunteerSkeleton() {
     </div>
   );
 }
+
+/** Skeleton for ArtikelSorotan section */
+export function ArtikelSkeleton() {
+  return (
+    <section className="px-4 sm:px-6 md:px-10 max-w-7xl mx-auto py-12 md:py-20 bg-background overflow-hidden">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-3 mb-8 animate-pulse">
+        <div className="flex flex-col gap-2">
+          <div className="h-9 w-60 bg-surface-variant/60 rounded-xl" />
+          <div className="h-4 w-80 bg-surface-variant/40 rounded-md" />
+        </div>
+        <div className="h-4 w-36 bg-surface-variant/40 rounded-md" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {[1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="animate-pulse rounded-2xl sm:rounded-3xl border border-outline-variant/20 bg-surface overflow-hidden"
+          >
+            <div className="aspect-[16/10] w-full bg-surface-variant/50" />
+            <div className="p-5 space-y-3">
+              <div className="h-3 w-32 bg-surface-variant/40 rounded" />
+              <div className="h-5 w-full bg-surface-variant/60 rounded" />
+              <div className="h-4 w-4/5 bg-surface-variant/40 rounded" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}

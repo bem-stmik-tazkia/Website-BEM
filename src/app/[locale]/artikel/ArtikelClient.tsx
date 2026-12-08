@@ -394,7 +394,10 @@ export default function ArtikelClient({ initialArticles }: { initialArticles: Pu
                       {featuredArticle.title}
                     </h2>
 
-                    <p className="text-xs sm:text-sm text-on-surface-variant leading-relaxed line-clamp-2 sm:line-clamp-3 mb-3 sm:mb-4 break-words [overflow-wrap:anywhere]">
+                    <p
+                      dir="auto"
+                      className="text-xs sm:text-sm text-on-surface-variant leading-relaxed line-clamp-2 sm:line-clamp-3 mb-3 sm:mb-4 break-words [overflow-wrap:anywhere] text-start"
+                    >
                       {featuredArticle.content.replace(/<[^>]*>?/gm, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim()}
                     </p>
                   </div>
@@ -484,7 +487,10 @@ export default function ArtikelClient({ initialArticles }: { initialArticles: Pu
                           {art.title}
                         </h3>
 
-                        <p className="text-xs text-on-surface-variant line-clamp-2 leading-relaxed mb-3 sm:mb-4 break-words [overflow-wrap:anywhere]">
+                        <p
+                          dir="auto"
+                          className="text-xs text-on-surface-variant line-clamp-2 leading-relaxed mb-3 sm:mb-4 break-words [overflow-wrap:anywhere] text-start"
+                        >
                           {art.content.replace(/<[^>]*>?/gm, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim()}
                         </p>
                       </div>

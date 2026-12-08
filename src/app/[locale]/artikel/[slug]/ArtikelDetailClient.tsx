@@ -332,7 +332,7 @@ export default function ArtikelDetailClient({ article, relatedArticles }: Props)
       )}
 
       {/* Main Content Body */}
-      <article className="prose dark:prose-invert max-w-none mb-8 sm:mb-12 overflow-hidden">
+      <article dir="auto" className="prose dark:prose-invert max-w-none mb-8 sm:mb-12 overflow-hidden text-start">
         {isHtmlContent(article.content) ? (
           <div
             className="ql-content leading-relaxed text-sm sm:text-base md:text-lg text-on-surface/90"

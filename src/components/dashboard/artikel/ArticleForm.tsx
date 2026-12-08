@@ -374,8 +374,12 @@ export default function ArticleForm({ initialData, mode }: ArticleFormProps) {
           updated_at: new Date().toISOString(),
         };
 
+        const wasPreviouslyPublished = Boolean(initialData.published_at);
+
         if (effectiveStatus === "published") {
-          updatePayload.published_at = new Date().toISOString();
+          if (!wasPreviouslyPublished) {
+            updatePayload.published_at = new Date().toISOString();
+          }
           updatePayload.review_note = null;
         } else if (targetStatus === "pending") {
           updatePayload.submitted_at = new Date().toISOString();
@@ -395,8 +399,8 @@ export default function ArticleForm({ initialData, mode }: ArticleFormProps) {
 
         if (updateError) throw updateError;
 
-        // Notifikasi pengajuan ulang atau publikasi langsung oleh admin
-        if (targetStatus === "pending") {
+        // Notifikasi pengajuan atau publikasi langsung (lewati jika artikel sudah pernah tayang lalu ditarik & diedit ulang)
+        if (targetStatus === "pending" && !wasPreviouslyPublished) {
           notifyArticleSubmitted({
             title: title.trim(),
             category,
@@ -409,21 +413,24 @@ export default function ArticleForm({ initialData, mode }: ArticleFormProps) {
           const finalSlug = slug.trim() || initialData.slug;
           await revalidateArtikelModerationAction(finalSlug).catch(() => {});
           clearPublicLatestDatesCache();
-          notifyArticleModerated({
-            title: title.trim(),
-            action: "approved",
-            category,
-            authorName: user.user_metadata?.full_name || user.email,
-            slug: finalSlug,
-          }).catch((err) => console.warn("[Telegram] Gagal kirim notif terbit admin:", err));
 
-          notifyDiscordArticlePublished({
-            title: title.trim(),
-            category,
-            authorName: user.user_metadata?.full_name || user.email,
-            slug: finalSlug,
-            coverUrl: coverUrl || undefined,
-          }).catch((err) => console.warn("[Discord] Gagal kirim notif artikel tayang:", err));
+          if (!wasPreviouslyPublished) {
+            notifyArticleModerated({
+              title: title.trim(),
+              action: "approved",
+              category,
+              authorName: user.user_metadata?.full_name || user.email,
+              slug: finalSlug,
+            }).catch((err) => console.warn("[Telegram] Gagal kirim notif terbit admin:", err));
+
+            notifyDiscordArticlePublished({
+              title: title.trim(),
+              category,
+              authorName: user.user_metadata?.full_name || user.email,
+              slug: finalSlug,
+              coverUrl: coverUrl || undefined,
+            }).catch((err) => console.warn("[Discord] Gagal kirim notif artikel tayang:", err));
+          }
         }
 
         setIsSubmitted(true);

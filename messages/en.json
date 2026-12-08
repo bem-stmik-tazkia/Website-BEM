@@ -1658,5 +1658,15 @@
     "toolsTitle": "Tools & Mini Games",
     "badgeNew": "New",
     "menuLabel": "Quick Action Menu"
+  },
+  "HomeArticles": {
+    "title": "Student Articles",
+    "subtitle": "Latest essays, opinions, and ideas written by STMIK Tazkia students.",
+    "seeAll": "See All Articles",
+    "writeArticle": "Write Article",
+    "minRead": "{min} min read",
+    "defaultAuthor": "Tazkia Student",
+    "views": "Readers",
+    "likes": "Likes"
   }
 }

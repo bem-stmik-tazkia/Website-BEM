@@ -1658,5 +1658,15 @@
     "toolsTitle": "الأدوات والألعاب المصغرة",
     "badgeNew": "جديد",
     "menuLabel": "قائمة الإجراءات السريعة"
+  },
+  "HomeArticles": {
+    "title": "مقالات الطلاب",
+    "subtitle": "أحدث المقالات والآراء والأفكار المكتوبة بواسطة طلاب STMIK Tazkia.",
+    "seeAll": "عرض جميع المقالات",
+    "writeArticle": "اكتب مقالاً",
+    "minRead": "{min} د قراءة",
+    "defaultAuthor": "طالب تذكية",
+    "views": "القراء",
+    "likes": "إعجابات"
   }
 }

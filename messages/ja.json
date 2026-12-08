@@ -1658,5 +1658,15 @@
     "toolsTitle": "ツール＆ミニゲーム",
     "badgeNew": "新着",
     "menuLabel": "クイックアクションメニュー"
+  },
+  "HomeArticles": {
+    "title": "学生記事",
+    "subtitle": "STMIK Tazkia の学生による最新のエッセイ、意見、アイデア。",
+    "seeAll": "すべての記事を見る",
+    "writeArticle": "記事を書く",
+    "minRead": "読了 {min}分",
+    "defaultAuthor": "Tazkia 学生",
+    "views": "閲覧数",
+    "likes": "いいね"
   }
 }

@@ -5,9 +5,11 @@ import Hero from "@/components/home/Hero";
 import SaranAduan from "@/components/home/SaranAduan";
 import BeritaSorotan from "@/components/home/BeritaSorotan";
 import EventVolunteerServer from "@/components/home/EventVolunteerServer";
+import ArtikelSorotan from "@/components/home/ArtikelSorotan";
 import HomeTourClient from "@/components/home/HomeTourClient";
 import { buildPageMetadata } from "@/utils/seo";
 import {
+  ArtikelSkeleton,
   BeritaSkeleton,
   EventVolunteerSkeleton,
 } from "@/components/home/HomeSkeleton";
@@ -41,6 +43,10 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
 
       <Suspense fallback={<EventVolunteerSkeleton />}>
         <EventVolunteerServer />
+      </Suspense>
+
+      <Suspense fallback={<ArtikelSkeleton />}>
+        <ArtikelSorotan />
       </Suspense>
 
       <SaranAduan />

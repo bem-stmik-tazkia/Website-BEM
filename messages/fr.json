@@ -1658,5 +1658,15 @@
     "toolsTitle": "Outils & Mini-Jeux",
     "badgeNew": "Nouveau",
     "menuLabel": "Menu d’actions rapides"
+  },
+  "HomeArticles": {
+    "title": "Articles Étudiants",
+    "subtitle": "Derniers essais, opinions et idées rédigés par les étudiants de STMIK Tazkia.",
+    "seeAll": "Voir Tous les Articles",
+    "writeArticle": "Écrire un Article",
+    "minRead": "{min} min de lecture",
+    "defaultAuthor": "Étudiant Tazkia",
+    "views": "Lecteurs",
+    "likes": "J’aime"
   }
 }

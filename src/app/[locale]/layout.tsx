@@ -166,7 +166,7 @@ export default async function RootLayout({
   ]);
 
   return (
-    <html lang={locale} dir={locale === "ar" ? "rtl" : "ltr"} className={`light ${plusJakartaSans.variable} ${outfit.variable}`} suppressHydrationWarning>
+    <html lang={locale} dir="ltr" className={`light ${plusJakartaSans.variable} ${outfit.variable}`} suppressHydrationWarning>
       <head>
         <meta name="color-scheme" content="light only" />
         <meta name="supported-color-schemes" content="light only" />
