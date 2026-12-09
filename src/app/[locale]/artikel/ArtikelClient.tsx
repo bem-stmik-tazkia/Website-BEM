@@ -140,23 +140,6 @@ export default function ArtikelClient({ initialArticles }: { initialArticles: Pu
     };
   }, [initialArticles, router]);
 
-  // Helper untuk menerjemahkan nama kategori secara dinamis
-  const translateCategory = (cat?: string | null) => {
-    if (!cat) return "";
-    const c = cat.toLowerCase().trim();
-    if (c === "semua" || c === "all") return t("catAll");
-    if (c.includes("opini") || c.includes("opinion") || c.includes("esai") || c.includes("essay")) return t("catOpinion");
-    if (c.includes("teknologi") || c.includes("tech") || c.includes("ai")) return t("catTech");
-    if (c.includes("akademik") || c.includes("academic") || c.includes("riset") || c.includes("research")) return t("catAcademic");
-    if (c.includes("prestasi") || c.includes("achievement")) return t("catAchievement");
-    if (c.includes("kegiatan") || c.includes("kampus") || c.includes("campus") || c.includes("activity")) return t("catCampus");
-    if (c.includes("tips") || c.includes("karir") || c.includes("career")) return t("catCareer");
-    if (c.includes("seni") || c.includes("budaya") || c.includes("art")) return t("catArts");
-    if (c.includes("lain") || c.includes("other")) return t("catOther");
-    if (c === "artikel" || c === "article") return t("pageTitle");
-    return cat;
-  };
-
   // Helper untuk menentukan avatar (fallback ke lambang resmi Tazkia jika akun BEM / Admin)
   const getAuthorAvatar = (author?: PublishedArticleItem["author"]) => {
     if (author?.avatar_url) return author.avatar_url;
@@ -375,10 +358,6 @@ export default function ArtikelClient({ initialArticles }: { initialArticles: Pu
                 <div className="lg:col-span-5 p-4 sm:p-6 lg:p-7 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center gap-2 text-[11px] sm:text-xs text-on-surface-variant mb-1.5 sm:mb-2 flex-wrap">
-                      <span className="font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded-md text-[11px]">
-                        {translateCategory(featuredArticle.category || "Artikel")}
-                      </span>
-                      <span>•</span>
                       <span className="inline-flex items-center gap-1">
                         <FiCalendar size={12} />
                         <span>

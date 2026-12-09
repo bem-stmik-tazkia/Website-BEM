@@ -17,7 +17,6 @@ interface ArtikelSorotanClientProps {
 export default function ArtikelSorotanClient({ articles }: ArtikelSorotanClientProps) {
   const locale = useLocale();
   const t = useTranslations("HomeArticles");
-  const tList = useTranslations("ArticleList");
   const [liveStats, setLiveStats] = useState<Record<string, { views: number; likes: number }>>({});
 
   // Sinkronisasi angka views & likes terbaru dari DB agar tidak tertinggal cache ISR
@@ -67,21 +66,6 @@ export default function ArtikelSorotanClient({ articles }: ArtikelSorotanClientP
     locale,
     ["title"]
   );
-
-  const translateCategory = (cat?: string | null) => {
-    if (!cat) return tList("pageTitle");
-    const c = cat.toLowerCase().trim();
-    if (c.includes("opini") || c.includes("opinion") || c.includes("esai") || c.includes("essay")) return tList("catOpinion");
-    if (c.includes("teknologi") || c.includes("tech") || c.includes("ai")) return tList("catTech");
-    if (c.includes("akademik") || c.includes("academic") || c.includes("riset") || c.includes("research")) return tList("catAcademic");
-    if (c.includes("prestasi") || c.includes("achievement")) return tList("catAchievement");
-    if (c.includes("kegiatan") || c.includes("kampus") || c.includes("campus") || c.includes("activity")) return tList("catCampus");
-    if (c.includes("tips") || c.includes("karir") || c.includes("career")) return tList("catCareer");
-    if (c.includes("seni") || c.includes("budaya") || c.includes("art")) return tList("catArts");
-    if (c.includes("lain") || c.includes("other")) return tList("catOther");
-    if (c === "artikel" || c === "article") return tList("pageTitle");
-    return cat;
-  };
 
   const getAuthorAvatar = (author?: PublishedArticleItem["author"]) => {
     if (author?.avatar_url) return author.avatar_url;
@@ -133,9 +117,6 @@ export default function ArtikelSorotanClient({ articles }: ArtikelSorotanClientP
                   <FiBookOpen size={36} />
                 </div>
               )}
-              <span className="absolute top-3 left-3 inline-flex items-center px-2.5 py-1 rounded-lg bg-surface/90 backdrop-blur-sm text-primary text-[11px] font-bold shadow-xs border border-outline-variant/20">
-                {translateCategory(art.category)}
-              </span>
             </div>
 
             {/* Body */}

@@ -22,14 +22,9 @@ export default function DiscordCommunityCard() {
         <div className="flex flex-col md:flex-row items-center gap-6 md:gap-10">
           {/* Left Side: Info & Channels */}
           <div className="flex-1 text-center md:text-left w-full min-w-0 flex flex-col items-center md:items-start">
-            <div className="flex items-center justify-center md:justify-start gap-2.5 md:gap-3 mb-2.5 md:mb-3">
-              <div className="w-10 h-10 bg-[#5865F2]/10 text-[#5865F2] rounded-xl flex items-center justify-center shrink-0">
-                <SiDiscord size={20} aria-hidden="true" />
-              </div>
-              <h2 className="font-display-md text-xl md:text-2xl text-on-background font-bold">
-                {t("title")}
-              </h2>
-            </div>
+            <h2 className="font-display-md text-xl md:text-2xl text-on-background font-bold mb-2.5 md:mb-3">
+              {t("title")}
+            </h2>
 
             <p className="text-sm text-on-surface-variant leading-relaxed mb-4">
               {t("desc")}

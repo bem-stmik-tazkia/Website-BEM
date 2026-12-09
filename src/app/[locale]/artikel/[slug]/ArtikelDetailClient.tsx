@@ -33,27 +33,9 @@ interface Props {
 
 export default function ArtikelDetailClient({ article, relatedArticles }: Props) {
   const t = useTranslations("ArticleDetail");
-  const tList = useTranslations("ArticleList");
   const locale = useLocale();
   const { toast } = useToast();
   const supabase = useMemo(() => createClient(), []);
-
-  // Helper untuk menerjemahkan nama kategori secara dinamis
-  const translateCategory = (cat?: string | null) => {
-    if (!cat) return "";
-    const c = cat.toLowerCase().trim();
-    if (c === "semua" || c === "all") return tList("catAll");
-    if (c.includes("opini") || c.includes("opinion") || c.includes("esai") || c.includes("essay")) return tList("catOpinion");
-    if (c.includes("teknologi") || c.includes("tech") || c.includes("ai")) return tList("catTech");
-    if (c.includes("akademik") || c.includes("academic") || c.includes("riset") || c.includes("research")) return tList("catAcademic");
-    if (c.includes("prestasi") || c.includes("achievement")) return tList("catAchievement");
-    if (c.includes("kegiatan") || c.includes("kampus") || c.includes("campus") || c.includes("activity")) return tList("catCampus");
-    if (c.includes("tips") || c.includes("karir") || c.includes("career")) return tList("catCareer");
-    if (c.includes("seni") || c.includes("budaya") || c.includes("art")) return tList("catArts");
-    if (c.includes("lain") || c.includes("other")) return tList("catOther");
-    if (c === "artikel" || c === "article") return tList("pageTitle");
-    return cat;
-  };
 
   // Terjemahkan hanya JUDUL artikel sesuai bahasa yang dipilih (isi konten tetap 100% asli)
   const { data: displayArticle } = useTranslatedContent(
