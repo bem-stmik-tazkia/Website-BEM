@@ -1,16 +1,28 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildTemplateSnapshot,
+  certificateRecordToRenderData,
   clampCertificateLayoutConfig,
   extractApplicantInfoForCertificate,
+  extractSequenceFromCertificateNumber,
   formatCertificateNumber,
   generateCertificateCode,
+  getCertificateVerifyUrl,
   isValidCertificateCodeFormat,
   parseCertificateCsvImport,
+  resolveCertificateDescription,
+  safeDecodeURIComponent,
   sanitizeCertificateAssetUrl,
   sanitizeCertificateText,
+  stepCertificateZoom,
+  stripWhitePaperFromRgbaPixels,
   toSameOriginStorageUrl,
 } from "../src/lib/certificate-utils";
+import {
+  computeCertificateSealWithSecret,
+  verifyCertificateSealMatch,
+} from "../src/lib/certificate-seal";
 import { isSafePdfBuffer } from "../src/lib/imageValidation";
 import { buildA4LandscapePdfFromJpeg } from "../src/lib/certificate-pdf";
 
@@ -165,4 +177,327 @@ test("buildA4LandscapePdfFromJpeg emits valid single-page PDF 1.4 with A4 Landsc
   assert.ok(text.includes("/Width 2480 /Height 1754"));
   assert.ok(text.includes("xref\n0 6\n"));
   assert.ok(text.trimEnd().endsWith("%%EOF"));
+});
+
+test("safeDecodeURIComponent handles valid and malformed percent-encoding without throwing URIError", () => {
+  assert.equal(safeDecodeURIComponent("TZK-2026-ABC%2D123"), "TZK-2026-ABC-123");
+  assert.equal(safeDecodeURIComponent("100%"), "100%");
+  assert.equal(safeDecodeURIComponent("%E0%A4%A"), "%E0%A4%A");
+});
+
+test("extractSequenceFromCertificateNumber parses both default and custom {SEQ} placeholder numbers", () => {
+  assert.equal(
+    extractSequenceFromCertificateNumber("007/SERT/BEM-TAZKIA/XI/2026", "SERT/BEM-TAZKIA"),
+    7
+  );
+  assert.equal(
+    extractSequenceFromCertificateNumber(
+      "NO.012/PANITIA/XI-2026",
+      "NO.{SEQ}/PANITIA/{ROMAN_MONTH}-{YEAR}"
+    ),
+    12
+  );
+  assert.equal(
+    extractSequenceFromCertificateNumber("CUSTOM-ABC-2026", "NO.{SEQ}/PANITIA/{YEAR}"),
+    null
+  );
+});
+
+test("parseCertificateCsvImport supports non-first name headers (e.g. no;nama peserta;divisi) and quoted multiline cells", () => {
+  const csv =
+    "no;nama peserta;divisi;nomor sertifikat;keterangan\r\n" +
+    '1;Siti Aminah;Divisi Acara;010/BEM/XII/2026;"Koordinator\r\nLapangan"';
+
+  const parsed = parseCertificateCsvImport(csv, "Peserta");
+  assert.equal(parsed.rows.length, 1);
+  assert.equal(parsed.rows[0].recipient_name, "Siti Aminah");
+  assert.equal(parsed.rows[0].role_title, "Divisi Acara");
+  assert.equal(parsed.rows[0].certificate_number, "010/BEM/XII/2026");
+  assert.equal(parsed.rows[0].description_override, "Koordinator Lapangan");
+});
+
+test("sanitizeCertificateAssetUrl blocks IPv6 private/ULA/loopback and decimal/hex IP literals", () => {
+  assert.equal(sanitizeCertificateAssetUrl("https://[::1]/bg.png"), null);
+  assert.equal(sanitizeCertificateAssetUrl("https://[fc00::1]/bg.png"), null);
+  assert.equal(sanitizeCertificateAssetUrl("https://[fe80::1]/bg.png"), null);
+  assert.equal(sanitizeCertificateAssetUrl("https://2130706433/bg.png"), null);
+  assert.equal(sanitizeCertificateAssetUrl("https://0x7f000001/bg.png"), null);
+  assert.equal(sanitizeCertificateAssetUrl("https://cdn.example.com/bg.png"), "https://cdn.example.com/bg.png");
+});
+
+test("isSafePdfBuffer rejects hex-escaped PDF action obfuscation and embedded files", () => {
+  assert.equal(
+    isSafePdfBuffer(Buffer.from("%PDF-1.4\n<< /S /J#61vaScript /J#53 (alert(1)) >>")),
+    false
+  );
+  assert.equal(
+    isSafePdfBuffer(Buffer.from("%PDF-1.4\n<< /Ope#6eAction 1 0 R >>")),
+    false
+  );
+  assert.equal(
+    isSafePdfBuffer(Buffer.from("%PDF-1.4\n<< /Names << /EmbeddedFiles 2 0 R >> >>")),
+    false
+  );
+});
+
+test("certificateRecordToRenderData preserves certificate status for revoked stamp/download blocking", () => {
+  const renderData = certificateRecordToRenderData({
+    id: "cert-1",
+    certificate_code: "TZK-2026-ABCDEFGHJK",
+    certificate_number: "001/SERT/BEM-TAZKIA/XII/2026",
+    template_id: "tpl-1",
+    agenda_id: null,
+    application_id: null,
+    user_id: null,
+    recipient_name: "Budi Santoso",
+    role_title: "Peserta",
+    activity_title: "Seminar AI",
+    activity_date_label: "11 Desember 2026",
+    description_override: null,
+    issued_at: "2026-12-11T00:00:00Z",
+    issued_date_label: "11 Desember 2026",
+    custom_file_url: null,
+    render_snapshot: {},
+    status: "revoked",
+    revoked_reason: "Kesalahan data",
+    revoked_at: "2026-12-11T01:00:00Z",
+    created_at: "2026-12-11T00:00:00Z",
+    updated_at: "2026-12-11T01:00:00Z",
+  });
+
+  assert.equal(renderData.status, "revoked");
+});
+
+test("computeCertificateSealWithSecret produces deterministic tamper-evident HMAC-SHA256 seals", () => {
+  const base = {
+    certificate_code: "TZK-2026-ABCDEFGHJK",
+    certificate_number: "001/SERT/BEM-TAZKIA/XII/2026",
+    recipient_name: "Nazwa Azahra",
+    role_title: "Panitia — Div. Logistik",
+    activity_title: "Open Volunteer HUT Tazkia",
+    issued_at: "2026-12-11T09:00:00.000Z",
+  };
+  const secret = "unit-test-certificate-secret";
+
+  const seal1 = computeCertificateSealWithSecret(base, secret);
+  const seal2 = computeCertificateSealWithSecret(
+    { ...base, issued_at: "2026-12-11T09:00:00+00:00" },
+    secret
+  );
+  assert.match(seal1, /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+  assert.equal(seal1, seal2);
+  assert.equal(verifyCertificateSealMatch(seal1, seal1.toLowerCase().replace(/-/g, "")), true);
+
+  const tampered = computeCertificateSealWithSecret(
+    { ...base, recipient_name: "Nama Palsu" },
+    secret
+  );
+  assert.notEqual(tampered, seal1);
+  assert.equal(verifyCertificateSealMatch(seal1, tampered), false);
+  assert.equal(verifyCertificateSealMatch(seal1, "INVALID-SIG"), false);
+});
+
+test("getCertificateVerifyUrl encodes seal and signer index parameters cleanly", () => {
+  assert.equal(
+    getCertificateVerifyUrl("tzk-2026-abcdefghjk", "https://bem.stmik.tazkia.ac.id/", {
+      seal: "A1B2-C3D4-E5F6-7890",
+      signerIndex: 2,
+    }),
+    "https://bem.stmik.tazkia.ac.id/sertifikat/TZK-2026-ABCDEFGHJK?sig=A1B2-C3D4-E5F6-7890&signer=2"
+  );
+});
+
+test("clampCertificateLayoutConfig and buildTemplateSnapshot handle Canva offsets, QR position, and QR TTE signer modes", () => {
+  const cfg = clampCertificateLayoutConfig({
+    contentOffsetX: 9999,
+    qrPosition: "bottom-right",
+    showHeader: false,
+    showSigners: false,
+  });
+  assert.equal(cfg.contentOffsetX, 550);
+  assert.equal(cfg.qrPosition, "bottom-right");
+  assert.equal(cfg.showHeader, false);
+  assert.equal(cfg.showSigners, false);
+
+  const invalidQr = clampCertificateLayoutConfig({
+    qrPosition: "center-floating" as never,
+  });
+  assert.equal(invalidQr.qrPosition, "bottom-left");
+
+  const snap = buildTemplateSnapshot({
+    design_preset: "custom-bg",
+    signers: [
+      {
+        name: "Ketua BEM",
+        role: "Ketua",
+        signature_mode: "qr-tte",
+        signature_url: "/storage/public_images/certificates/signature/old.png",
+      },
+      {
+        name: "Pemateri",
+        role: "Narasumber",
+        signature_mode: "image",
+        signature_url: "/storage/public_images/certificates/signature/speaker.png",
+      },
+    ],
+  });
+  assert.equal(snap.signers[0].signature_mode, "qr-tte");
+  assert.equal(snap.signers[0].signature_url, null);
+  assert.equal(snap.signers[1].signature_mode, "image");
+  assert.equal(
+    snap.signers[1].signature_url,
+    "/storage/public_images/certificates/signature/speaker.png"
+  );
+});
+
+test("buildA4LandscapePdfFromJpeg embeds escaped /Info metadata dictionary when provided", () => {
+  const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0xff, 0xd9]);
+  const pdf = buildA4LandscapePdfFromJpeg(fakeJpeg, 2480, 1754, {
+    title: "E-Sertifikat (Uji)",
+    author: "BEM STMIK Tazkia",
+    subject: "Seminar — AI",
+    keywords: "TZK-2026-ABCDEFGHJK | SEAL:A1B2-C3D4-E5F6-7890",
+  });
+
+  const text = new TextDecoder("latin1").decode(pdf);
+  assert.ok(text.includes("/Info 6 0 R"));
+  assert.ok(text.includes("/Title (E-Sertifikat \\(Uji\\))"));
+  assert.ok(text.includes("/Subject (Seminar - AI)"));
+  assert.ok(text.includes("xref\n0 7\n"));
+});
+
+test("resolveCertificateDescription interpolates {ACARA}, {TANGGAL}, {LOKASI}, {PERAN} and cleans empty gaps", () => {
+  const filled = resolveCertificateDescription(
+    "In recognition of participation in {ACARA} held on {TANGGAL} at {LOKASI} as {PERAN}.",
+    {
+      activity_title: "Seminar AI 2026",
+      activity_date_label: "11 Desember 2026",
+      location: "",
+      role_title: "Narasumber",
+    }
+  );
+  assert.equal(
+    filled,
+    "In recognition of participation in Seminar AI 2026 held on 11 Desember 2026 at as Narasumber."
+  );
+
+  const full = resolveCertificateDescription(
+    "Atas kontribusi pada {KEGIATAN} ({TANGGAL}, {LOKASI}).",
+    {
+      activity_title: "Open Volunteer HUT Tazkia",
+      activity_date_label: "11 Desember 2026",
+      location: "Kampus Tazkia",
+    }
+  );
+  assert.equal(
+    full,
+    "Atas kontribusi pada Open Volunteer HUT Tazkia (11 Desember 2026, Kampus Tazkia)."
+  );
+});
+
+test("clampCertificateLayoutConfig validates draggable positions, scale bounds, and custom text labels", () => {
+  const cfg = clampCertificateLayoutConfig({
+    institutionLabel: "BEM\x00 STMIK",
+    numberLabelPrefix: "No:",
+    recipientIntroText: "PROUDLY PRESENTED TO",
+    roleIntroText: "",
+    showActivityTitle: false,
+    positions: {
+      recipient: { x: 9999, y: -50, scale: 3 },
+      qr: { x: 1800, y: 1400, scale: 0.8 },
+      // @ts-expect-error testing runtime filtering of invalid block id
+      unknown_block: { x: 500, y: 500 },
+    },
+  });
+
+  assert.equal(cfg.institutionLabel, "BEM STMIK");
+  assert.equal(cfg.numberLabelPrefix, "No:");
+  assert.equal(cfg.recipientIntroText, "PROUDLY PRESENTED TO");
+  assert.equal(cfg.roleIntroText, "");
+  assert.equal(cfg.showActivityTitle, false);
+  assert.deepEqual(cfg.positions, {
+    recipient: { x: 2400, y: 60, scale: 1.75 },
+    qr: { x: 1800, y: 1400, scale: 0.8 },
+  });
+});
+
+test("clampCertificateLayoutConfig validates fontFamily, recipientItalic default, certificateLanguage, showActivityMeta, and width bounds", () => {
+  const defaulted = clampCertificateLayoutConfig({});
+  assert.equal(defaulted.recipientItalic, false);
+  assert.equal(defaulted.showActivityMeta, true);
+
+  const custom = clampCertificateLayoutConfig({
+    fontFamily: "geometric-sans",
+    recipientItalic: false,
+    certificateLanguage: "en",
+    showActivityMeta: false,
+    positions: {
+      activity: { x: 1580, y: 1000, width: 980 },
+      header: { width: 100 },
+    },
+  });
+  assert.equal(custom.fontFamily, "geometric-sans");
+  assert.equal(custom.recipientItalic, false);
+  assert.equal(custom.certificateLanguage, "en");
+  assert.equal(custom.showActivityMeta, false);
+  assert.deepEqual(custom.positions, {
+    activity: { x: 1580, y: 1000, width: 980 },
+    header: { width: 320 },
+  });
+
+  const invalid = clampCertificateLayoutConfig({
+    fontFamily: "comic-sans" as never,
+    certificateLanguage: "jp" as never,
+  });
+  assert.equal(invalid.fontFamily, undefined);
+  assert.equal(invalid.certificateLanguage, undefined);
+});
+
+test("stripWhitePaperFromRgbaPixels removes white paper background while preserving ink and transparent PNGs", () => {
+  const width = 6;
+  const height = 6;
+  const opaqueBuf = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    opaqueBuf[i * 4] = 252;
+    opaqueBuf[i * 4 + 1] = 250;
+    opaqueBuf[i * 4 + 2] = 248;
+    opaqueBuf[i * 4 + 3] = 255;
+  }
+  // Center black ink pixel & blue ink pixel
+  const blackIdx = (2 * width + 2) * 4;
+  opaqueBuf[blackIdx] = 18;
+  opaqueBuf[blackIdx + 1] = 18;
+  opaqueBuf[blackIdx + 2] = 22;
+  opaqueBuf[blackIdx + 3] = 255;
+
+  const blueIdx = (3 * width + 3) * 4;
+  opaqueBuf[blueIdx] = 24;
+  opaqueBuf[blueIdx + 1] = 78;
+  opaqueBuf[blueIdx + 2] = 185;
+  opaqueBuf[blueIdx + 3] = 255;
+
+  const changed = stripWhitePaperFromRgbaPixels(opaqueBuf, width, height);
+  assert.equal(changed, true);
+  assert.equal(opaqueBuf[3], 0); // border paper became transparent
+  assert.equal(opaqueBuf[blackIdx + 3], 255); // black signature stroke preserved
+  assert.equal(opaqueBuf[blueIdx + 3], 255); // blue ink stroke preserved
+
+  // Already transparent border PNG should not be altered
+  const transparentPng = new Uint8ClampedArray(width * height * 4);
+  transparentPng[blackIdx] = 30;
+  transparentPng[blackIdx + 1] = 30;
+  transparentPng[blackIdx + 2] = 30;
+  transparentPng[blackIdx + 3] = 180;
+  const unchanged = stripWhitePaperFromRgbaPixels(transparentPng, width, height);
+  assert.equal(unchanged, false);
+  assert.equal(transparentPng[blackIdx + 3], 180);
+});
+
+test("stepCertificateZoom steps safely within bounds", () => {
+  const steps = [1, 1.25, 1.5, 2];
+  assert.equal(stepCertificateZoom(1, steps, -1), 1);
+  assert.equal(stepCertificateZoom(1, steps, 1), 1.25);
+  assert.equal(stepCertificateZoom(1.5, steps, 1), 2);
+  assert.equal(stepCertificateZoom(2, steps, 1), 2);
+  assert.equal(stepCertificateZoom(1.5, steps, -1), 1.25);
 });

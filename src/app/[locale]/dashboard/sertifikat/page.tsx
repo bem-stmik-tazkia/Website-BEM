@@ -11,13 +11,19 @@ export default async function StudentDashboardSertifikatPage({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
-  const { user, certificates } = await getStudentDashboardData();
+  const { user, certificates, feedbacks, feedbackSchemaReady } =
+    await getStudentDashboardData();
 
   if (!user) {
     redirect(`/masuk?next=${encodeURIComponent(`/${locale}/dashboard/sertifikat`)}`);
   }
 
   return (
-    <StudentCertificatesClient userId={user.id} certificates={certificates} />
+    <StudentCertificatesClient
+      userId={user.id}
+      certificates={certificates}
+      initialFeedbacks={feedbacks}
+      feedbackSchemaReady={feedbackSchemaReady}
+    />
   );
 }

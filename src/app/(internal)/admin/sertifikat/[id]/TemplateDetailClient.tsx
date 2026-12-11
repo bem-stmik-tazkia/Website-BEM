@@ -13,12 +13,15 @@ import {
   FiExternalLink,
   FiEye,
   FiFilePlus,
+  FiLock,
+  FiMessageSquare,
   FiPlus,
   FiRotateCcw,
   FiSearch,
   FiShield,
   FiSliders,
   FiTrash2,
+  FiUnlock,
   FiUpload,
   FiUsers,
   FiX,
@@ -34,6 +37,7 @@ import {
   issueCertificatesBatch,
   setCertificateStatus,
   updateCertificateRecord,
+  updateTemplateFeedbackRequirement,
   type AcceptedApplicantCandidate,
   type CertificateTemplateDetailData,
 } from "../actions";
@@ -46,9 +50,19 @@ import { downloadCsvFile } from "@/lib/excel-export";
 import { useToast } from "@/components/ui/Toast";
 import CertificateDesignStudio from "@/components/certificates/CertificateDesignStudio";
 import CertificatePreviewModal from "@/components/certificates/CertificatePreviewModal";
+import AdminFeedbackPanel from "@/components/feedback/AdminFeedbackPanel";
 
-type ActiveTab = "issue" | "list" | "design";
+type ActiveTab = "issue" | "list" | "feedback" | "design";
 type IssueMode = "applicants" | "manual" | "csv";
+
+function getDefaultTemplateTab(
+  candidates: AcceptedApplicantCandidate[],
+  certs: CertificateRecord[]
+): ActiveTab {
+  if (candidates.some((c) => !c.already_issued)) return "issue";
+  if (certs.length > 0) return "list";
+  return "issue";
+}
 
 const QUICK_ROLES = [
   "Peserta",
@@ -62,8 +76,10 @@ const QUICK_ROLES = [
 
 export default function TemplateDetailClient({
   initialDetail,
+  initialTab,
 }: {
   initialDetail: CertificateTemplateDetailData;
+  initialTab?: ActiveTab;
 }) {
   const router = useRouter();
   const { success, error: showError } = useToast();
@@ -84,12 +100,12 @@ export default function TemplateDetailClient({
     setAcceptedCandidates(initialDetail.acceptedCandidates);
   }, [initialDetail]);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>(
-    initialDetail.acceptedCandidates.some((c) => !c.already_issued)
-      ? "issue"
-      : initialDetail.certificates.length > 0
-        ? "list"
-        : "issue"
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    initialTab ||
+    getDefaultTemplateTab(
+      initialDetail.acceptedCandidates,
+      initialDetail.certificates
+    )
   );
   const [issueMode, setIssueMode] = useState<IssueMode>(
     initialDetail.acceptedCandidates.length > 0 ? "applicants" : "manual"
@@ -157,6 +173,7 @@ export default function TemplateDetailClient({
   const [deletingCertId, setDeletingCertId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [togglingFeedbackGate, setTogglingFeedbackGate] = useState(false);
 
   // Edit form fields
   const [editName, setEditName] = useState("");
@@ -263,7 +280,11 @@ export default function TemplateDetailClient({
         return;
       }
 
-      success(`${res.insertedCount} e-sertifikat berhasil diterbitkan!`);
+      success(
+        res.skippedCount > 0
+          ? `${res.insertedCount} e-sertifikat berhasil diterbitkan (${res.skippedCount} dilewati karena sudah terbit).`
+          : `${res.insertedCount} e-sertifikat berhasil diterbitkan!`
+      );
       router.refresh();
       setActiveTab("list");
     } finally {
@@ -332,7 +353,11 @@ export default function TemplateDetailClient({
         showError(res.error || "Gagal import sertifikat CSV.");
         return;
       }
-      success(`${res.insertedCount} e-sertifikat berhasil diterbitkan dari CSV!`);
+      success(
+        res.skippedCount > 0
+          ? `${res.insertedCount} e-sertifikat berhasil diterbitkan dari CSV (${res.skippedCount} baris dilewati).`
+          : `${res.insertedCount} e-sertifikat berhasil diterbitkan dari CSV!`
+      );
       setCsvRawText("");
       router.refresh();
       setActiveTab("list");
@@ -461,6 +486,31 @@ export default function TemplateDetailClient({
     }
   };
 
+  const handleToggleFeedbackGate = async () => {
+    const current = template.require_feedback !== false;
+    const nextVal = !current;
+    setTogglingFeedbackGate(true);
+    try {
+      const res = await updateTemplateFeedbackRequirement(template.id, nextVal);
+      if (!res.ok) {
+        showError(res.error || "Gagal mengubah aturan feedback.");
+        return;
+      }
+      setTemplate((prev) => ({
+        ...prev,
+        require_feedback: nextVal,
+      }));
+      success(
+        nextVal
+          ? "Diaktifkan (ON): Penerima wajib mengisi feedback acara terlebih dahulu sebelum mengunduh sertifikat."
+          : "Dimatikan (OFF): Feedback bersifat opsional — penerima bisa langsung mengunduh sertifikat."
+      );
+      router.refresh();
+    } finally {
+      setTogglingFeedbackGate(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -486,6 +536,33 @@ export default function TemplateDetailClient({
                 <FiUsers size={12} /> Lihat Pendaftar Agenda
               </Link>
             )}
+            <button
+              type="button"
+              disabled={togglingFeedbackGate}
+              onClick={handleToggleFeedbackGate}
+              title={
+                template.require_feedback !== false
+                  ? "Klik untuk ubah menjadi Opsional (OFF)"
+                  : "Klik untuk ubah menjadi Wajib isi feedback dulu (ON)"
+              }
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border transition-colors cursor-pointer disabled:opacity-60 ${
+                template.require_feedback !== false
+                  ? "bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100"
+                  : "bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200"
+              }`}
+            >
+              {template.require_feedback !== false ? (
+                <>
+                  <FiLock size={11} />
+                  <span>Wajib Feedback: ON</span>
+                </>
+              ) : (
+                <>
+                  <FiUnlock size={11} />
+                  <span>Feedback Opsional: OFF</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
 
@@ -522,6 +599,18 @@ export default function TemplateDetailClient({
           </button>
           <button
             type="button"
+            onClick={() => setActiveTab("feedback")}
+            className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeTab === "feedback"
+                ? "bg-primary text-white shadow-xs"
+                : "text-on-surface-variant hover:text-on-surface"
+            }`}
+          >
+            <FiMessageSquare size={14} />
+            <span>Feedback ({initialDetail.feedbacks.length})</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab("design")}
             className={`inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === "design"
@@ -541,8 +630,20 @@ export default function TemplateDetailClient({
           template={template}
           agendas={initialDetail.agendas}
           onSaved={(updated) => {
+            const agendaChanged = updated.agenda_id !== template.agenda_id;
             setTemplate(updated);
+            if (agendaChanged) {
+              setIssueMode(updated.agenda_id ? "applicants" : "manual");
+            }
+            const nextTab: ActiveTab =
+              agendaChanged && updated.agenda_id
+                ? "issue"
+                : getDefaultTemplateTab(acceptedCandidates, certificates);
+            setActiveTab(nextTab);
             router.refresh();
+            if (typeof window !== "undefined") {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }
           }}
         />
       )}
@@ -950,7 +1051,7 @@ export default function TemplateDetailClient({
                 />
               </div>
 
-              <div className="pt-2 flex justify-end">
+              <div className="pt-2 flex flex-wrap justify-end gap-2">
                 <button
                   type="submit"
                   disabled={issuing}
@@ -1188,13 +1289,14 @@ export default function TemplateDetailClient({
                         >
                           <FiEye size={13} /> Unduh / Lihat
                         </button>
-                        <Link
+                        <a
                           href={`/sertifikat/${encodeURIComponent(cert.certificate_code)}`}
                           target="_blank"
+                          rel="noopener noreferrer"
                           className="p-2 rounded-lg border border-outline-variant/40 text-on-surface-variant hover:text-primary"
                         >
                           <FiExternalLink size={13} />
-                        </Link>
+                        </a>
                         <button
                           type="button"
                           onClick={() => openEditModal(cert)}
@@ -1308,14 +1410,15 @@ export default function TemplateDetailClient({
                             >
                               <FiEye size={13} /> Unduh / Lihat
                             </button>
-                            <Link
+                            <a
                               href={`/sertifikat/${encodeURIComponent(cert.certificate_code)}`}
                               target="_blank"
+                              rel="noopener noreferrer"
                               className="p-1.5 rounded-lg border border-outline-variant/40 text-on-surface-variant hover:text-primary hover:border-primary"
                               title="Buka Halaman Verifikasi Publik"
                             >
                               <FiExternalLink size={13} />
-                            </Link>
+                            </a>
                             <button
                               type="button"
                               onClick={() => openEditModal(cert)}
@@ -1366,6 +1469,19 @@ export default function TemplateDetailClient({
             </>
           )}
         </div>
+      )}
+
+      {/* TAB 4: FEEDBACK & SARAN */}
+      {activeTab === "feedback" && (
+        <AdminFeedbackPanel
+          title={template.title}
+          agendaId={template.agenda_id}
+          templateId={template.id}
+          schemaReady={initialDetail.feedbackSchemaReady}
+          stats={initialDetail.feedbackStats}
+          feedbacks={initialDetail.feedbacks}
+          requireFeedbackFlag={template.require_feedback !== false}
+        />
       )}
 
       {/* Modal Preview & Download */}

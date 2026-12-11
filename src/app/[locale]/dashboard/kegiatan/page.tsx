@@ -11,7 +11,8 @@ export default async function StudentDashboardKegiatanPage({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
-  const { user, registrations, certificates } = await getStudentDashboardData();
+  const { user, registrations, certificates, feedbacks, feedbackSchemaReady } =
+    await getStudentDashboardData();
 
   if (!user) {
     redirect(`/masuk?next=${encodeURIComponent(`/${locale}/dashboard/kegiatan`)}`);
@@ -22,6 +23,8 @@ export default async function StudentDashboardKegiatanPage({
       userId={user.id}
       registrations={registrations}
       certificates={certificates}
+      initialFeedbacks={feedbacks}
+      feedbackSchemaReady={feedbackSchemaReady}
     />
   );
 }

@@ -11,15 +11,20 @@ import {
   FiShield,
   FiX,
   FiAlertTriangle,
+  FiZoomIn,
+  FiZoomOut,
 } from "react-icons/fi";
 import type { CertificateRecord, CertificateTemplate } from "@/types/certificate";
 import {
   certificateRecordToRenderData,
   getCertificateVerifyUrl,
   sanitizeCertificateAssetUrl,
+  stepCertificateZoom,
 } from "@/lib/certificate-utils";
 import { downloadCertificatePdf, downloadCertificatePng } from "@/lib/certificate-canvas";
 import CertificateCanvasPreview from "./CertificateCanvasPreview";
+
+const MODAL_ZOOM_STEPS = [1, 1.25, 1.75, 2.25] as const;
 
 export default function CertificatePreviewModal({
   certificate,
@@ -34,6 +39,7 @@ export default function CertificatePreviewModal({
 }) {
   const [downloadingType, setDownloadingType] = useState<"pdf" | "png" | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [zoom, setZoom] = useState<number>(1);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
@@ -48,7 +54,16 @@ export default function CertificatePreviewModal({
   const safeCustomFileHref = sanitizeCertificateAssetUrl(certificate.custom_file_url, {
     allowPdf: true,
   });
-  const verifyHref = getCertificateVerifyUrl(certificate.certificate_code, origin);
+  const verifyPathWithSeal = getCertificateVerifyUrl(
+    certificate.certificate_code,
+    "",
+    { seal: certificate.digital_seal }
+  );
+  const verifyHref = getCertificateVerifyUrl(
+    certificate.certificate_code,
+    origin,
+    { seal: certificate.digital_seal }
+  );
 
   const handleCopyVerifyLink = async () => {
     try {
@@ -61,6 +76,7 @@ export default function CertificatePreviewModal({
   };
 
   const handleDownloadPdf = async () => {
+    if (isRevoked) return;
     setDownloadingType("pdf");
     try {
       await downloadCertificatePdf(renderData);
@@ -70,6 +86,7 @@ export default function CertificatePreviewModal({
   };
 
   const handleDownloadPng = async () => {
+    if (isRevoked) return;
     setDownloadingType("png");
     try {
       await downloadCertificatePng(renderData);
@@ -105,7 +122,10 @@ export default function CertificatePreviewModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              setZoom(1);
+              onClose();
+            }}
             className="p-2 rounded-full hover:bg-surface-variant/50 text-on-surface-variant shrink-0 cursor-pointer"
             aria-label="Tutup"
           >
@@ -127,9 +147,50 @@ export default function CertificatePreviewModal({
             </div>
           )}
 
-          {/* High-res live canvas preview */}
-          <div className="max-w-3xl mx-auto">
-            <CertificateCanvasPreview data={renderData} scale={0.55} />
+          {/* High-res live canvas preview with zoom */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 max-w-3xl mx-auto">
+              <span className="text-[11px] font-bold text-on-surface-variant">
+                Pratinjau Sertifikat {zoom > 1 ? `(Zoom ${Math.round(zoom * 100)}%)` : ""}
+              </span>
+              <div className="inline-flex items-center rounded-xl border border-outline-variant/40 bg-background p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => stepCertificateZoom(z, MODAL_ZOOM_STEPS, -1))}
+                  disabled={zoom <= MODAL_ZOOM_STEPS[0]}
+                  title="Perkecil"
+                  className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary disabled:opacity-35 cursor-pointer disabled:cursor-default"
+                >
+                  <FiZoomOut size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoom(1)}
+                  title="Reset zoom ke 100%"
+                  className="px-2 py-0.5 font-mono text-on-surface hover:text-primary cursor-pointer"
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => stepCertificateZoom(z, MODAL_ZOOM_STEPS, 1))}
+                  disabled={zoom >= MODAL_ZOOM_STEPS[MODAL_ZOOM_STEPS.length - 1]}
+                  title="Perbesar"
+                  className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary disabled:opacity-35 cursor-pointer disabled:cursor-default"
+                >
+                  <FiZoomIn size={13} />
+                </button>
+              </div>
+            </div>
+
+            <div className={zoom > 1 ? "max-w-3xl mx-auto overflow-auto max-h-[58dvh] rounded-2xl border border-outline-variant/25" : "max-w-3xl mx-auto"}>
+              <div style={zoom > 1 ? { width: `${zoom * 100}%`, minWidth: "100%" } : undefined}>
+                <CertificateCanvasPreview
+                  data={renderData}
+                  scale={Math.min(1, Number((0.55 * zoom).toFixed(2)))}
+                />
+              </div>
+            </div>
           </div>
 
           {/* Info Strip */}
@@ -173,7 +234,7 @@ export default function CertificatePreviewModal({
               <span className="truncate">{copiedCode ? "Link Disalin" : "Salin Link QR"}</span>
             </button>
             <a
-              href={`/sertifikat/${encodeURIComponent(certificate.certificate_code)}`}
+              href={verifyPathWithSeal}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant/50 text-[11px] sm:text-xs font-bold text-on-surface hover:border-primary hover:text-primary transition-colors"
@@ -184,35 +245,44 @@ export default function CertificatePreviewModal({
           </div>
 
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
-            {safeCustomFileHref && (
-              <a
-                href={safeCustomFileHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="col-span-2 sm:col-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors shadow-xs"
-              >
-                <FiDownload size={14} />
-                <span>File Upload Khusus</span>
-              </a>
+            {isRevoked ? (
+              <span className="col-span-2 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                <FiAlertTriangle size={14} className="shrink-0" />
+                <span>Unduhan dinonaktifkan (Sertifikat Dicabut)</span>
+              </span>
+            ) : (
+              <>
+                {safeCustomFileHref && (
+                  <a
+                    href={safeCustomFileHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="col-span-2 sm:col-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors shadow-xs"
+                  >
+                    <FiDownload size={14} />
+                    <span>File Upload Khusus</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  disabled={downloadingType !== null}
+                  onClick={handleDownloadPng}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-surface-variant/60 hover:bg-surface-variant text-on-surface border border-outline-variant/40 text-xs font-bold transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <FiImage size={14} className="shrink-0" />
+                  <span>{downloadingType === "png" ? "PNG..." : "Download PNG"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={downloadingType !== null}
+                  onClick={handleDownloadPdf}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+                >
+                  <FiFileText size={14} className="shrink-0" />
+                  <span>{downloadingType === "pdf" ? "PDF..." : "Download PDF"}</span>
+                </button>
+              </>
             )}
-            <button
-              type="button"
-              disabled={downloadingType !== null}
-              onClick={handleDownloadPng}
-              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-surface-variant/60 hover:bg-surface-variant text-on-surface border border-outline-variant/40 text-xs font-bold transition-colors disabled:opacity-60 cursor-pointer"
-            >
-              <FiImage size={14} className="shrink-0" />
-              <span>{downloadingType === "png" ? "PNG..." : "Download PNG"}</span>
-            </button>
-            <button
-              type="button"
-              disabled={downloadingType !== null}
-              onClick={handleDownloadPdf}
-              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
-            >
-              <FiFileText size={14} className="shrink-0" />
-              <span>{downloadingType === "pdf" ? "PDF..." : "Download PDF"}</span>
-            </button>
           </div>
         </div>
       </div>

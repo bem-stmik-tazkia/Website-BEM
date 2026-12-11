@@ -11,11 +11,25 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminCertificateTemplateDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const { id } = await params;
+  const [{ id }, resolvedSearch] = await Promise.all([
+    params,
+    searchParams ?? Promise.resolve({} as Record<string, string | string[] | undefined>),
+  ]);
   const detail = await getCertificateTemplateDetail(id);
+
+  const tabParam = typeof resolvedSearch.tab === "string" ? resolvedSearch.tab : "";
+  const initialTab =
+    tabParam === "issue" ||
+    tabParam === "list" ||
+    tabParam === "feedback" ||
+    tabParam === "design"
+      ? tabParam
+      : undefined;
 
   if (!detail.schemaReady) {
     return (
@@ -32,5 +46,5 @@ export default async function AdminCertificateTemplateDetailPage({
     notFound();
   }
 
-  return <TemplateDetailClient initialDetail={detail} />;
+  return <TemplateDetailClient initialDetail={detail} initialTab={initialTab} />;
 }

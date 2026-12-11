@@ -6,10 +6,40 @@ export type CertificateDesignPreset =
 
 export type CertificateStatus = "issued" | "revoked";
 
+export type CertificateSignerMode = "qr-tte" | "image" | "none";
+
+export type CertificateQrPosition = "bottom-left" | "bottom-right" | "top-right";
+
+export type CertificateFontFamily =
+  | "classic-serif"
+  | "modern-sans"
+  | "editorial-serif"
+  | "geometric-sans"
+  | "calligraphy-name";
+
+export type CertificateLanguage = "id" | "en";
+
+export type CertificateDraggableBlockId =
+  | "header"
+  | "number"
+  | "recipient"
+  | "role"
+  | "activity"
+  | "qr"
+  | "signers";
+
+export interface CertificateBlockPosition {
+  x?: number;
+  y?: number;
+  scale?: number;
+  width?: number;
+}
+
 export interface CertificateSigner {
   name: string;
   role: string;
   signature_url?: string | null;
+  signature_mode?: CertificateSignerMode;
 }
 
 export interface CertificateLayoutConfig {
@@ -18,9 +48,27 @@ export interface CertificateLayoutConfig {
   showLogo?: boolean;
   showBorder?: boolean;
   showQr?: boolean;
+  showHeader?: boolean;
+  showNumber?: boolean;
+  showIntro?: boolean;
+  showRole?: boolean;
+  showActivityInfo?: boolean;
+  showActivityTitle?: boolean;
+  showActivityMeta?: boolean;
+  showSigners?: boolean;
+  qrPosition?: CertificateQrPosition;
+  fontFamily?: CertificateFontFamily;
+  recipientItalic?: boolean;
+  certificateLanguage?: CertificateLanguage;
   badgeText?: string;
+  institutionLabel?: string;
+  numberLabelPrefix?: string;
+  recipientIntroText?: string;
+  roleIntroText?: string;
+  contentOffsetX?: number;
   contentOffsetY?: number;
   overlayOpacity?: number;
+  positions?: Partial<Record<CertificateDraggableBlockId, CertificateBlockPosition>>;
 }
 
 export interface CertificateRenderSnapshot {
@@ -32,6 +80,7 @@ export interface CertificateRenderSnapshot {
   layout_config?: CertificateLayoutConfig;
   signers?: CertificateSigner[];
   issued_city?: string;
+  require_feedback?: boolean;
 }
 
 export interface CertificateTemplate {
@@ -49,6 +98,7 @@ export interface CertificateTemplate {
   signers: CertificateSigner[];
   issued_city: string;
   issued_date_label: string | null;
+  require_feedback?: boolean;
   created_by?: string | null;
   created_at: string;
   updated_at: string;
@@ -76,6 +126,7 @@ export interface CertificateRecord {
   status: CertificateStatus;
   revoked_reason: string | null;
   revoked_at: string | null;
+  digital_seal?: string | null;
   created_by?: string | null;
   created_at: string;
   updated_at: string;
@@ -99,6 +150,9 @@ export interface PublicCertificateVerification {
   revoked_reason?: string | null;
   revoked_at?: string | null;
   signers_summary?: Array<{ name: string; role: string }>;
+  seal_fingerprint?: string | null;
+  seal_verified?: boolean | null;
+  verified_signer?: { index: number; name: string; role: string } | null;
 }
 
 export interface CertificateCsvRow {
@@ -125,4 +179,6 @@ export interface CertificateRenderData {
   signers: CertificateSigner[];
   issued_city: string;
   verifyUrl: string;
+  status?: CertificateStatus;
+  digital_seal?: string | null;
 }

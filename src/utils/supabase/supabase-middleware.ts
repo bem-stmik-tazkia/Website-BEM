@@ -1,6 +1,9 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import { sanitizeNextPath, STUDENT_ALLOWED_NEXT_PREFIXES } from '@/utils/auth-url';
+import {
+  sanitizeNextPath,
+  STUDENT_ALLOWED_NEXT_PREFIXES,
+} from '@/utils/auth-url';
 import { isRandomAdminPathActive, verifyAdminToken } from '@/lib/admin-token';
 import { ADMIN_TOKEN_REGEX } from '@/lib/admin-path';
 import { verifyBypassCookieToken } from '@/lib/bypass-token';
@@ -154,8 +157,9 @@ export async function updateSession(request: NextRequest, customSupabase?: any) 
 
     try {
       const { data: isRpcAdmin } = await supabase.rpc('is_admin');
-      if (isRpcAdmin === true && !/^\/(?:(?:id|en|ar|fr|ja)\/)?dashboard\/artikel(?:\/|$)/.test(pathname)) {
-        // Sesi admin dialihkan ke /admin jika bukan halaman artikel
+      const isDashboardArtikel = /^\/(?:(?:id|en|ar|fr|ja)\/)?dashboard\/artikel(?:\/|$)/.test(pathname);
+      if (isRpcAdmin === true && !isDashboardArtikel) {
+        // Admin hanya boleh akses /admin; alihkan jika membuka rute /dashboard mahasiswa (kecuali /dashboard/artikel)
         const url = request.nextUrl.clone();
         url.pathname = '/admin';
         return NextResponse.redirect(url);

@@ -36,6 +36,8 @@ import { SiWhatsapp } from "react-icons/si";
 import { useToast } from "@/components/ui/Toast";
 import UserAvatar from "@/components/ui/UserAvatar";
 import SlotBreakdownPanel from "@/components/agenda/SlotBreakdownPanel";
+import AgendaFeedbackSection from "@/components/feedback/AgendaFeedbackSection";
+import { isAgendaFeedbackWindowOpen } from "@/lib/feedback-utils";
 import { createClient } from "@/utils/supabase/client";
 import { isSlotRulesActive } from "@/lib/slot-quota";
 import { AgendaKegiatan } from "@/types/agenda";
@@ -80,11 +82,11 @@ function GoogleDriveFolderCard({ url, folderId }: { url: string; folderId: strin
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto shrink-0">
+        <div className="flex flex-wrap items-stretch sm:items-center gap-2.5 w-full sm:w-auto shrink-0">
           <button
             type="button"
             onClick={() => setShowPreview((prev) => !prev)}
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-outline-variant/40 hover:bg-surface-variant/40 text-xs font-bold text-on-surface transition-colors cursor-pointer"
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-outline-variant/40 hover:bg-surface-variant/40 text-xs font-bold text-on-surface transition-colors cursor-pointer whitespace-nowrap min-h-[40px]"
           >
             {showPreview ? t("hidePreview") : t("togglePreview")}
           </button>
@@ -92,9 +94,9 @@ function GoogleDriveFolderCard({ url, folderId }: { url: string; folderId: strin
             href={/^https?:\/\//i.test(url) ? url : `https://drive.google.com/drive/folders/${folderId}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-primary text-white text-xs font-bold rounded-xl hover:bg-primary/90 transition-all shadow-sm hover:shadow-md hover:scale-[1.02]"
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-primary text-white text-xs font-bold rounded-xl hover:bg-primary/90 transition-all shadow-sm hover:shadow-md whitespace-nowrap min-h-[40px]"
           >
-            <FiExternalLink size={14} /> {t("openDriveFolder")}
+            <FiExternalLink size={14} className="shrink-0" /> {t("openDriveFolder")}
           </a>
         </div>
       </div>
@@ -1526,6 +1528,14 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
               </div>
             </div>
           )}
+
+          {/* Feedback & Rating Kegiatan */}
+          <AgendaFeedbackSection
+            agendaId={agenda.id}
+            agendaTitle={agenda.title}
+            isFeedbackOpen={isAgendaFeedbackWindowOpen(rawAgenda)}
+            returnPath={`/agenda/${rawAgenda.slug || rawAgenda.id}`}
+          />
 
           {/* Social Share Bottom */}
           <div className="p-6 sm:p-8 bg-surface rounded-2xl md:rounded-3xl flex flex-col md:flex-row items-center justify-between gap-6 border border-outline-variant/30 shadow-sm relative overflow-hidden">

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, usePathname } from "next/navigation";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { FiHome, FiLogOut, FiMenu, FiChevronRight } from "react-icons/fi";
 import { createClient } from "@/utils/supabase/client";
 import AdminNotificationBell from "./AdminNotificationBell";
@@ -32,6 +32,8 @@ const PAGE_NAMES: Record<string, string> = {
 export default function AdminTopbar({ user, profile }: AdminTopbarProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const fromParam = searchParams?.get("from");
   const supabase = useMemo(() => createClient(), []);
   const [showSettings, setShowSettings] = useState(false);
   const [mobileMenuBadgeTotal, setMobileMenuBadgeTotal] = useState(0);
@@ -84,8 +86,18 @@ export default function AdminTopbar({ user, profile }: AdminTopbarProps) {
     PAGE_NAMES[pathname || ""] ||
     (pathname?.includes("/berita/")
       ? "Detail Berita"
+      : pathname?.startsWith("/admin/kegiatan/") && pathname?.endsWith("/feedback")
+      ? fromParam === "dokumentasi"
+        ? "Dokumentasi › Feedback & Saran"
+        : "Kegiatan › Feedback & Saran"
+      : pathname?.startsWith("/admin/kegiatan/") && pathname?.endsWith("/pendaftar")
+      ? fromParam === "dokumentasi"
+        ? "Dokumentasi › Pendaftar"
+        : "Pendaftar Kegiatan"
       : pathname?.startsWith("/admin/kegiatan/")
-      ? "Pendaftar Kegiatan"
+      ? "Detail Kegiatan"
+      : pathname?.startsWith("/admin/sertifikat/")
+      ? "Detail Template E-Sertifikat"
       : "Portal Admin");
 
   return (

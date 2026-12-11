@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireAdmin, getServiceRoleClient } from "@/lib/auth";
+import { attachDigitalSeals } from "@/lib/certificate-seal";
 import { cleanupUnreferencedPublicImages } from "@/lib/storage-cleanup";
 import { toPublicStorageProxyUrl } from "@/lib/storage-paths";
 import type { AgendaKegiatan, VolunteerApplication } from "@/types/agenda";
@@ -14,17 +15,25 @@ import type {
   CertificateStatus,
   CertificateTemplate,
 } from "@/types/certificate";
+import type { AdminFeedbackEntry, AgendaFeedbackAggregate } from "@/types/feedback";
+import {
+  computeFeedbackAggregateStats,
+  isMissingFeedbackSchemaError,
+  mapRawFeedbackToAdminEntry,
+} from "@/lib/feedback-utils";
 import {
   buildTemplateSnapshot,
   clampCertificateLayoutConfig,
   DEFAULT_CERTIFICATE_SIGNERS,
   extractApplicantInfoForCertificate,
   extractOwnCertificateStoragePath,
+  extractSequenceFromCertificateNumber,
   formatCertificateNumber,
   formatIndonesianLongDate,
   generateCertificateCode,
   sanitizeCertificateAssetUrl,
   sanitizeCertificateText,
+  sanitizeSignerMode,
 } from "@/lib/certificate-utils";
 
 const UUID_REGEX =
@@ -208,7 +217,7 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
       totalRevoked: certs.filter((c) => c.status === "revoked").length,
       linkedToAccountCount: certs.filter((c) => Boolean(c.user_id)).length,
     },
-    recentCertificates: certs.slice(0, 12),
+    recentCertificates: attachDigitalSeals(certs.slice(0, 12)),
   };
 }
 
@@ -229,12 +238,16 @@ export interface CertificateTemplateDetailData {
   certificates: CertificateRecord[];
   agendas: CertificateAgendaOption[];
   acceptedCandidates: AcceptedApplicantCandidate[];
+  feedbacks: AdminFeedbackEntry[];
+  feedbackStats: AgendaFeedbackAggregate;
+  feedbackSchemaReady: boolean;
 }
 
 export async function getCertificateTemplateDetail(
   templateId: string
 ): Promise<CertificateTemplateDetailData> {
   await requireAdmin();
+  const emptyStats = computeFeedbackAggregateStats([]);
   if (!UUID_REGEX.test(templateId)) {
     return {
       schemaReady: true,
@@ -242,6 +255,9 @@ export async function getCertificateTemplateDetail(
       certificates: [],
       agendas: [],
       acceptedCandidates: [],
+      feedbacks: [],
+      feedbackStats: emptyStats,
+      feedbackSchemaReady: true,
     };
   }
 
@@ -270,6 +286,9 @@ export async function getCertificateTemplateDetail(
       certificates: [],
       agendas: [],
       acceptedCandidates: [],
+      feedbacks: [],
+      feedbackStats: emptyStats,
+      feedbackSchemaReady: false,
     };
   }
 
@@ -280,17 +299,24 @@ export async function getCertificateTemplateDetail(
       certificates: [],
       agendas: [],
       acceptedCandidates: [],
+      feedbacks: [],
+      feedbackStats: emptyStats,
+      feedbackSchemaReady: true,
     };
   }
 
   const template = {
     ...(tplRes.data as CertificateTemplate),
+    require_feedback:
+      typeof (tplRes.data as CertificateTemplate).require_feedback === "boolean"
+        ? (tplRes.data as CertificateTemplate).require_feedback
+        : true,
     signers: Array.isArray(tplRes.data.signers)
       ? (tplRes.data.signers as CertificateSigner[])
       : DEFAULT_CERTIFICATE_SIGNERS,
     layout_config: (tplRes.data.layout_config || {}) as CertificateLayoutConfig,
   };
-  const certificates = (certsRes.data || []) as CertificateRecord[];
+  const certificates = attachDigitalSeals((certsRes.data || []) as CertificateRecord[]);
 
   const agendasData = (agendasRes.data || []) as Array<
     Pick<AgendaKegiatan, "id" | "title" | "type" | "date" | "location" | "form_schema">
@@ -312,6 +338,12 @@ export async function getCertificateTemplateDetail(
         .eq("agenda_id", template.agenda_id),
     ]);
 
+    const apps = (appsRes.data || []) as VolunteerApplication[];
+    const items = (itemsRes.data || []) as any[];
+    const formSchema = Array.isArray(linkedAgenda?.form_schema)
+      ? linkedAgenda.form_schema
+      : [];
+
     const issuedByAppId = new Map<string, string>();
     for (const c of certificates) {
       if (c.application_id) {
@@ -319,11 +351,21 @@ export async function getCertificateTemplateDetail(
       }
     }
 
-    const apps = (appsRes.data || []) as VolunteerApplication[];
-    const items = (itemsRes.data || []) as any[];
-    const formSchema = Array.isArray(linkedAgenda?.form_schema)
-      ? linkedAgenda.form_schema
-      : [];
+    const appIds = apps.map((a) => a.id).filter(Boolean);
+    if (appIds.length > 0) {
+      const { data: globalIssuedApps } = await service
+        .from("certificates")
+        .select("application_id, certificate_code")
+        .in("application_id", appIds);
+      for (const row of (globalIssuedApps || []) as Array<{
+        application_id: string | null;
+        certificate_code: string;
+      }>) {
+        if (row.application_id && !issuedByAppId.has(row.application_id)) {
+          issuedByAppId.set(row.application_id, row.certificate_code);
+        }
+      }
+    }
 
     acceptedCandidates = apps.map((app) => {
       const info = extractApplicantInfoForCertificate(
@@ -346,6 +388,24 @@ export async function getCertificateTemplateDetail(
     });
   }
 
+  const fbQuery = service
+    .from("agenda_feedbacks")
+    .select(
+      "id, agenda_id, template_id, certificate_id, application_id, rating, comment, suggestion, is_anonymous, reviewer_name, role_label, source, created_at, updated_at"
+    );
+
+  const fbFilterQuery = template.agenda_id
+    ? fbQuery.or(`template_id.eq.${templateId},agenda_id.eq.${template.agenda_id}`)
+    : fbQuery.eq("template_id", templateId);
+
+  const fbRes = await fbFilterQuery.order("created_at", { ascending: false });
+  const feedbackSchemaReady = !isMissingFeedbackSchemaError(fbRes.error);
+  const rawFeedbacks = feedbackSchemaReady
+    ? ((fbRes.data || []) as Parameters<typeof mapRawFeedbackToAdminEntry>[0][])
+    : [];
+  const feedbacks = rawFeedbacks.map(mapRawFeedbackToAdminEntry);
+  const feedbackStats = computeFeedbackAggregateStats(feedbacks);
+
   return {
     schemaReady: true,
     template,
@@ -359,6 +419,9 @@ export async function getCertificateTemplateDetail(
       accepted_count: 0,
     })),
     acceptedCandidates,
+    feedbacks,
+    feedbackStats,
+    feedbackSchemaReady,
   };
 }
 
@@ -377,6 +440,7 @@ export interface SaveCertificateTemplateInput {
   signers?: CertificateSigner[];
   issued_city?: string;
   issued_date_label?: string | null;
+  require_feedback?: boolean;
 }
 
 export async function saveCertificateTemplate(
@@ -410,19 +474,24 @@ export async function saveCertificateTemplate(
     for (const s of (input.signers || []).slice(0, 3)) {
       const sigName = sanitizeCertificateText(s?.name, 100);
       const sigRole = sanitizeCertificateText(s?.role, 120);
+      let safeSig: string | null = null;
       if (s?.signature_url && s.signature_url.trim() !== "") {
-        const safeSig = sanitizeCertificateAssetUrl(s.signature_url, { allowPdf: false });
+        safeSig = sanitizeCertificateAssetUrl(s.signature_url, { allowPdf: false });
         if (!safeSig) {
           return {
             ok: false,
             error: "URL gambar tanda tangan tidak valid atau diblokir demi keamanan.",
           };
         }
-        if (sigName || sigRole) {
-          cleanSigners.push({ name: sigName, role: sigRole, signature_url: safeSig });
-        }
-      } else if (sigName || sigRole) {
-        cleanSigners.push({ name: sigName, role: sigRole, signature_url: null });
+      }
+      const mode = sanitizeSignerMode(s?.signature_mode, safeSig);
+      if (sigName || sigRole) {
+        cleanSigners.push({
+          name: sigName,
+          role: sigRole,
+          signature_url: mode === "image" ? safeSig : null,
+          signature_mode: mode,
+        });
       }
     }
 
@@ -449,13 +518,31 @@ export async function saveCertificateTemplate(
       issued_date_label:
         sanitizeCertificateText(input.issued_date_label, 120) ||
         formatIndonesianLongDate(new Date()),
+      require_feedback:
+        typeof input.require_feedback === "boolean" ? input.require_feedback : true,
     };
 
     if (input.id && UUID_REGEX.test(input.id)) {
-      const { error } = await service
+      const { data: prevTpl } = await service
+        .from("certificate_templates")
+        .select("background_image_url, signers")
+        .eq("id", input.id)
+        .maybeSingle();
+
+      let { error } = await service
         .from("certificate_templates")
         .update(payload)
         .eq("id", input.id);
+
+      if (error && isMissingFeedbackSchemaError(error)) {
+        const { require_feedback: _omit, ...fallbackPayload } = payload;
+        void _omit;
+        const retry = await service
+          .from("certificate_templates")
+          .update(fallbackPayload)
+          .eq("id", input.id);
+        error = retry.error;
+      }
 
       if (error) {
         return { ok: false, error: error.message };
@@ -473,15 +560,46 @@ export async function saveCertificateTemplate(
         })
         .eq("template_id", input.id);
 
+      if (prevTpl) {
+        const nextAssetSet = new Set<string>(
+          [
+            payload.background_image_url,
+            ...cleanSigners.map((s) => s.signature_url),
+          ].filter((u): u is string => Boolean(u))
+        );
+        const oldAssets: Array<string | null | undefined> = [
+          prevTpl.background_image_url,
+          ...(Array.isArray(prevTpl.signers)
+            ? prevTpl.signers.map((s: any) => s?.signature_url)
+            : []),
+        ].filter((u): u is string => Boolean(u) && !nextAssetSet.has(u));
+
+        if (oldAssets.length > 0) {
+          after(() => cleanupUnreferencedCertificateAssets(oldAssets));
+        }
+      }
+
       revalidateCertificatePaths(input.id);
       return { ok: true, id: input.id };
     }
 
-    const { data: inserted, error } = await service
+    let { data: inserted, error } = await service
       .from("certificate_templates")
       .insert([{ ...payload, created_by: user.id }])
       .select("id")
       .single();
+
+    if (error && isMissingFeedbackSchemaError(error)) {
+      const { require_feedback: _omit, ...fallbackPayload } = payload;
+      void _omit;
+      const retry = await service
+        .from("certificate_templates")
+        .insert([{ ...fallbackPayload, created_by: user.id }])
+        .select("id")
+        .single();
+      inserted = retry.data;
+      error = retry.error;
+    }
 
     if (error || !inserted) {
       return { ok: false, error: error?.message || "Gagal membuat template sertifikat." };
@@ -491,6 +609,42 @@ export async function saveCertificateTemplate(
     return { ok: true, id: inserted.id };
   } catch (err: any) {
     return { ok: false, error: err?.message || "Terjadi kesalahan server." };
+  }
+}
+
+export async function updateTemplateFeedbackRequirement(
+  templateId: string,
+  requireFeedback: boolean
+): Promise<{ ok: boolean; require_feedback?: boolean; error?: string }> {
+  try {
+    await requireAdmin();
+    if (!UUID_REGEX.test(templateId)) {
+      return { ok: false, error: "ID template sertifikat tidak valid." };
+    }
+    const service = getServiceRoleClient();
+    const { error } = await service
+      .from("certificate_templates")
+      .update({
+        require_feedback: Boolean(requireFeedback),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", templateId);
+
+    if (error) {
+      if (isMissingFeedbackSchemaError(error)) {
+        return {
+          ok: false,
+          error:
+            "Kolom require_feedback belum aktif di database. Jalankan migrasi SQL feedback terlebih dahulu.",
+        };
+      }
+      return { ok: false, error: error.message };
+    }
+
+    revalidateCertificatePaths(templateId);
+    return { ok: true, require_feedback: Boolean(requireFeedback) };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "Gagal memperbarui pengaturan feedback." };
   }
 }
 
@@ -582,22 +736,40 @@ export async function issueCertificatesBatch({
       )
     );
 
-    const [{ data: tpl, error: tplErr }, { data: existingCerts }, globalAppCertsRes] = await Promise.all([
-      service.from("certificate_templates").select("*").eq("id", templateId).single(),
-      service
-        .from("certificates")
-        .select("id, application_id, certificate_code, certificate_number")
-        .eq("template_id", templateId),
-      candidateAppIds.length > 0
-        ? service
-            .from("certificates")
-            .select("application_id")
-            .in("application_id", candidateAppIds)
-        : Promise.resolve({ data: [] as Array<{ application_id: string | null }> }),
-    ]);
+    const [{ data: tpl, error: tplErr }, { data: existingCerts }, globalAppCertsRes, appsLookupRes] =
+      await Promise.all([
+        service.from("certificate_templates").select("*").eq("id", templateId).single(),
+        service
+          .from("certificates")
+          .select("id, application_id, certificate_code, certificate_number")
+          .eq("template_id", templateId),
+        candidateAppIds.length > 0
+          ? service
+              .from("certificates")
+              .select("application_id")
+              .in("application_id", candidateAppIds)
+          : Promise.resolve({ data: [] as Array<{ application_id: string | null }> }),
+        candidateAppIds.length > 0
+          ? service
+              .from("volunteer_applications")
+              .select("id, agenda_id, user_id")
+              .in("id", candidateAppIds)
+          : Promise.resolve({
+              data: [] as Array<{ id: string; agenda_id: string; user_id: string | null }>,
+            }),
+      ]);
 
     if (tplErr || !tpl) {
       return { ok: false, insertedCount: 0, skippedCount: 0, error: "Template sertifikat tidak ditemukan." };
+    }
+
+    const appRecordMap = new Map<string, { agenda_id: string; user_id: string | null }>();
+    for (const appRow of (appsLookupRes.data || []) as Array<{
+      id: string;
+      agenda_id: string;
+      user_id: string | null;
+    }>) {
+      appRecordMap.set(appRow.id, { agenda_id: appRow.agenda_id, user_id: appRow.user_id });
     }
 
     const existingAppIds = new Set(
@@ -609,6 +781,9 @@ export async function issueCertificatesBatch({
     const usedCodes = new Set(
       (existingCerts || []).map((c: any) => String(c.certificate_code || "").toUpperCase())
     );
+    const usedNumbers = new Set(
+      (existingCerts || []).map((c: any) => String(c.certificate_number || "").trim().toUpperCase())
+    );
 
     const snapshot = buildTemplateSnapshot(tpl as CertificateTemplate);
     const now = new Date();
@@ -617,12 +792,12 @@ export async function issueCertificatesBatch({
 
     let maxExistingSeq = (existingCerts || []).length;
     for (const cert of existingCerts || []) {
-      const m = String((cert as any).certificate_number || "").match(/^\s*(\d+)\//);
-      if (m) {
-        const parsedSeq = Number.parseInt(m[1], 10);
-        if (Number.isFinite(parsedSeq) && parsedSeq > maxExistingSeq) {
-          maxExistingSeq = parsedSeq;
-        }
+      const parsedSeq = extractSequenceFromCertificateNumber(
+        String((cert as any).certificate_number || ""),
+        tpl.number_prefix
+      );
+      if (parsedSeq !== null && parsedSeq > maxExistingSeq) {
+        maxExistingSeq = parsedSeq;
       }
     }
     let seq = maxExistingSeq + 1;
@@ -649,8 +824,26 @@ export async function issueCertificatesBatch({
         };
       }
 
-      const appId =
+      const rawAppId =
         r.application_id && UUID_REGEX.test(r.application_id) ? r.application_id : null;
+      let appId: string | null = null;
+      let resolvedUserId: string | null =
+        r.user_id && UUID_REGEX.test(r.user_id) ? r.user_id : null;
+
+      if (rawAppId) {
+        const appRow = appRecordMap.get(rawAppId);
+        if (!appRow || (tpl.agenda_id && appRow.agenda_id !== tpl.agenda_id)) {
+          return {
+            ok: false,
+            insertedCount: 0,
+            skippedCount,
+            error: `Referensi pendaftaran untuk "${cleanName}" tidak cocok dengan agenda template.`,
+          };
+        }
+        appId = rawAppId;
+        resolvedUserId = appRow.user_id || null;
+      }
+
       if (appId && existingAppIds.has(appId)) {
         skippedCount++;
         continue;
@@ -658,21 +851,35 @@ export async function issueCertificatesBatch({
 
       let code = generateCertificateCode(now);
       let guard = 0;
-      while (usedCodes.has(code) && guard < 10) {
+      while (usedCodes.has(code) && guard < 15) {
         code = generateCertificateCode(now);
         guard++;
       }
       usedCodes.add(code);
 
       const cleanCustomNum = sanitizeCertificateText(r.certificate_number, 100);
-      const certNumber =
-        cleanCustomNum ||
-        formatCertificateNumber({
-          prefix: tpl.number_prefix,
-          sequence: seq,
-          issuedDate: now,
-        });
-      seq++;
+      let certNumber: string;
+      if (cleanCustomNum) {
+        if (usedNumbers.has(cleanCustomNum.toUpperCase())) {
+          return {
+            ok: false,
+            insertedCount: 0,
+            skippedCount,
+            error: `Nomor sertifikat "${cleanCustomNum}" sudah digunakan pada template ini.`,
+          };
+        }
+        certNumber = cleanCustomNum;
+      } else {
+        do {
+          certNumber = formatCertificateNumber({
+            prefix: tpl.number_prefix,
+            sequence: seq,
+            issuedDate: now,
+          });
+          seq++;
+        } while (usedNumbers.has(certNumber.toUpperCase()));
+      }
+      usedNumbers.add(certNumber.toUpperCase());
 
       rowsToInsert.push({
         certificate_code: code,
@@ -680,7 +887,7 @@ export async function issueCertificatesBatch({
         template_id: templateId,
         agenda_id: tpl.agenda_id || null,
         application_id: appId,
-        user_id: r.user_id && UUID_REGEX.test(r.user_id) ? r.user_id : null,
+        user_id: resolvedUserId,
         recipient_name: cleanName,
         role_title: sanitizeCertificateText(r.role_title, 120) || "Peserta",
         activity_title: tpl.title,
@@ -709,6 +916,31 @@ export async function issueCertificatesBatch({
         skippedCount,
         error: "Semua penerima terpilih sudah memiliki sertifikat atau datanya kosong.",
       };
+    }
+
+    // Pastikan kode acak tidak bertabrakan lintas template sebelum insert massal
+    const candidateCodes = rowsToInsert.map((row) => String(row.certificate_code));
+    const { data: collidingCodes } = await service
+      .from("certificates")
+      .select("certificate_code")
+      .in("certificate_code", candidateCodes);
+    if (Array.isArray(collidingCodes) && collidingCodes.length > 0) {
+      const globalUsed = new Set(
+        (collidingCodes as Array<{ certificate_code?: string | null }>).map((c) =>
+          String(c.certificate_code || "").toUpperCase()
+        )
+      );
+      for (const row of rowsToInsert) {
+        let curCode = String(row.certificate_code);
+        if (!globalUsed.has(curCode)) continue;
+        let regenGuard = 0;
+        while ((globalUsed.has(curCode) || usedCodes.has(curCode)) && regenGuard < 15) {
+          curCode = generateCertificateCode(now);
+          regenGuard++;
+        }
+        row.certificate_code = curCode;
+        usedCodes.add(curCode);
+      }
     }
 
     const { error: insertErr } = await service.from("certificates").insert(rowsToInsert);

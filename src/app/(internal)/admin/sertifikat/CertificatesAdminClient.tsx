@@ -42,7 +42,11 @@ export default function CertificatesAdminClient({
   const router = useRouter();
   const { success, error: showError } = useToast();
 
-  const [templates, setTemplates] = useState(initialOverview.templates);
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set());
+  const templates = useMemo(
+    () => initialOverview.templates.filter((t) => !deletedIds.has(t.id)),
+    [initialOverview.templates, deletedIds]
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [previewCert, setPreviewCert] = useState<CertificateRecord | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -110,6 +114,10 @@ export default function CertificatesAdminClient({
         event_date_label: eventDateLabel.trim() || null,
         location: location.trim() || null,
         design_preset: designPreset,
+        layout_config:
+          designPreset === "custom-bg"
+            ? { showLogo: false, showBorder: false }
+            : undefined,
         signers: DEFAULT_CERTIFICATE_SIGNERS,
         issued_city: "Bogor",
         issued_date_label: formatIndonesianLongDate(new Date()),
@@ -139,7 +147,11 @@ export default function CertificatesAdminClient({
         showError(res.error || "Gagal menghapus template.");
         return;
       }
-      setTemplates((prev) => prev.filter((t) => t.id !== templateId));
+      setDeletedIds((prev) => {
+        const next = new Set(prev);
+        next.add(templateId);
+        return next;
+      });
       setConfirmDeleteId(null);
       success("Template sertifikat berhasil dihapus.");
       router.refresh();

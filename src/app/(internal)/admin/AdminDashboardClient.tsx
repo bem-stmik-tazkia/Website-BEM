@@ -20,6 +20,7 @@ import {
   FiCheckCircle,
   FiClock,
   FiShield,
+  FiStar,
 } from "react-icons/fi";
 import AdminDashboardCharts from "./AdminDashboardCharts";
 import AdminMonitoringSection from "./AdminMonitoringSection";
@@ -42,6 +43,8 @@ interface AdminDashboardClientProps {
   visitorData?: { name: string; Pengunjung: number }[];
   latestBerita?: { title: string; created_at: string; slug: string } | null;
   daysSinceLastBerita?: number;
+  totalFeedbackCount?: number;
+  averageFeedbackRating?: number;
 }
 
 export default function AdminDashboardClient({
@@ -57,6 +60,8 @@ export default function AdminDashboardClient({
   visitorData,
   latestBerita,
   daysSinceLastBerita = 0,
+  totalFeedbackCount = 0,
+  averageFeedbackRating = 0,
 }: AdminDashboardClientProps) {
   const [activeTab, setActiveTab] = useState<"overview" | "monitoring" | "logs">("overview");
 
@@ -99,6 +104,18 @@ export default function AdminDashboardClient({
       icon: FiShield,
       iconColor: "text-indigo-600 bg-indigo-500/10",
       accent: "hover:border-indigo-500/40",
+    },
+    {
+      title: "Evaluasi & Feedback Kegiatan",
+      desc:
+        totalFeedbackCount > 0
+          ? `Skor rata-rata ${averageFeedbackRating.toFixed(1)}/5 dari ${totalFeedbackCount} masukan LPJ`
+          : "Pantau rating, pendapat peserta, dan export Excel LPJ acara",
+      href: endedAgendaCount > 0 ? "/admin/dokumentasi" : "/admin/kegiatan",
+      icon: FiStar,
+      iconColor: "text-amber-600 bg-amber-500/10",
+      accent: "hover:border-amber-500/40",
+      badge: totalFeedbackCount > 0 ? `${averageFeedbackRating.toFixed(1)} ★ (${totalFeedbackCount})` : null,
     },
     {
       title: "Kotak Saran & Aspirasi",

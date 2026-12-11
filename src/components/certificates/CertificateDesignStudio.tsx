@@ -1,28 +1,77 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
+  FiEyeOff,
+  FiMaximize2,
+  FiMove,
   FiPlus,
+  FiRotateCcw,
   FiSave,
   FiTrash2,
   FiUpload,
+  FiX,
+  FiZoomIn,
+  FiZoomOut,
 } from "react-icons/fi";
 import type {
   CertificateDesignPreset,
+  CertificateDraggableBlockId,
+  CertificateFontFamily,
+  CertificateLanguage,
   CertificateLayoutConfig,
+  CertificateQrPosition,
   CertificateRenderData,
   CertificateSigner,
+  CertificateSignerMode,
   CertificateTemplate,
 } from "@/types/certificate";
 import {
   CERTIFICATE_DESIGN_PRESETS,
+  CERTIFICATE_FONT_OPTIONS,
   DEFAULT_CERTIFICATE_SIGNERS,
   formatCertificateNumber,
   formatIndonesianLongDate,
+  stepCertificateZoom,
 } from "@/lib/certificate-utils";
 import { saveCertificateTemplate, type CertificateAgendaOption } from "@/app/(internal)/admin/sertifikat/actions";
 import { useToast } from "@/components/ui/Toast";
 import CertificateCanvasPreview from "./CertificateCanvasPreview";
+import type { CertificateCanvasBlockBox } from "@/lib/certificate-canvas";
+
+const MONTH_PAIRS: Array<[string, string]> = [
+  ["Januari", "January"],
+  ["Februari", "February"],
+  ["Maret", "March"],
+  ["April", "April"],
+  ["Mei", "May"],
+  ["Juni", "June"],
+  ["Juli", "July"],
+  ["Agustus", "August"],
+  ["September", "September"],
+  ["Oktober", "October"],
+  ["November", "November"],
+  ["Desember", "December"],
+];
+
+function translateDateMonthNames(raw: string, targetLang: CertificateLanguage): string {
+  if (!raw.trim()) return raw;
+  let out = raw;
+  for (const [idMonth, enMonth] of MONTH_PAIRS) {
+    if (targetLang === "en") {
+      out = out.replace(new RegExp(`\\b${idMonth}\\b`, "gi"), enMonth);
+    } else {
+      out = out.replace(new RegExp(`\\b${enMonth}\\b`, "gi"), idMonth);
+    }
+  }
+  return out;
+}
+
+const DEFAULT_ID_PARAGRAPH =
+  "Atas partisipasi aktif dan kontribusinya dalam kegiatan {ACARA} yang diselenggarakan pada {TANGGAL} bertempat di {LOKASI}.";
+const DEFAULT_EN_PARAGRAPH =
+  "In recognition of their valuable participation and contribution to {ACARA} held on {TANGGAL} at {LOKASI}.";
+const ZOOM_STEPS = [1, 1.25, 1.5, 2, 2.5] as const;
 
 export default function CertificateDesignStudio({
   template,
@@ -53,19 +102,372 @@ export default function CertificateDesignStudio({
   );
   const [signers, setSigners] = useState<CertificateSigner[]>(
     template.signers && template.signers.length > 0
-      ? template.signers
+      ? template.signers.map((s) => ({
+          ...s,
+          signature_mode: s.signature_mode || (s.signature_url ? "image" : "qr-tte"),
+        }))
       : DEFAULT_CERTIFICATE_SIGNERS
   );
   const [issuedCity, setIssuedCity] = useState(template.issued_city || "Bogor");
   const [issuedDateLabel, setIssuedDateLabel] = useState(
     template.issued_date_label || formatIndonesianLongDate(new Date())
   );
+  const [requireFeedback, setRequireFeedback] = useState<boolean>(
+    template.require_feedback !== false
+  );
+  const [prevPropRequireFeedback, setPrevPropRequireFeedback] = useState(
+    template.require_feedback
+  );
+  if (template.require_feedback !== prevPropRequireFeedback) {
+    setPrevPropRequireFeedback(template.require_feedback);
+    setRequireFeedback(template.require_feedback !== false);
+  }
 
   const [sampleName, setSampleName] = useState("Nama Mahasiswa Contoh");
   const [sampleRole, setSampleRole] = useState("Panitia — Divisi Acara");
   const [uploadingBg, setUploadingBg] = useState(false);
   const [uploadingSignerIdx, setUploadingSignerIdx] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const [selectedBlockId, setSelectedBlockId] =
+    useState<CertificateDraggableBlockId | null>(null);
+  const [layoutBoxes, setLayoutBoxes] = useState<CertificateCanvasBlockBox[]>([]);
+  const [showCustomLabels, setShowCustomLabels] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState<number>(1);
+  const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
+  const [modalZoom, setModalZoom] = useState<number>(1);
+
+  useEffect(() => {
+    if (!isFullscreenPreview) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullscreenPreview(false);
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  }, [isFullscreenPreview]);
+
+  const BLOCK_LABELS: Record<CertificateDraggableBlockId, string> = {
+    header: "Header & Judul",
+    number: "Nomor Sertifikat",
+    recipient: "Nama Penerima",
+    role: "Peran / Predikat",
+    activity: "Info Acara & Keterangan",
+    qr: "QR Verifikasi",
+    signers: "Tanggal & TTD",
+  };
+
+  const selectedBox = useMemo(
+    () => layoutBoxes.find((b) => b.id === selectedBlockId) || null,
+    [layoutBoxes, selectedBlockId]
+  );
+
+  const handleBlockMove = (
+    id: CertificateDraggableBlockId,
+    x: number,
+    y: number
+  ) => {
+    setLayoutConfig((prev) => ({
+      ...prev,
+      positions: {
+        ...(prev.positions || {}),
+        [id]: {
+          ...(prev.positions?.[id] || {}),
+          x,
+          y,
+        },
+      },
+    }));
+  };
+
+  const handleBlockResizeWidth = (
+    id: CertificateDraggableBlockId,
+    widthVal: number
+  ) => {
+    setLayoutConfig((prev) => ({
+      ...prev,
+      positions: {
+        ...(prev.positions || {}),
+        [id]: {
+          ...(prev.positions?.[id] || {}),
+          width: widthVal,
+        },
+      },
+    }));
+  };
+
+  const handleSelectedBlockScale = (scaleVal: number) => {
+    if (!selectedBlockId) return;
+    setLayoutConfig((prev) => ({
+      ...prev,
+      positions: {
+        ...(prev.positions || {}),
+        [selectedBlockId]: {
+          ...(prev.positions?.[selectedBlockId] || {}),
+          scale: scaleVal,
+        },
+      },
+    }));
+  };
+
+  const handleResetBlockPosition = (id: CertificateDraggableBlockId) => {
+    setLayoutConfig((prev) => {
+      if (!prev.positions) return prev;
+      const nextPos = { ...prev.positions };
+      delete nextPos[id];
+      return {
+        ...prev,
+        positions: Object.keys(nextPos).length > 0 ? nextPos : undefined,
+      };
+    });
+  };
+
+  const handleResetAllPositions = () => {
+    setLayoutConfig((prev) => ({
+      ...prev,
+      contentOffsetX: 0,
+      contentOffsetY: 0,
+      positions: undefined,
+    }));
+    setSelectedBlockId(null);
+  };
+
+  const handleHideBlock = (id: CertificateDraggableBlockId) => {
+    if (id === "recipient") return;
+    setLayoutConfig((prev) => {
+      const next = { ...prev };
+      if (id === "header") {
+        next.showHeader = false;
+        next.showLogo = false;
+      } else if (id === "number") {
+        next.showNumber = false;
+      } else if (id === "role") {
+        next.showRole = false;
+      } else if (id === "activity") {
+        next.showActivityInfo = false;
+      } else if (id === "qr") {
+        next.showQr = false;
+      } else if (id === "signers") {
+        next.showSigners = false;
+      }
+      return next;
+    });
+    setSelectedBlockId(null);
+  };
+
+  const applyFullCertificateLanguage = (lang: CertificateLanguage) => {
+    if (lang === "en") {
+      if (!subtitle.trim() || subtitle.trim().toUpperCase() === "SERTIFIKAT PENGHARGAAN") {
+        setSubtitle("CERTIFICATE OF APPRECIATION");
+      }
+      setEventDateLabel((prev) => translateDateMonthNames(prev, "en"));
+      setIssuedDateLabel((prev) => translateDateMonthNames(prev, "en"));
+      setDescription((prev) => {
+        const trimmed = prev.trim();
+        if (!trimmed || trimmed === DEFAULT_ID_PARAGRAPH) {
+          return DEFAULT_EN_PARAGRAPH;
+        }
+        return prev;
+      });
+      setSigners((prev) =>
+        prev.map((s) => {
+          let nextName = s.name;
+          let nextRole = s.role;
+          if (nextName === "Ketua BEM STMIK Tazkia") nextName = "President of BEM STMIK Tazkia";
+          if (nextName === "Ketua Pelaksana") nextName = "Event Chairperson";
+          if (nextRole === "Ketua Badan Eksekutif Mahasiswa") {
+            nextRole = "Student Executive Board";
+          }
+          if (nextRole === "Ketua Panitia Kegiatan") nextRole = "Head of Organizing Committee";
+          return { ...s, name: nextName, role: nextRole };
+        })
+      );
+      if (sampleName === "Nama Mahasiswa Contoh") setSampleName("Sample Student Name");
+      if (sampleRole === "Panitia — Divisi Acara") setSampleRole("Committee — Event Division");
+
+      setLayoutConfig((prev) => ({
+        ...prev,
+        certificateLanguage: "en",
+        institutionLabel:
+          prev.institutionLabel === undefined ||
+          prev.institutionLabel === "BADAN EKSEKUTIF MAHASISWA • STMIK TAZKIA"
+            ? "STUDENT EXECUTIVE BOARD • STMIK TAZKIA"
+            : prev.institutionLabel,
+        numberLabelPrefix:
+          prev.numberLabelPrefix === undefined || prev.numberLabelPrefix === "Nomor:"
+            ? "No:"
+            : prev.numberLabelPrefix,
+        recipientIntroText:
+          prev.recipientIntroText === undefined ||
+          prev.recipientIntroText === "Dengan bangga diberikan kepada:"
+            ? "THIS CERTIFICATE IS PROUDLY PRESENTED TO:"
+            : prev.recipientIntroText,
+        roleIntroText:
+          prev.roleIntroText === undefined ||
+          prev.roleIntroText === "Atas partisipasi dan kontribusinya sebagai:"
+            ? "In recognition of active participation and contribution as:"
+            : prev.roleIntroText,
+      }));
+    } else {
+      if (
+        !subtitle.trim() ||
+        subtitle.trim().toUpperCase() === "CERTIFICATE OF APPRECIATION"
+      ) {
+        setSubtitle("SERTIFIKAT PENGHARGAAN");
+      }
+      setEventDateLabel((prev) => translateDateMonthNames(prev, "id"));
+      setIssuedDateLabel((prev) => translateDateMonthNames(prev, "id"));
+      setDescription((prev) => {
+        const trimmed = prev.trim();
+        if (!trimmed || trimmed === DEFAULT_EN_PARAGRAPH) {
+          return DEFAULT_ID_PARAGRAPH;
+        }
+        return prev;
+      });
+      setSigners((prev) =>
+        prev.map((s) => {
+          let nextName = s.name;
+          let nextRole = s.role;
+          if (nextName === "President of BEM STMIK Tazkia") nextName = "Ketua BEM STMIK Tazkia";
+          if (nextName === "Event Chairperson") nextName = "Ketua Pelaksana";
+          if (nextRole === "Student Executive Board") {
+            nextRole = "Ketua Badan Eksekutif Mahasiswa";
+          }
+          if (nextRole === "Head of Organizing Committee") nextRole = "Ketua Panitia Kegiatan";
+          return { ...s, name: nextName, role: nextRole };
+        })
+      );
+      if (sampleName === "Sample Student Name") setSampleName("Nama Mahasiswa Contoh");
+      if (sampleRole === "Committee — Event Division") setSampleRole("Panitia — Divisi Acara");
+
+      setLayoutConfig((prev) => ({
+        ...prev,
+        certificateLanguage: "id",
+        institutionLabel:
+          prev.institutionLabel === undefined ||
+          prev.institutionLabel === "STUDENT EXECUTIVE BOARD • STMIK TAZKIA"
+            ? "BADAN EKSEKUTIF MAHASISWA • STMIK TAZKIA"
+            : prev.institutionLabel,
+        numberLabelPrefix:
+          prev.numberLabelPrefix === undefined || prev.numberLabelPrefix === "No:"
+            ? "Nomor:"
+            : prev.numberLabelPrefix,
+        recipientIntroText:
+          prev.recipientIntroText === undefined ||
+          prev.recipientIntroText === "THIS CERTIFICATE IS PROUDLY PRESENTED TO:"
+            ? "Dengan bangga diberikan kepada:"
+            : prev.recipientIntroText,
+        roleIntroText:
+          prev.roleIntroText === undefined ||
+          prev.roleIntroText === "In recognition of active participation and contribution as:"
+            ? "Atas partisipasi dan kontribusinya sebagai:"
+            : prev.roleIntroText,
+      }));
+    }
+  };
+
+  const isParagraphOnlyActive =
+    layoutConfig.showActivityInfo !== false &&
+    layoutConfig.showActivityTitle === false &&
+    layoutConfig.showActivityMeta === false;
+
+  const toggleParagraphOnlyMode = () => {
+    setLayoutConfig((prev) => {
+      const currentlyParagraphOnly =
+        prev.showActivityInfo !== false &&
+        prev.showActivityTitle === false &&
+        prev.showActivityMeta === false;
+      if (currentlyParagraphOnly) {
+        return {
+          ...prev,
+          showActivityInfo: true,
+          showActivityTitle: true,
+          showActivityMeta: true,
+        };
+      }
+      return {
+        ...prev,
+        showActivityInfo: true,
+        showActivityTitle: false,
+        showActivityMeta: false,
+      };
+    });
+  };
+
+  const handleSelectPreset = (presetId: CertificateDesignPreset) => {
+    setDesignPreset(presetId);
+    if (presetId === "custom-bg") {
+      setLayoutConfig((prev) => ({
+        ...prev,
+        showLogo: false,
+        showBorder: false,
+      }));
+    } else {
+      setLayoutConfig((prev) => ({
+        ...prev,
+        showLogo: true,
+        showBorder: true,
+        contentOffsetX: 0,
+        positions: undefined,
+      }));
+    }
+  };
+
+  const applyCustomBgQuickLayout = (
+    mode: "standard" | "sidebar-left" | "dynamic-only"
+  ) => {
+    if (mode === "standard") {
+      setLayoutConfig((prev) => ({
+        ...prev,
+        showLogo: false,
+        showBorder: false,
+        showQr: true,
+        showHeader: true,
+        showNumber: true,
+        showIntro: true,
+        showRole: true,
+        showActivityInfo: true,
+        showActivityTitle: true,
+        showSigners: true,
+        qrPosition: "bottom-left",
+        contentOffsetX: 0,
+        contentOffsetY: 0,
+        positions: undefined,
+      }));
+    } else if (mode === "sidebar-left") {
+      setLayoutConfig((prev) => ({
+        ...prev,
+        showLogo: false,
+        showBorder: false,
+        showQr: true,
+        showHeader: true,
+        showNumber: true,
+        showIntro: true,
+        showRole: true,
+        showActivityInfo: true,
+        showActivityTitle: true,
+        showSigners: true,
+        qrPosition: "bottom-right",
+        contentOffsetX: 340,
+        contentOffsetY: 0,
+        positions: undefined,
+      }));
+    } else {
+      setLayoutConfig((prev) => ({
+        ...prev,
+        showLogo: false,
+        showBorder: false,
+        showQr: true,
+        showHeader: false,
+        showNumber: true,
+        showIntro: false,
+        showRole: true,
+        showActivityInfo: false,
+        showSigners: false,
+        qrPosition: "bottom-right",
+        contentOffsetY: 0,
+        positions: undefined,
+      }));
+    }
+  };
 
   const previewData = useMemo<CertificateRenderData>(
     () => ({
@@ -84,10 +486,11 @@ export default function CertificateDesignStudio({
       layout_config: layoutConfig,
       signers,
       issued_city: issuedCity || "Bogor",
+      digital_seal: "A1B2-C3D4-E5F6-7890",
       verifyUrl:
         typeof window !== "undefined"
-          ? `${window.location.origin}/sertifikat/TZK-2026-SAMPLE88`
-          : "https://bem.stmik.tazkia.ac.id/sertifikat/TZK-2026-SAMPLE88",
+          ? `${window.location.origin}/sertifikat/TZK-2026-SAMPLE88?sig=A1B2-C3D4-E5F6-7890`
+          : "https://bem.stmik.tazkia.ac.id/sertifikat/TZK-2026-SAMPLE88?sig=A1B2-C3D4-E5F6-7890",
     }),
     [
       numberPrefix,
@@ -134,7 +537,7 @@ export default function CertificateDesignStudio({
       const url = await uploadCertificateAsset(file, "background");
       if (url) {
         setBackgroundImageUrl(url);
-        setDesignPreset("custom-bg");
+        handleSelectPreset("custom-bg");
         success("Background template berhasil diunggah!");
       }
     } catch (err: any) {
@@ -156,7 +559,9 @@ export default function CertificateDesignStudio({
       const url = await uploadCertificateAsset(file, "signature");
       if (url) {
         setSigners((prev) =>
-          prev.map((s, i) => (i === idx ? { ...s, signature_url: url } : s))
+          prev.map((s, i) =>
+            i === idx ? { ...s, signature_url: url, signature_mode: "image" } : s
+          )
         );
         success("Gambar tanda tangan berhasil diunggah!");
       }
@@ -186,6 +591,7 @@ export default function CertificateDesignStudio({
         signers,
         issued_city: issuedCity,
         issued_date_label: issuedDateLabel,
+        require_feedback: requireFeedback,
       });
 
       if (!res.ok) {
@@ -208,6 +614,7 @@ export default function CertificateDesignStudio({
         signers,
         issued_city: issuedCity,
         issued_date_label: issuedDateLabel || null,
+        require_feedback: requireFeedback,
       });
       success("Desain & pengaturan sertifikat berhasil disimpan dan disinkronkan!");
     } finally {
@@ -223,9 +630,35 @@ export default function CertificateDesignStudio({
         className="order-2 xl:order-1 xl:col-span-6 bg-surface border border-outline-variant/30 rounded-2xl p-4 sm:p-5 space-y-5 shadow-sm min-w-0"
       >
         <div className="space-y-4">
-          <h3 className="text-sm font-extrabold uppercase tracking-wider text-primary border-b border-outline-variant/25 pb-2">
-            1. Informasi Acara &amp; Penomoran
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/25 pb-2">
+            <h3 className="text-sm font-extrabold uppercase tracking-wider text-primary">
+              1. Informasi Acara &amp; Penomoran
+            </h3>
+            <div className="inline-flex items-center rounded-xl border border-outline-variant/40 bg-background p-0.5 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => applyFullCertificateLanguage("id")}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  (layoutConfig.certificateLanguage || "id") === "id"
+                    ? "bg-primary text-white shadow-2xs"
+                    : "text-on-surface-variant hover:text-on-surface"
+                }`}
+              >
+                🇮🇩 Semua Indonesia
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFullCertificateLanguage("en")}
+                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  layoutConfig.certificateLanguage === "en"
+                    ? "bg-primary text-white shadow-2xs"
+                    : "text-on-surface-variant hover:text-on-surface"
+                }`}
+              >
+                🇬🇧 All English
+              </button>
+            </div>
+          </div>
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-on-surface">
@@ -327,17 +760,164 @@ export default function CertificateDesignStudio({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-on-surface">
-              Keterangan Tambahan (Opsional, 1-2 kalimat)
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-bold text-on-surface">
+                Paragraf / Keterangan Sertifikat (hingga 8 baris)
+              </label>
+              <button
+                type="button"
+                onClick={toggleParagraphOnlyMode}
+                className={`px-2.5 py-1 rounded-lg border text-[10px] font-bold transition-colors cursor-pointer ${
+                  isParagraphOnlyActive
+                    ? "bg-primary text-white border-primary"
+                    : "bg-surface border-outline-variant/40 text-on-surface hover:border-primary"
+                }`}
+              >
+                {isParagraphOnlyActive
+                  ? "✓ Hanya Paragraf (Tanpa Judul & Tanggal)"
+                  : "Buat Paragraf Saja"}
+              </button>
+            </div>
             <textarea
-              rows={2}
+              rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Contoh: Yang diselenggarakan oleh Badan Eksekutif Mahasiswa STMIK Tazkia Bogor."
+              placeholder="Contoh: Atas partisipasi aktif dalam {ACARA} yang diselenggarakan pada {TANGGAL} di {LOKASI}."
               className="w-full bg-background border border-outline-variant/50 rounded-xl px-3.5 py-2 text-xs outline-none focus:border-primary"
             />
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-on-surface-variant">
+              <span>Sisipkan variabel otomatis:</span>
+              {["{ACARA}", "{TANGGAL}", "{LOKASI}", "{PERAN}"].map((token) => (
+                <button
+                  key={token}
+                  type="button"
+                  onClick={() =>
+                    setDescription((prev) => (prev ? `${prev.trimEnd()} ${token}` : token))
+                  }
+                  className="px-1.5 py-0.5 rounded bg-surface-variant/40 hover:bg-primary/15 font-mono font-bold text-primary cursor-pointer"
+                >
+                  {token}
+                </button>
+              ))}
+            </div>
           </div>
+
+          {/* Kustomisasi Teks Pengantar & Label Sertifikat */}
+          <div className="rounded-xl border border-outline-variant/30 bg-surface-variant/10 p-3 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => setShowCustomLabels((v) => !v)}
+              className="w-full flex items-center justify-between text-xs font-bold text-on-surface cursor-pointer"
+            >
+              <span>Ubah Teks Lembaga, Pengantar &amp; Bahasa Label</span>
+              <span className="text-[11px] text-primary">
+                {showCustomLabels ? "Tutup" : "Atur Teks"}
+              </span>
+            </button>
+            {showCustomLabels && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-on-surface-variant">
+                    Header Lembaga (Kosongkan jika tidak perlu)
+                  </label>
+                  <input
+                    type="text"
+                    value={
+                      layoutConfig.institutionLabel !== undefined
+                        ? layoutConfig.institutionLabel
+                        : "BADAN EKSEKUTIF MAHASISWA • STMIK TAZKIA"
+                    }
+                    onChange={(e) =>
+                      setLayoutConfig((prev) => ({
+                        ...prev,
+                        institutionLabel: e.target.value,
+                      }))
+                    }
+                    className="w-full bg-background border border-outline-variant/50 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-on-surface-variant">
+                    Awalan Nomor (mis. Nomor: / No.)
+                  </label>
+                  <input
+                    type="text"
+                    value={
+                      layoutConfig.numberLabelPrefix !== undefined
+                        ? layoutConfig.numberLabelPrefix
+                        : "Nomor:"
+                    }
+                    onChange={(e) =>
+                      setLayoutConfig((prev) => ({
+                        ...prev,
+                        numberLabelPrefix: e.target.value,
+                      }))
+                    }
+                    className="w-full bg-background border border-outline-variant/50 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-on-surface-variant">
+                    Teks Pengantar Penerima
+                  </label>
+                  <input
+                    type="text"
+                    value={
+                      layoutConfig.recipientIntroText !== undefined
+                        ? layoutConfig.recipientIntroText
+                        : "Dengan bangga diberikan kepada:"
+                    }
+                    onChange={(e) =>
+                      setLayoutConfig((prev) => ({
+                        ...prev,
+                        recipientIntroText: e.target.value,
+                      }))
+                    }
+                    className="w-full bg-background border border-outline-variant/50 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-on-surface-variant">
+                    Teks Pengantar Peran
+                  </label>
+                  <input
+                    type="text"
+                    value={
+                      layoutConfig.roleIntroText !== undefined
+                        ? layoutConfig.roleIntroText
+                        : "Atas partisipasi dan kontribusinya sebagai:"
+                    }
+                    onChange={(e) =>
+                      setLayoutConfig((prev) => ({
+                        ...prev,
+                        roleIntroText: e.target.value,
+                      }))
+                    }
+                    className="w-full bg-background border border-outline-variant/50 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/60 border border-amber-200/80 text-xs text-amber-950 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={requireFeedback}
+              onChange={(e) => setRequireFeedback(e.target.checked)}
+              className="mt-0.5 rounded"
+            />
+            <div>
+              <span className="font-bold block">
+                {requireFeedback
+                  ? "ON (Wajib): Isi Rating & Saran dahulu sebelum mengunduh sertifikat"
+                  : "OFF (Opsional): Bisa langsung unduh sertifikat tanpa wajib isi feedback"}
+              </span>
+              <span className="text-[11px] text-amber-900/80">
+                Saat ON, sertifikat langsung terbuka otomatis bila mahasiswa sudah mengisi feedback acara. Saat OFF, mahasiswa tetap bisa mengunduh langsung dan tombol feedback menjadi opsional.
+              </span>
+            </div>
+          </label>
         </div>
 
         {/* 2. Tema & Background Canva */}
@@ -351,7 +931,7 @@ export default function CertificateDesignStudio({
               <button
                 key={preset.id}
                 type="button"
-                onClick={() => setDesignPreset(preset.id)}
+                onClick={() => handleSelectPreset(preset.id)}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                   designPreset === preset.id
                     ? "border-primary bg-primary/5 ring-2 ring-primary/20"
@@ -373,14 +953,14 @@ export default function CertificateDesignStudio({
           </div>
 
           {designPreset === "custom-bg" && (
-            <div className="p-4 rounded-2xl bg-surface-variant/20 border border-outline-variant/30 space-y-3">
+            <div className="p-4 rounded-2xl bg-surface-variant/20 border border-outline-variant/30 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-xs font-bold text-on-surface">
                     Upload Background Desain A4 Landscape (PNG/JPG)
                   </p>
                   <p className="text-[11px] text-on-surface-variant">
-                    Disarankan rasio A4 Landscape (2480×1754 px) tanpa teks nama/nomor agar diisi otomatis sistem.
+                    Gunakan gambar latar kosong (tanpa placeholder &quot;Name&quot; / teks contoh) agar tidak bertumpuk.
                   </p>
                 </div>
                 <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-bold cursor-pointer hover:bg-primary/90">
@@ -403,6 +983,36 @@ export default function CertificateDesignStudio({
                 placeholder="Atau tempel URL gambar background..."
                 className="w-full bg-background border border-outline-variant/50 rounded-xl px-3 py-1.5 text-xs outline-none focus:border-primary"
               />
+
+              {/* Quick Layout Mode Presets for Canva */}
+              <div className="space-y-1.5 pt-1">
+                <p className="text-[11px] font-bold text-on-surface-variant">
+                  Preset Tata Letak Canva (1-Klik)
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => applyCustomBgQuickLayout("standard")}
+                    className="px-2.5 py-1.5 rounded-lg bg-surface border border-outline-variant/40 hover:border-primary text-[11px] font-bold text-on-surface cursor-pointer"
+                  >
+                    Tengah Lengkap
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyCustomBgQuickLayout("sidebar-left")}
+                    className="px-2.5 py-1.5 rounded-lg bg-surface border border-outline-variant/40 hover:border-primary text-[11px] font-bold text-on-surface cursor-pointer"
+                  >
+                    Canva Sidebar Kiri (Geser Kanan)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyCustomBgQuickLayout("dynamic-only")}
+                    className="px-2.5 py-1.5 rounded-lg bg-primary/10 border border-primary/30 hover:bg-primary/20 text-[11px] font-bold text-primary cursor-pointer"
+                  >
+                    Hanya Nama, Peran, Nomor &amp; QR
+                  </button>
+                </div>
+              </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
                 <div>
@@ -433,12 +1043,53 @@ export default function CertificateDesignStudio({
                 </div>
                 <div className="col-span-2">
                   <label className="text-[11px] font-bold text-on-surface-variant block mb-1">
-                    Geser Posisi Vertikal Teks ({layoutConfig.contentOffsetY || 0}px)
+                    Posisi QR Verifikasi
+                  </label>
+                  <select
+                    value={layoutConfig.qrPosition || "bottom-left"}
+                    onChange={(e) =>
+                      setLayoutConfig((prev) => ({
+                        ...prev,
+                        qrPosition: e.target.value as CertificateQrPosition,
+                      }))
+                    }
+                    className="w-full h-9 bg-background border border-outline-variant/50 rounded-lg px-2.5 text-xs font-semibold outline-none focus:border-primary"
+                  >
+                    <option value="bottom-left">Kiri Bawah</option>
+                    <option value="bottom-right">Kanan Bawah</option>
+                    <option value="top-right">Kanan Atas</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-on-surface-variant block mb-1">
+                    Geser Horizontal Teks ({layoutConfig.contentOffsetX || 0}px)
                   </label>
                   <input
                     type="range"
-                    min={-180}
-                    max={180}
+                    min={-550}
+                    max={550}
+                    step={10}
+                    value={layoutConfig.contentOffsetX || 0}
+                    onChange={(e) =>
+                      setLayoutConfig((prev) => ({
+                        ...prev,
+                        contentOffsetX: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-on-surface-variant block mb-1">
+                    Geser Vertikal Teks ({layoutConfig.contentOffsetY || 0}px)
+                  </label>
+                  <input
+                    type="range"
+                    min={-220}
+                    max={220}
                     step={5}
                     value={layoutConfig.contentOffsetY || 0}
                     onChange={(e) =>
@@ -452,27 +1103,31 @@ export default function CertificateDesignStudio({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-on-surface-variant block mb-1">
-                    Panel Latar Putih Transparan ({Math.round((layoutConfig.overlayOpacity || 0) * 100)}%)
-                  </label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={0.85}
-                    step={0.05}
-                    value={layoutConfig.overlayOpacity || 0}
-                    onChange={(e) =>
-                      setLayoutConfig((prev) => ({
-                        ...prev,
-                        overlayOpacity: Number(e.target.value),
-                      }))
-                    }
-                    className="w-full"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-4 text-xs font-bold">
+              <div>
+                <label className="text-[11px] font-bold text-on-surface-variant block mb-1">
+                  Panel Latar Putih Transparan ({Math.round((layoutConfig.overlayOpacity || 0) * 100)}%)
+                </label>
+                <input
+                  type="range"
+                  min={0}
+                  max={0.85}
+                  step={0.05}
+                  value={layoutConfig.overlayOpacity || 0}
+                  onChange={(e) =>
+                    setLayoutConfig((prev) => ({
+                      ...prev,
+                      overlayOpacity: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-bold text-on-surface-variant">
+                  Elemen yang Dicetak di Atas Background
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2 text-xs font-bold">
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
@@ -503,45 +1158,176 @@ export default function CertificateDesignStudio({
                     />
                     QR Verifikasi
                   </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={layoutConfig.showHeader !== false}
+                      onChange={(e) =>
+                        setLayoutConfig((prev) => ({ ...prev, showHeader: e.target.checked }))
+                      }
+                    />
+                    Header &amp; Judul
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={layoutConfig.showNumber !== false}
+                      onChange={(e) =>
+                        setLayoutConfig((prev) => ({ ...prev, showNumber: e.target.checked }))
+                      }
+                    />
+                    Nomor Sertifikat
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={layoutConfig.showIntro !== false}
+                      onChange={(e) =>
+                        setLayoutConfig((prev) => ({ ...prev, showIntro: e.target.checked }))
+                      }
+                    />
+                    Teks Pengantar
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={layoutConfig.showRole !== false}
+                      onChange={(e) =>
+                        setLayoutConfig((prev) => ({ ...prev, showRole: e.target.checked }))
+                      }
+                    />
+                    Badge Peran
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={layoutConfig.showActivityInfo !== false}
+                      onChange={(e) =>
+                        setLayoutConfig((prev) => ({
+                          ...prev,
+                          showActivityInfo: e.target.checked,
+                        }))
+                      }
+                    />
+                    Info Acara
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={layoutConfig.showActivityTitle !== false}
+                      onChange={(e) =>
+                        setLayoutConfig((prev) => ({
+                          ...prev,
+                          showActivityTitle: e.target.checked,
+                        }))
+                      }
+                    />
+                    Judul Acara Tebal
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={layoutConfig.showActivityMeta !== false}
+                      onChange={(e) =>
+                        setLayoutConfig((prev) => ({
+                          ...prev,
+                          showActivityMeta: e.target.checked,
+                        }))
+                      }
+                    />
+                    Tanggal &amp; Lokasi
+                  </label>
+                  <label className="flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={layoutConfig.showSigners !== false}
+                      onChange={(e) =>
+                        setLayoutConfig((prev) => ({ ...prev, showSigners: e.target.checked }))
+                      }
+                    />
+                    Tanggal &amp; TTD
+                  </label>
                 </div>
               </div>
             </div>
           )}
 
-          {designPreset !== "custom-bg" && (
-            <div className="rounded-xl border border-outline-variant/30 bg-surface-variant/15 p-3 flex flex-wrap items-center gap-4 text-xs font-bold">
-              <label className="flex items-center gap-1.5 cursor-pointer">
+          {/* Tipografi & Pemilihan Font (Berlaku untuk semua tema) */}
+          <div className="rounded-xl border border-outline-variant/30 bg-surface-variant/15 p-3.5 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-on-surface block">
+                  Gaya Font Sertifikat
+                </label>
+                <select
+                  value={
+                    layoutConfig.fontFamily ||
+                    (designPreset === "modern-royal" ? "modern-sans" : "classic-serif")
+                  }
+                  onChange={(e) =>
+                    setLayoutConfig((prev) => ({
+                      ...prev,
+                      fontFamily: e.target.value as CertificateFontFamily,
+                    }))
+                  }
+                  className="w-full h-9 bg-background border border-outline-variant/50 rounded-lg px-2.5 text-xs font-semibold outline-none focus:border-primary"
+                >
+                  {CERTIFICATE_FONT_OPTIONS.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-center gap-2 h-9 px-3 rounded-lg bg-surface border border-outline-variant/40 text-xs font-bold cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={layoutConfig.showLogo !== false}
+                  checked={Boolean(layoutConfig.recipientItalic)}
                   onChange={(e) =>
-                    setLayoutConfig((prev) => ({ ...prev, showLogo: e.target.checked }))
+                    setLayoutConfig((prev) => ({
+                      ...prev,
+                      recipientItalic: e.target.checked,
+                    }))
                   }
                 />
-                Logo BEM
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={layoutConfig.showBorder !== false}
-                  onChange={(e) =>
-                    setLayoutConfig((prev) => ({ ...prev, showBorder: e.target.checked }))
-                  }
-                />
-                Bingkai Garis
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={layoutConfig.showQr !== false}
-                  onChange={(e) =>
-                    setLayoutConfig((prev) => ({ ...prev, showQr: e.target.checked }))
-                  }
-                />
-                QR Verifikasi
+                <span>Nama Penerima Miring (Italic)</span>
               </label>
             </div>
-          )}
+            {designPreset !== "custom-bg" && (
+              <div className="flex flex-wrap items-center gap-4 text-xs font-bold pt-1 border-t border-outline-variant/20">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={layoutConfig.showLogo !== false}
+                    onChange={(e) =>
+                      setLayoutConfig((prev) => ({ ...prev, showLogo: e.target.checked }))
+                    }
+                  />
+                  Logo BEM
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={layoutConfig.showBorder !== false}
+                    onChange={(e) =>
+                      setLayoutConfig((prev) => ({ ...prev, showBorder: e.target.checked }))
+                    }
+                  />
+                  Bingkai Garis
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={layoutConfig.showQr !== false}
+                    onChange={(e) =>
+                      setLayoutConfig((prev) => ({ ...prev, showQr: e.target.checked }))
+                    }
+                  />
+                  QR Verifikasi
+                </label>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* 3. Penandatangan */}
@@ -554,7 +1340,10 @@ export default function CertificateDesignStudio({
               <button
                 type="button"
                 onClick={() =>
-                  setSigners((prev) => [...prev, { name: "", role: "", signature_url: null }])
+                  setSigners((prev) => [
+                    ...prev,
+                    { name: "", role: "", signature_url: null, signature_mode: "qr-tte" },
+                  ])
                 }
                 className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline cursor-pointer"
               >
@@ -564,10 +1353,13 @@ export default function CertificateDesignStudio({
           </div>
 
           <div className="space-y-2.5">
-            {signers.map((signer, idx) => (
+            {signers.map((signer, idx) => {
+              const mode: CertificateSignerMode =
+                signer.signature_mode || (signer.signature_url ? "image" : "qr-tte");
+              return (
               <div
                 key={idx}
-                className="p-3 rounded-xl bg-surface-variant/15 border border-outline-variant/25 space-y-2"
+                className="p-3 rounded-xl bg-surface-variant/15 border border-outline-variant/25 space-y-2.5"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
@@ -593,36 +1385,92 @@ export default function CertificateDesignStudio({
                     className="bg-background border border-outline-variant/50 rounded-lg px-3 py-1.5 text-xs outline-none focus:border-primary"
                   />
                 </div>
+
+                {/* Mode Tanda Tangan */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  {(
+                    [
+                      ["qr-tte", "QR TTE (Aman)"],
+                      ["image", "Gambar TTD + Cap"],
+                      ["none", "Kosong / Canva"],
+                    ] as const
+                  ).map(([mKey, mLabel]) => (
+                    <button
+                      key={mKey}
+                      type="button"
+                      onClick={() =>
+                        setSigners((prev) =>
+                          prev.map((s, i) =>
+                            i === idx
+                              ? {
+                                  ...s,
+                                  signature_mode: mKey,
+                                  signature_url: mKey === "image" ? s.signature_url : null,
+                                }
+                              : s
+                          )
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-lg font-bold border transition-colors cursor-pointer ${
+                        mode === mKey
+                          ? mKey === "qr-tte"
+                            ? "bg-emerald-600 text-white border-emerald-600"
+                            : "bg-primary text-white border-primary"
+                          : "bg-surface border-outline-variant/40 text-on-surface-variant hover:border-primary"
+                      }`}
+                    >
+                      {mLabel}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <div className="flex items-center gap-2">
-                    <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface border border-outline-variant/50 font-bold cursor-pointer hover:border-primary hover:text-primary">
-                      <FiUpload size={12} />
-                      <span>
-                        {uploadingSignerIdx === idx
-                          ? "Mengunggah..."
-                          : signer.signature_url
-                            ? "Ganti TTD PNG"
-                            : "Upload TTD Transparan"}
+                    {mode === "qr-tte" && (
+                      <span className="text-emerald-700 font-semibold">
+                        Memakai QR Pengesahan Elektronik terikat segel HMAC (tanpa file TTD mentah).
                       </span>
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={(e) => handleUploadSignerImage(idx, e)}
-                        className="hidden"
-                      />
-                    </label>
-                    {signer.signature_url && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSigners((prev) =>
-                            prev.map((s, i) => (i === idx ? { ...s, signature_url: null } : s))
-                          )
-                        }
-                        className="text-rose-600 font-bold hover:underline cursor-pointer"
-                      >
-                        Hapus TTD
-                      </button>
+                    )}
+                    {mode === "none" && (
+                      <span className="text-on-surface-variant">
+                        Hanya mencetak garis, nama &amp; jabatan pejabat.
+                      </span>
+                    )}
+                    {mode === "image" && (
+                      <>
+                        <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface border border-outline-variant/50 font-bold cursor-pointer hover:border-primary hover:text-primary">
+                          <FiUpload size={12} />
+                          <span>
+                            {uploadingSignerIdx === idx
+                              ? "Mengunggah..."
+                              : signer.signature_url
+                                ? "Ganti TTD PNG"
+                                : "Upload TTD Transparan"}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={(e) => handleUploadSignerImage(idx, e)}
+                            className="hidden"
+                          />
+                        </label>
+                        {signer.signature_url && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSigners((prev) =>
+                                prev.map((s, i) => (i === idx ? { ...s, signature_url: null } : s))
+                              )
+                            }
+                            className="text-rose-600 font-bold hover:underline cursor-pointer"
+                          >
+                            Hapus TTD
+                          </button>
+                        )}
+                        <span className="text-amber-700 font-medium">
+                          Latar putih otomatis transparan &amp; dicap kode sertifikat. Untuk keamanan penuh tanpa gambar TTD, pilih QR TTE.
+                        </span>
+                      </>
                     )}
                   </div>
                   {signers.length > 1 && (
@@ -638,7 +1486,8 @@ export default function CertificateDesignStudio({
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -659,16 +1508,169 @@ export default function CertificateDesignStudio({
         <div className="bg-surface border border-outline-variant/30 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-extrabold text-on-surface">
-                Pratinjau Langsung (A4 Landscape)
-              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-extrabold text-on-surface">
+                  Pratinjau Langsung (A4 Landscape)
+                </h3>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-extrabold">
+                  <FiMove size={11} /> Drag &amp; Drop Aktif
+                </span>
+              </div>
               <p className="text-[11px] text-on-surface-variant">
-                Otomatis menyesuaikan tema, logo BEM, nomor resmi, tanda tangan, dan QR Code.
+                Klik &amp; seret elemen langsung di atas sertifikat untuk mengatur posisi.
               </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex items-center rounded-lg border border-outline-variant/40 bg-background p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom((z) => stepCertificateZoom(z, ZOOM_STEPS, -1))}
+                  disabled={previewZoom <= ZOOM_STEPS[0]}
+                  title="Perkecil pratinjau"
+                  className="p-1.5 rounded-md text-on-surface-variant hover:text-primary disabled:opacity-35 cursor-pointer disabled:cursor-default"
+                >
+                  <FiZoomOut size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom(1)}
+                  title="Reset zoom ke 100%"
+                  className="px-2 py-0.5 font-mono text-[11px] text-on-surface hover:text-primary cursor-pointer"
+                >
+                  {Math.round(previewZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom((z) => stepCertificateZoom(z, ZOOM_STEPS, 1))}
+                  disabled={previewZoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+                  title="Perbesar pratinjau"
+                  className="p-1.5 rounded-md text-on-surface-variant hover:text-primary disabled:opacity-35 cursor-pointer disabled:cursor-default"
+                >
+                  <FiZoomIn size={12} />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalZoom(previewZoom > 1 ? previewZoom : 1);
+                  setIsFullscreenPreview(true);
+                }}
+                title="Buka editor pratinjau layar penuh"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-outline-variant/40 text-[11px] font-bold text-on-surface-variant hover:text-primary hover:border-primary cursor-pointer"
+              >
+                <FiMaximize2 size={11} /> Perbesar
+              </button>
+              {(Boolean(layoutConfig.positions && Object.keys(layoutConfig.positions).length > 0) ||
+                Boolean(layoutConfig.contentOffsetX) ||
+                Boolean(layoutConfig.contentOffsetY)) && (
+                <button
+                  type="button"
+                  onClick={handleResetAllPositions}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-outline-variant/40 text-[11px] font-bold text-on-surface-variant hover:text-primary hover:border-primary cursor-pointer"
+                >
+                  <FiRotateCcw size={11} /> Reset Posisi
+                </button>
+              )}
             </div>
           </div>
 
-          <CertificateCanvasPreview data={previewData} scale={0.5} />
+          <div className={previewZoom > 1 ? "overflow-auto max-h-[65vh] rounded-2xl" : ""}>
+            <div style={previewZoom > 1 ? { width: `${previewZoom * 100}%`, minWidth: "100%" } : undefined}>
+              <CertificateCanvasPreview
+                data={previewData}
+                scale={Math.min(1, Number((0.5 * previewZoom).toFixed(2)))}
+                interactive
+                selectedBlockId={selectedBlockId}
+                onSelectBlock={setSelectedBlockId}
+                onBlockMove={handleBlockMove}
+                onBlockResizeWidth={handleBlockResizeWidth}
+                onLayoutBoxesChange={setLayoutBoxes}
+              />
+            </div>
+          </div>
+
+          {selectedBlockId && (
+            <div className="p-3 rounded-xl bg-primary/5 border border-primary/25 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-primary truncate">
+                  Blok Terpilih: {BLOCK_LABELS[selectedBlockId]}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleResetBlockPosition(selectedBlockId)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface border border-outline-variant/40 text-[11px] font-bold text-on-surface hover:border-primary cursor-pointer"
+                  >
+                    <FiRotateCcw size={11} /> Reset Blok
+                  </button>
+                  {selectedBlockId !== "recipient" && (
+                    <button
+                      type="button"
+                      onClick={() => handleHideBlock(selectedBlockId)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                    >
+                      <FiEyeOff size={11} /> Sembunyikan
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {selectedBlockId !== "qr" && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-on-surface">Lebar Area Teks</span>
+                      <span className="font-mono text-on-surface-variant">
+                        {layoutConfig.positions?.[selectedBlockId]?.width ??
+                          selectedBox?.rawWidth ??
+                          1200}
+                        px
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={320}
+                      max={1900}
+                      step={20}
+                      value={
+                        layoutConfig.positions?.[selectedBlockId]?.width ??
+                        selectedBox?.rawWidth ??
+                        1200
+                      }
+                      onChange={(e) =>
+                        handleBlockResizeWidth(selectedBlockId, Number(e.target.value))
+                      }
+                      className="w-full"
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-on-surface">Ukuran Font / Skala</span>
+                    <span className="font-mono text-on-surface-variant">
+                      {Math.round((layoutConfig.positions?.[selectedBlockId]?.scale ?? 1) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.6}
+                    max={1.6}
+                    step={0.05}
+                    value={layoutConfig.positions?.[selectedBlockId]?.scale ?? 1}
+                    onChange={(e) => handleSelectedBlockScale(Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
+              </div>
+
+              {selectedBlockId !== "qr" && (
+                <p className="text-[10px] text-on-surface-variant">
+                  Tips: Geser slider <strong>Lebar Area Teks</strong> atau tarik titik biru di tepi kiri/kanan kotak untuk menyempitkan paragraf tanpa mengecilkan huruf.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <div>
@@ -696,6 +1698,101 @@ export default function CertificateDesignStudio({
           </div>
         </div>
       </div>
+
+      {/* Fullscreen Interactive Zoom & Drag Editor */}
+      {isFullscreenPreview && (
+        <div
+          className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-sm p-2 sm:p-5 flex flex-col"
+          onClick={() => setIsFullscreenPreview(false)}
+        >
+          <div
+            className="bg-surface w-full h-full rounded-2xl sm:rounded-3xl border border-outline-variant/30 shadow-2xl overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-outline-variant/25 bg-surface-variant/15 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm sm:text-base font-extrabold text-on-surface">
+                    Pratinjau &amp; Editor Zoom Sertifikat
+                  </h3>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-extrabold">
+                    <FiMove size={11} /> Drag &amp; Drop Aktif
+                  </span>
+                </div>
+                <p className="text-[11px] text-on-surface-variant">
+                  Gunakan zoom hingga 250% untuk mengecek detail TTD, QR, segel, serta menggeser elemen secara presisi.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center rounded-xl border border-outline-variant/40 bg-background p-0.5 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setModalZoom((z) => stepCertificateZoom(z, ZOOM_STEPS, -1))}
+                    disabled={modalZoom <= ZOOM_STEPS[0]}
+                    title="Perkecil"
+                    className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary disabled:opacity-35 cursor-pointer disabled:cursor-default"
+                  >
+                    <FiZoomOut size={14} />
+                  </button>
+                  {ZOOM_STEPS.map((z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      onClick={() => setModalZoom(z)}
+                      className={`px-2 py-1 rounded-lg font-mono text-[11px] transition-colors cursor-pointer ${
+                        Math.abs(modalZoom - z) < 0.01
+                          ? "bg-primary text-white shadow-2xs"
+                          : "text-on-surface-variant hover:text-primary"
+                      }`}
+                    >
+                      {z === 1 ? "Fit" : `${Math.round(z * 100)}%`}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setModalZoom((z) => stepCertificateZoom(z, ZOOM_STEPS, 1))}
+                    disabled={modalZoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+                    title="Perbesar"
+                    className="p-1.5 rounded-lg text-on-surface-variant hover:text-primary disabled:opacity-35 cursor-pointer disabled:cursor-default"
+                  >
+                    <FiZoomIn size={14} />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreenPreview(false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface border border-outline-variant/40 text-xs font-bold text-on-surface hover:border-primary hover:text-primary cursor-pointer"
+                >
+                  <FiX size={15} /> Tutup
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-auto p-3 sm:p-6 bg-slate-100/80">
+              <div
+                className="mx-auto transition-[width] duration-150"
+                style={{
+                  width: modalZoom === 1 ? "min(100%, 1160px)" : `${Math.round(1160 * modalZoom)}px`,
+                  minWidth: modalZoom > 1 ? `${Math.round(1160 * modalZoom)}px` : undefined,
+                }}
+              >
+                <CertificateCanvasPreview
+                  data={previewData}
+                  scale={modalZoom > 1.25 ? 1 : 0.75}
+                  interactive
+                  selectedBlockId={selectedBlockId}
+                  onSelectBlock={setSelectedBlockId}
+                  onBlockMove={handleBlockMove}
+                  onBlockResizeWidth={handleBlockResizeWidth}
+                  onLayoutBoxesChange={setLayoutBoxes}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

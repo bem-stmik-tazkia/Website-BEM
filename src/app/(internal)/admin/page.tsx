@@ -28,6 +28,7 @@ export default async function AdminDashboardPage() {
     publishedViewRes,
     agendasRes,
     visitorMonthlyRpcRes,
+    feedbackCountRes,
   ] = await Promise.all([
     // 1. Berita lengkap (ringan tanpa konten HTML) untuk total, grafik, top berita, & berita terakhir
     serviceClient
@@ -42,6 +43,8 @@ export default async function AdminDashboardPage() {
     serviceClient.from("agendas").select("id, title, date, end_date, deadline, type, created_at"),
     // 4. Agregasi kumulatif pengunjung bulanan di Postgres (fallback ke raw query bila RPC belum ada)
     serviceClient.rpc("get_monthly_site_visitor_totals", { p_months: 6 }),
+    // 5. Total feedback kegiatan (aman fallback ke 0 bila migrasi feedback belum dijalankan)
+    serviceClient.from("agenda_feedbacks").select("rating"),
   ]);
 
   const allBerita = (allBeritaRes?.data || []) as Array<{
@@ -102,6 +105,20 @@ export default async function AdminDashboardPage() {
   });
 
   const totalAgendaCount = allAgendas.length;
+
+  const feedbackRows = !feedbackCountRes?.error && Array.isArray(feedbackCountRes?.data)
+    ? (feedbackCountRes.data as Array<{ rating?: number | null }>)
+    : [];
+  const totalFeedbackCount = feedbackRows.length;
+  const averageFeedbackRating =
+    totalFeedbackCount > 0
+      ? Number(
+          (
+            feedbackRows.reduce((acc, row) => acc + Number(row.rating || 0), 0) /
+            totalFeedbackCount
+          ).toFixed(1)
+        )
+      : 0;
 
   // Build real monthly upload data for the last 6 months (Berita, Artikel, Agenda)
   const months: { name: string; year: number; monthIdx: number }[] = [];
@@ -212,6 +229,8 @@ export default async function AdminDashboardPage() {
         visitorData={visitorData}
         latestBerita={latestBerita}
         daysSinceLastBerita={daysSinceLastBerita}
+        totalFeedbackCount={totalFeedbackCount}
+        averageFeedbackRating={averageFeedbackRating}
       />
     </>
   );

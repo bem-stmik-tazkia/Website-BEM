@@ -6,6 +6,28 @@
 const A4_LANDSCAPE_WIDTH_PT = 841.89;
 const A4_LANDSCAPE_HEIGHT_PT = 595.28;
 
+export interface CertificatePdfMetadata {
+  title?: string;
+  author?: string;
+  subject?: string;
+  keywords?: string;
+  creator?: string;
+}
+
+function toPdfLiteralString(raw: string): string {
+  const ascii = raw
+    .replace(/[—–]/g, "-")
+    .replace(/[^\x20-\x7E]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 300);
+  const escaped = ascii
+    .replace(/\\/g, "\\\\")
+    .replace(/\(/g, "\\(")
+    .replace(/\)/g, "\\)");
+  return `(${escaped})`;
+}
+
 export function dataUrlToUint8Array(dataUrl: string): Uint8Array {
   const commaIdx = dataUrl.indexOf(",");
   const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
@@ -40,7 +62,8 @@ function concatBytes(chunks: Uint8Array[]): Uint8Array {
 export function buildA4LandscapePdfFromJpeg(
   jpegBytes: Uint8Array,
   pixelWidth: number,
-  pixelHeight: number
+  pixelHeight: number,
+  metadata?: CertificatePdfMetadata
 ): Uint8Array {
   if (!(jpegBytes instanceof Uint8Array) || jpegBytes.length < 4) {
     throw new Error("JPEG image bytes are empty or invalid.");
@@ -92,6 +115,21 @@ export function buildA4LandscapePdfFromJpeg(
   offsets.push(cursor);
   pushText(`5 0 obj\n<< /Length ${drawCmd.length} >>\nstream\n${drawCmd}endstream\nendobj\n`);
 
+  // Optional 6 0 obj: Info Metadata
+  let hasInfoObj = false;
+  if (metadata && (metadata.title || metadata.author || metadata.subject || metadata.keywords || metadata.creator)) {
+    const infoEntries: string[] = [];
+    if (metadata.title) infoEntries.push(`/Title ${toPdfLiteralString(metadata.title)}`);
+    if (metadata.author) infoEntries.push(`/Author ${toPdfLiteralString(metadata.author)}`);
+    if (metadata.subject) infoEntries.push(`/Subject ${toPdfLiteralString(metadata.subject)}`);
+    if (metadata.keywords) infoEntries.push(`/Keywords ${toPdfLiteralString(metadata.keywords)}`);
+    if (metadata.creator) infoEntries.push(`/Creator ${toPdfLiteralString(metadata.creator)}`);
+    infoEntries.push(`/Producer (BEM STMIK Tazkia E-Certificate)`);
+    hasInfoObj = true;
+    offsets.push(cursor);
+    pushText(`6 0 obj\n<< ${infoEntries.join(" ")} >>\nendobj\n`);
+  }
+
   // Cross-reference table
   const xrefOffset = cursor;
   pushText(`xref\n0 ${offsets.length + 1}\n`);
@@ -100,8 +138,9 @@ export function buildA4LandscapePdfFromJpeg(
     pushText(`${String(offset).padStart(10, "0")} 00000 n \n`);
   }
 
+  const infoRef = hasInfoObj ? " /Info 6 0 R" : "";
   pushText(
-    `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
+    `trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R${infoRef} >>\nstartxref\n${xrefOffset}\n%%EOF\n`
   );
 
   return concatBytes(parts);

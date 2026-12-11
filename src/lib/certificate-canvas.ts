@@ -1,14 +1,263 @@
 "use client";
 
 import QRCode from "qrcode";
-import type { CertificateRenderData } from "@/types/certificate";
+import type {
+  CertificateDesignPreset,
+  CertificateDraggableBlockId,
+  CertificateFontFamily,
+  CertificateRenderData,
+} from "@/types/certificate";
 import { buildA4LandscapePdfFromJpeg, dataUrlToUint8Array } from "./certificate-pdf";
-import { sanitizeCertificateFilename, toSameOriginStorageUrl } from "./certificate-utils";
+import {
+  resolveCertificateDescription,
+  sanitizeCertificateFilename,
+  stripWhitePaperFromRgbaPixels,
+  toSameOriginStorageUrl,
+} from "./certificate-utils";
 
 export const CERTIFICATE_CANVAS_WIDTH = 2480;
 export const CERTIFICATE_CANVAS_HEIGHT = 1754;
 
+export interface CertificateCanvasBlockBox {
+  id: CertificateDraggableBlockId;
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rawWidth: number;
+  anchorX: number;
+  anchorY: number;
+  scale: number;
+}
+
+const GOOGLE_CERT_FONTS_HREF =
+  "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,700&family=Plus+Jakarta+Sans:wght@400;600;700&family=Merriweather:ital,wght@0,400;0,700;1,700&family=Montserrat:wght@400;600;700&family=Great+Vibes&display=swap";
+
+let fontLoadPromise: Promise<void> | null = null;
+
+async function ensureCertificateFontsLoaded(fontFamily?: CertificateFontFamily): Promise<void> {
+  if (typeof document === "undefined") return;
+
+  if (!document.getElementById("bem-cert-fonts")) {
+    const link = document.createElement("link");
+    link.id = "bem-cert-fonts";
+    link.rel = "stylesheet";
+    link.href = GOOGLE_CERT_FONTS_HREF;
+    document.head.appendChild(link);
+  }
+
+  if (!fontLoadPromise && "fonts" in document) {
+    fontLoadPromise = Promise.race([
+      Promise.allSettled([
+        document.fonts.load("700 48px 'Playfair Display'"),
+        document.fonts.load("400 24px 'Plus Jakarta Sans'"),
+        document.fonts.load("700 48px 'Plus Jakarta Sans'"),
+        document.fonts.load("700 48px 'Merriweather'"),
+        document.fonts.load("700 48px 'Montserrat'"),
+        document.fonts.load("400 72px 'Great Vibes'"),
+      ]).then(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, 900)),
+    ]);
+  }
+
+  if (fontLoadPromise) {
+    await fontLoadPromise;
+  }
+
+  if ("fonts" in document && fontFamily) {
+    const faceCheck =
+      fontFamily === "calligraphy-name"
+        ? "400 64px 'Great Vibes'"
+        : fontFamily === "geometric-sans"
+          ? "700 36px 'Montserrat'"
+          : fontFamily === "editorial-serif"
+            ? "700 36px 'Merriweather'"
+            : fontFamily === "modern-sans"
+              ? "700 36px 'Plus Jakarta Sans'"
+              : "700 36px 'Playfair Display'";
+    await Promise.race([
+      document.fonts.load(faceCheck).then(() => undefined).catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, 400)),
+    ]);
+  }
+}
+
+function resolveCertificateFonts(
+  fontFamily: CertificateFontFamily | undefined,
+  preset: CertificateDesignPreset,
+  recipientItalic: boolean
+) {
+  const effective: CertificateFontFamily =
+    fontFamily || (preset === "modern-royal" ? "modern-sans" : "classic-serif");
+  const italicPrefix = recipientItalic ? "bold italic" : "bold";
+
+  switch (effective) {
+    case "modern-sans":
+      return {
+        heading: "'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif",
+        name: "'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif",
+        body: "'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif",
+        intro: "'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif",
+        nameWeight: italicPrefix,
+        isCalligraphy: false,
+      };
+    case "editorial-serif":
+      return {
+        heading: "'Merriweather', Georgia, 'Times New Roman', serif",
+        name: "'Merriweather', Georgia, 'Times New Roman', serif",
+        body: "'Merriweather', Georgia, 'Times New Roman', serif",
+        intro: "'Merriweather', Georgia, 'Times New Roman', serif",
+        nameWeight: italicPrefix,
+        isCalligraphy: false,
+      };
+    case "geometric-sans":
+      return {
+        heading: "'Montserrat', 'Segoe UI', Arial, sans-serif",
+        name: "'Montserrat', 'Segoe UI', Arial, sans-serif",
+        body: "'Montserrat', 'Segoe UI', Arial, sans-serif",
+        intro: "'Montserrat', 'Segoe UI', Arial, sans-serif",
+        nameWeight: italicPrefix,
+        isCalligraphy: false,
+      };
+    case "calligraphy-name":
+      return {
+        heading: "'Montserrat', 'Segoe UI', Arial, sans-serif",
+        name: "'Great Vibes', 'Brush Script MT', Georgia, cursive",
+        body: "'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif",
+        intro: "'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif",
+        nameWeight: "400",
+        isCalligraphy: true,
+      };
+    case "classic-serif":
+    default:
+      return {
+        heading: "'Playfair Display', Georgia, 'Times New Roman', serif",
+        name: "'Playfair Display', Georgia, 'Times New Roman', serif",
+        body: "'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif",
+        intro: "Georgia, 'Times New Roman', serif",
+        nameWeight: italicPrefix,
+        isCalligraphy: false,
+      };
+  }
+}
+
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
+const transparentSignatureCache = new WeakMap<HTMLImageElement, HTMLCanvasElement>();
+
+function getTransparentSignatureSource(
+  img: HTMLImageElement
+): HTMLImageElement | HTMLCanvasElement {
+  const cached = transparentSignatureCache.get(img);
+  if (cached) return cached;
+
+  const naturalW = img.naturalWidth || img.width;
+  const naturalH = img.naturalHeight || img.height;
+  if (!naturalW || !naturalH || typeof document === "undefined") {
+    return img;
+  }
+
+  // Cap processing dimensions so massive camera photos stay snappy in live preview
+  const maxDim = 960;
+  const ratio = Math.min(1, maxDim / Math.max(naturalW, naturalH));
+  const targetW = Math.max(1, Math.round(naturalW * ratio));
+  const targetH = Math.max(1, Math.round(naturalH * ratio));
+
+  try {
+    const offscreen = document.createElement("canvas");
+    offscreen.width = targetW;
+    offscreen.height = targetH;
+    const octx = offscreen.getContext("2d", { willReadFrequently: true });
+    if (!octx) return img;
+
+    octx.drawImage(img, 0, 0, targetW, targetH);
+    const imageData = octx.getImageData(0, 0, targetW, targetH);
+    const stripped = stripWhitePaperFromRgbaPixels(imageData.data, targetW, targetH);
+    if (stripped) {
+      octx.putImageData(imageData, 0, 0);
+      transparentSignatureCache.set(img, offscreen);
+      return offscreen;
+    }
+  } catch {
+    // Fall back cleanly if canvas pixel read is blocked by cross-origin headers
+  }
+
+  return img;
+}
+
+function drawSignedImageSecurityOverlay(
+  ctx: CanvasRenderingContext2D,
+  centerX: number,
+  drawY: number,
+  drawW: number,
+  drawH: number,
+  data: CertificateRenderData,
+  accentColor: string,
+  imageStampPrefix: string,
+  sigAnchorY: number
+) {
+  const sealShort = data.digital_seal ? data.digital_seal.slice(0, 9) : "";
+  const boxW = Math.max(180, drawW + 18);
+  const boxH = Math.max(76, drawH + 8);
+  const boxX = centerX - boxW / 2;
+  const boxY = drawY + drawH / 2 - boxH / 2;
+
+  // 1. Diagonal micro-watermark across signature strokes to deter clean rectangular cropping
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(boxX, boxY, boxW, boxH);
+  ctx.clip();
+  ctx.translate(centerX, drawY + drawH / 2);
+  ctx.rotate(-0.22);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "rgba(30, 41, 59, 0.16)";
+  ctx.font = "bold 10px monospace";
+  ctx.fillText(`BEM STMIK TAZKIA • ${data.certificate_code}`, 0, -13);
+  ctx.fillText(
+    sealShort ? `HMAC SEAL ${sealShort} • ${data.certificate_code}` : data.certificate_number,
+    0,
+    13
+  );
+  ctx.restore();
+
+  // 2. Interlocking circular electronic stamp overlapping lower-right ink area
+  ctx.save();
+  const stampX = centerX + Math.min(84, boxW * 0.34);
+  const stampY = drawY + drawH - 18;
+  ctx.translate(stampX, stampY);
+  ctx.globalAlpha = 0.42;
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(0, 0, 24, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.setLineDash([3, 2]);
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 19, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = accentColor;
+  ctx.font = "bold 8px sans-serif";
+  ctx.fillText(imageStampPrefix, 0, -5);
+  ctx.font = "bold 7px monospace";
+  ctx.fillText(sealShort ? sealShort.slice(0, 7) : data.certificate_code.slice(-6), 0, 5);
+  ctx.restore();
+
+  // 3. Verification micro-caption right above the signature underline
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.fillStyle = "rgba(15, 23, 42, 0.58)";
+  ctx.font = "bold 11px monospace";
+  const sealSuffix = sealShort ? ` • ${sealShort}` : "";
+  ctx.fillText(`${imageStampPrefix} • ${data.certificate_code}${sealSuffix}`, centerX, sigAnchorY + 10);
+  ctx.restore();
+}
 
 function loadCanvasImage(rawUrl: string | null | undefined): Promise<HTMLImageElement | null> {
   const src = toSameOriginStorageUrl(rawUrl);
@@ -21,7 +270,10 @@ function loadCanvasImage(rawUrl: string | null | undefined): Promise<HTMLImageEl
     const img = new window.Image();
     img.crossOrigin = "anonymous";
     img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
+    img.onerror = () => {
+      imageCache.delete(src);
+      resolve(null);
+    };
     img.src = src;
   });
 
@@ -35,29 +287,44 @@ function wrapLines(
   maxWidth: number,
   maxLines = 3
 ): string[] {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
-  const lines: string[] = [];
-  let current = "";
+  const paragraphs = text
+    .split(/\r?\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0) return [];
 
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (ctx.measureText(candidate).width <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) {
-        lines.push(current);
-        if (lines.length >= maxLines) break;
+  const lines: string[] = [];
+  let truncated = false;
+
+  for (const para of paragraphs) {
+    const words = para.split(/\s+/).filter(Boolean);
+    let current = "";
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        if (current) {
+          lines.push(current);
+          if (lines.length >= maxLines) {
+            truncated = true;
+            break;
+          }
+        }
+        current = word;
       }
-      current = word;
+    }
+    if (truncated) break;
+    if (current) {
+      lines.push(current);
+      if (lines.length >= maxLines) {
+        if (para !== paragraphs[paragraphs.length - 1]) truncated = true;
+        break;
+      }
     }
   }
 
-  if (current && lines.length < maxLines) {
-    lines.push(current);
-  }
-
-  if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length) {
+  if (truncated && lines.length === maxLines) {
     const last = lines[maxLines - 1];
     lines[maxLines - 1] = last.length > 3 ? `${last.slice(0, -1)}…` : `${last}…`;
   }
@@ -104,6 +371,67 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+function buildSignerQrUrl(baseVerifyUrl: string, signerIdx: number): string {
+  const fallback = "https://bem.stmik.tazkia.ac.id/sertifikat";
+  const target = baseVerifyUrl || fallback;
+  const separator = target.includes("?") ? "&" : "?";
+  return `${target}${separator}signer=${signerIdx + 1}`;
+}
+
+function drawMiniSignerTteQr(
+  ctx: CanvasRenderingContext2D,
+  signerVerifyUrl: string,
+  centerX: number,
+  topY: number,
+  borderColor: string,
+  labelColor: string,
+  captionText: string,
+  bodyFont: string
+) {
+  const boxSize = 88;
+  const x = centerX - boxSize / 2;
+  ctx.save();
+  drawRoundedRect(ctx, x, topY, boxSize, boxSize, 10);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = borderColor;
+  ctx.stroke();
+
+  try {
+    const qr = QRCode.create(signerVerifyUrl, { errorCorrectionLevel: "M" });
+    const moduleCount = qr.modules.size;
+    const pad = 8;
+    const area = boxSize - pad * 2;
+    const cell = area / moduleCount;
+    ctx.fillStyle = "#0F172A";
+    for (let r = 0; r < moduleCount; r++) {
+      for (let c = 0; c < moduleCount; c++) {
+        if (qr.modules.get(r, c)) {
+          ctx.fillRect(
+            Math.floor(x + pad + c * cell),
+            Math.floor(topY + pad + r * cell),
+            Math.ceil(cell),
+            Math.ceil(cell)
+          );
+        }
+      }
+    }
+  } catch {
+    ctx.fillStyle = "#0F172A";
+    ctx.font = "bold 14px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("TTE", centerX, topY + boxSize / 2);
+  }
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = labelColor;
+  ctx.font = `bold 11px ${bodyFont}`;
+  ctx.fillText(captionText, centerX, topY + boxSize + 15);
+  ctx.restore();
+}
+
 function drawQrCodeOnCanvas(
   ctx: CanvasRenderingContext2D,
   verifyUrl: string,
@@ -112,7 +440,8 @@ function drawQrCodeOnCanvas(
   y: number,
   cardSize: number,
   borderColor: string,
-  codeColor: string
+  codeColor: string,
+  captionText: string
 ) {
   ctx.save();
   drawRoundedRect(ctx, x, y, cardSize, cardSize + 54, 18);
@@ -154,7 +483,7 @@ function drawQrCodeOnCanvas(
   ctx.textAlign = "center";
   ctx.fillStyle = "#64748B";
   ctx.font = "bold 14px sans-serif";
-  ctx.fillText("VERIFIKASI KEASLIAN", x + cardSize / 2, y + cardSize + 14);
+  ctx.fillText(captionText, x + cardSize / 2, y + cardSize + 14);
 
   ctx.fillStyle = codeColor;
   ctx.font = "bold 19px monospace";
@@ -192,7 +521,11 @@ function drawCornerOrnament(
 
 export async function renderCertificateToCanvas(
   data: CertificateRenderData,
-  options?: { scale?: number; targetCanvas?: HTMLCanvasElement | null }
+  options?: {
+    scale?: number;
+    targetCanvas?: HTMLCanvasElement | null;
+    onLayoutBoxes?: (boxes: CertificateCanvasBlockBox[]) => void;
+  }
 ): Promise<HTMLCanvasElement> {
   const scale = options?.scale ?? 1;
   const width = Math.round(CERTIFICATE_CANVAS_WIDTH * scale);
@@ -212,7 +545,89 @@ export async function renderCertificateToCanvas(
   const showLogo = cfg.showLogo !== false;
   const showBorder = cfg.showBorder !== false;
   const showQr = cfg.showQr !== false;
+  const showHeader = cfg.showHeader !== false;
+  const showNumber = cfg.showNumber !== false;
+  const showIntro = cfg.showIntro !== false;
+  const showRole = cfg.showRole !== false;
+  const showActivityInfo = cfg.showActivityInfo !== false;
+  const showActivityTitle = cfg.showActivityTitle !== false;
+  const showActivityMeta = cfg.showActivityMeta !== false;
+  const showSigners = cfg.showSigners !== false;
+  const qrPosition = cfg.qrPosition || "bottom-left";
+  const isEnglish = cfg.certificateLanguage === "en";
+  const fonts = resolveCertificateFonts(
+    cfg.fontFamily,
+    preset,
+    Boolean(cfg.recipientItalic)
+  );
+  const offsetX = Math.max(-550, Math.min(550, Number(cfg.contentOffsetX ?? 0) || 0));
   const offsetY = Math.max(-220, Math.min(220, Number(cfg.contentOffsetY ?? 0) || 0));
+  const positions = cfg.positions || {};
+  const layoutBoxes: CertificateCanvasBlockBox[] = [];
+
+  const institutionText =
+    cfg.institutionLabel !== undefined
+      ? cfg.institutionLabel.trim()
+      : isEnglish
+        ? "STUDENT EXECUTIVE BOARD • STMIK TAZKIA"
+        : "BADAN EKSEKUTIF MAHASISWA • STMIK TAZKIA";
+  const numberPrefixText =
+    cfg.numberLabelPrefix !== undefined
+      ? cfg.numberLabelPrefix.trim()
+      : isEnglish
+        ? "No:"
+        : "Nomor:";
+  const recipientIntro =
+    cfg.recipientIntroText !== undefined
+      ? cfg.recipientIntroText.trim()
+      : isEnglish
+        ? "THIS CERTIFICATE IS PROUDLY PRESENTED TO:"
+        : "Dengan bangga diberikan kepada:";
+  const roleIntro =
+    cfg.roleIntroText !== undefined
+      ? cfg.roleIntroText.trim()
+      : isEnglish
+        ? "In recognition of active participation and contribution as:"
+        : "Atas partisipasi dan kontribusinya sebagai:";
+
+  const qrCaptionText = isEnglish ? "VERIFY AUTHENTICITY" : "VERIFIKASI KEASLIAN";
+  const tteCaptionText = isEnglish
+    ? "E-SIGNED • DIGITALLY VERIFIED"
+    : "TTE • SAH SECARA ELEKTRONIK";
+  const imageStampPrefix = isEnglish ? "VALID" : "SAH";
+
+  const getScale = (id: CertificateDraggableBlockId) =>
+    Math.max(0.55, Math.min(1.75, Number(positions[id]?.scale ?? 1) || 1));
+
+  const getCustomWidth = (id: CertificateDraggableBlockId, fallbackW: number) => {
+    const w = positions[id]?.width;
+    return w ? Math.max(320, Math.min(1920, w)) : fallbackW;
+  };
+
+  const pushBlockBox = (
+    id: CertificateDraggableBlockId,
+    label: string,
+    anchorX: number,
+    anchorY: number,
+    rawW: number,
+    rawH: number,
+    blockScale: number
+  ) => {
+    const w = rawW * blockScale;
+    const h = rawH * blockScale;
+    layoutBoxes.push({
+      id,
+      label,
+      x: anchorX - w / 2,
+      y: anchorY - h / 2,
+      width: w,
+      height: h,
+      rawWidth: Math.round(rawW),
+      anchorX,
+      anchorY,
+      scale: blockScale,
+    });
+  };
 
   const palette =
     preset === "emerald-gold"
@@ -248,7 +663,8 @@ export async function renderCertificateToCanvas(
             pillText: "#FFFFFF",
           };
 
-  const [logoImg, bgImg, ...signerImages] = await Promise.all([
+  const [, logoImg, bgImg, ...signerImages] = await Promise.all([
+    ensureCertificateFontsLoaded(cfg.fontFamily),
     showLogo || preset !== "custom-bg" ? loadCanvasImage("/images/logo2.webp") : Promise.resolve(null),
     preset === "custom-bg" && data.background_image_url
       ? loadCanvasImage(data.background_image_url)
@@ -261,6 +677,13 @@ export async function renderCertificateToCanvas(
 
   const W = CERTIFICATE_CANVAS_WIDTH;
   const H = CERTIFICATE_CANVAS_HEIGHT;
+
+  const baseCenterX = preset === "modern-royal" && !bgImg ? W / 2 + 24 : W / 2;
+  const centerX = Math.max(460, Math.min(W - 460, baseCenterX + offsetX));
+  const maxContentWidth = Math.max(
+    920,
+    Math.min(1820, (Math.min(centerX, W - centerX) - 90) * 2)
+  );
 
   // 1. Background fill
   if (bgImg) {
@@ -283,7 +706,11 @@ export async function renderCertificateToCanvas(
     const overlayAlpha = Number(cfg.overlayOpacity ?? 0);
     if (overlayAlpha > 0) {
       ctx.save();
-      drawRoundedRect(ctx, 130, 110, W - 260, H - 220, 32);
+      const panelLeft =
+        offsetX > 120 ? Math.max(130, centerX - maxContentWidth / 2 - 40) : 130;
+      const panelRight =
+        offsetX < -120 ? Math.min(W - 130, centerX + maxContentWidth / 2 + 40) : W - 130;
+      drawRoundedRect(ctx, panelLeft, 110, Math.max(400, panelRight - panelLeft), H - 220, 32);
       ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.92, Math.max(0, overlayAlpha))})`;
       ctx.fill();
       ctx.restore();
@@ -339,229 +766,570 @@ export async function renderCertificateToCanvas(
     }
   }
 
-  const centerX = preset === "modern-royal" && !bgImg ? W / 2 + 24 : W / 2;
-
-  // 3. Header Crest & Institution Name
-  let curY = 148 + offsetY * 0.4;
-  if (showLogo && logoImg) {
-    const logoSize = 96;
-    ctx.drawImage(logoImg, centerX - logoSize / 2, curY, logoSize, logoSize);
-    curY += logoSize + 24;
-  } else {
-    curY += 32;
-  }
+  // 3. Header Block (Logo + Institution + Heading)
+  let curY = showHeader ? 148 + offsetY : (showLogo && logoImg ? 200 : 480) + offsetY;
+  curY = Math.max(110, Math.min(H - 520, curY));
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = palette.primary;
-  ctx.font = "bold 26px 'Segoe UI', Arial, sans-serif";
-  ctx.fillText("BADAN EKSEKUTIF MAHASISWA • STMIK TAZKIA", centerX, curY);
-  curY += 68;
 
-  // 4. Certificate Heading
-  const titleFontFamily =
-    preset === "modern-royal" ? "'Segoe UI', Arial, sans-serif" : "Georgia, 'Times New Roman', serif";
-  const headingText = (data.subtitle || "SERTIFIKAT PENGHARGAAN").trim().toUpperCase();
-  const headingSize = fitTextFontSize(
-    ctx,
-    headingText,
-    1820,
-    (s) => `bold ${s}px ${titleFontFamily}`,
-    76,
-    44
-  );
-  ctx.fillStyle = palette.text;
-  ctx.font = `bold ${headingSize}px ${titleFontFamily}`;
-  ctx.fillText(headingText, centerX, curY);
-  curY += 54;
+  if (showHeader || (showLogo && logoImg)) {
+    const headerScale = getScale("header");
+    const hasLogo = Boolean(showLogo && logoImg);
+    const hasInst = Boolean(showHeader && institutionText);
+    const defaultHeaderW = showHeader
+      ? Math.max(640, Math.min(maxContentWidth, 1460))
+      : 160;
+    const headerRawW = getCustomWidth("header", defaultHeaderW);
+    const headingText = (
+      data.subtitle || (isEnglish ? "CERTIFICATE OF APPRECIATION" : "SERTIFIKAT PENGHARGAAN")
+    )
+      .trim()
+      .toUpperCase();
+    const headingSize = showHeader
+      ? fitTextFontSize(
+          ctx,
+          headingText,
+          Math.max(300, headerRawW - 40),
+          (s) => `bold ${s}px ${fonts.heading}`,
+          76,
+          38
+        )
+      : 44;
 
-  // Official Number
-  ctx.fillStyle = palette.muted;
-  ctx.font = "bold 27px 'Segoe UI', Arial, sans-serif";
-  ctx.fillText(`Nomor: ${data.certificate_number || "-"}`, centerX, curY);
-  curY += 54;
+    const headerRawH =
+      (hasLogo ? 120 : 0) +
+      (hasInst ? 68 : 0) +
+      (showHeader ? 72 : 0) +
+      (showHeader ? 24 : 0);
 
-  // Divider bar
-  ctx.strokeStyle = palette.accent;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(centerX - 180, curY);
-  ctx.lineTo(centerX + 180, curY);
-  ctx.stroke();
-  curY += 46;
+    const pinnedHeader = positions.header;
+    const headerAnchorX = pinnedHeader?.x ?? centerX;
+    const headerAnchorY =
+      pinnedHeader?.y ?? curY + Math.max(80, headerRawH) / 2 - 20;
 
-  // 5. Recipient Block
-  ctx.fillStyle = palette.muted;
-  ctx.font = "28px Georgia, 'Times New Roman', serif";
-  ctx.fillText("Dengan bangga diberikan kepada:", centerX, curY);
-  curY += 74;
+    ctx.save();
+    ctx.translate(headerAnchorX, headerAnchorY);
+    ctx.scale(headerScale, headerScale);
+    ctx.translate(-headerAnchorX, -headerAnchorY);
 
-  const nameText = data.recipient_name.trim() || "Nama Penerima";
-  const nameSize = fitTextFontSize(
-    ctx,
-    nameText,
-    1860,
-    (s) => `bold italic ${s}px Georgia, 'Times New Roman', serif`,
-    94,
-    50
-  );
-  ctx.fillStyle = palette.primary;
-  ctx.font = `bold italic ${nameSize}px Georgia, 'Times New Roman', serif`;
-  ctx.fillText(nameText, centerX, curY);
-  curY += 54;
+    let yPtr = headerAnchorY - headerRawH / 2 + (hasLogo ? 0 : 28);
+    if (hasLogo && logoImg) {
+      const logoSize = 96;
+      ctx.drawImage(logoImg, headerAnchorX - logoSize / 2, yPtr, logoSize, logoSize);
+      yPtr += logoSize + 28;
+    }
+    if (hasInst) {
+      const instSize = fitTextFontSize(
+        ctx,
+        institutionText,
+        Math.max(280, headerRawW - 40),
+        (s) => `bold ${s}px ${fonts.body}`,
+        26,
+        16
+      );
+      ctx.fillStyle = palette.primary;
+      ctx.font = `bold ${instSize}px ${fonts.body}`;
+      ctx.fillText(institutionText, headerAnchorX, yPtr);
+      yPtr += 64;
+    }
+    if (showHeader) {
+      ctx.fillStyle = palette.text;
+      ctx.font = `bold ${headingSize}px ${fonts.heading}`;
+      ctx.fillText(headingText, headerAnchorX, yPtr);
+      yPtr += 50;
 
-  // Underline beneath recipient name
-  ctx.strokeStyle = palette.accent;
-  ctx.lineWidth = 3.5;
-  ctx.beginPath();
-  ctx.moveTo(centerX - 420, curY);
-  ctx.lineTo(centerX + 420, curY);
-  ctx.stroke();
-  curY += 50;
+      const divHalf = Math.min(180, headerRawW * 0.32);
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(headerAnchorX - divHalf, yPtr);
+      ctx.lineTo(headerAnchorX + divHalf, yPtr);
+      ctx.stroke();
+    }
+    ctx.restore();
 
-  // 6. Role & Activity Block
-  ctx.fillStyle = palette.muted;
-  ctx.font = "27px 'Segoe UI', Arial, sans-serif";
-  ctx.fillText("Atas partisipasi dan kontribusinya sebagai:", centerX, curY);
-  curY += 54;
+    pushBlockBox(
+      "header",
+      "Header & Judul",
+      headerAnchorX,
+      headerAnchorY,
+      headerRawW,
+      Math.max(110, headerRawH),
+      headerScale
+    );
 
-  // Role Ribbon Pill
-  const roleText = (data.role_title || "Peserta").trim();
-  const roleFontSize = fitTextFontSize(
-    ctx,
-    roleText,
-    1360,
-    (s) => `bold ${s}px 'Segoe UI', Arial, sans-serif`,
-    36,
-    24
-  );
-  ctx.font = `bold ${roleFontSize}px 'Segoe UI', Arial, sans-serif`;
-  const roleMeasuredWidth = ctx.measureText(roleText).width;
-  const pillW = Math.min(1560, Math.max(360, roleMeasuredWidth + 110));
-  const pillH = 64;
-
-  drawRoundedRect(ctx, centerX - pillW / 2, curY - pillH / 2, pillW, pillH, 32);
-  ctx.fillStyle = palette.pillBg;
-  ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = palette.accent;
-  ctx.stroke();
-
-  ctx.fillStyle = palette.pillText;
-  ctx.fillText(roleText, centerX, curY + 2);
-  curY += 72;
-
-  // Activity Title (up to 2 lines)
-  ctx.fillStyle = palette.text;
-  ctx.font = "bold 42px 'Segoe UI', Arial, sans-serif";
-  const activityLines = wrapLines(ctx, data.activity_title || "Kegiatan BEM STMIK Tazkia", 1820, 2);
-  for (const line of activityLines) {
-    ctx.fillText(line, centerX, curY);
-    curY += 50;
-  }
-
-  // Date & Location metadata line
-  const metaParts = [data.activity_date_label?.trim(), data.location?.trim()].filter(Boolean);
-  if (metaParts.length > 0) {
-    ctx.fillStyle = palette.muted;
-    ctx.font = "25px 'Segoe UI', Arial, sans-serif";
-    ctx.fillText(metaParts.join("  •  "), centerX, curY + 4);
-    curY += 42;
-  }
-
-  // Optional description lines
-  if (data.description && data.description.trim()) {
-    ctx.fillStyle = palette.muted;
-    ctx.font = "24px 'Segoe UI', Arial, sans-serif";
-    const descLines = wrapLines(ctx, data.description.trim(), 1680, 2);
-    for (const line of descLines) {
-      ctx.fillText(line, centerX, curY + 6);
-      curY += 34;
+    if (pinnedHeader?.y === undefined) {
+      curY += Math.max(100, headerRawH) + 18;
     }
   }
 
-  // 7. Bottom Footer: QR Verification + City/Date + Signers
-  const qrCardX = preset === "modern-royal" && !bgImg ? 170 : 148;
-  const qrCardY = 1368;
+  // 4. Certificate Number Block
+  if (showNumber) {
+    const numScale = getScale("number");
+    const numText = numberPrefixText
+      ? `${numberPrefixText} ${data.certificate_number || "-"}`
+      : data.certificate_number || "-";
+    ctx.font = `bold 27px ${fonts.body}`;
+    const defaultNumW = Math.max(320, Math.min(maxContentWidth, ctx.measureText(numText).width + 80));
+    const numW = getCustomWidth("number", defaultNumW);
+    const numFontSize = fitTextFontSize(
+      ctx,
+      numText,
+      Math.max(240, numW - 40),
+      (s) => `bold ${s}px ${fonts.body}`,
+      27,
+      16
+    );
+    const numH = 54;
+    const pinnedNum = positions.number;
+    const numAnchorX = pinnedNum?.x ?? centerX;
+    const numAnchorY = pinnedNum?.y ?? curY + 12;
+
+    ctx.save();
+    ctx.translate(numAnchorX, numAnchorY);
+    ctx.scale(numScale, numScale);
+    ctx.translate(-numAnchorX, -numAnchorY);
+    ctx.fillStyle = palette.muted;
+    ctx.font = `bold ${numFontSize}px ${fonts.body}`;
+    ctx.fillText(numText, numAnchorX, numAnchorY);
+    ctx.restore();
+
+    pushBlockBox("number", "Nomor Sertifikat", numAnchorX, numAnchorY, numW, numH, numScale);
+    if (pinnedNum?.y === undefined) {
+      curY += 62;
+    }
+  } else if (showHeader) {
+    curY += 20;
+  }
+
+  // 5. Recipient Block (Intro + Name + Underline)
+  {
+    const recScale = getScale("recipient");
+    const hasRecIntro = Boolean(showIntro && recipientIntro);
+    const nameText = data.recipient_name.trim() || "Nama Penerima";
+    const defaultRecAreaW = maxContentWidth;
+    const recBoxW = getCustomWidth("recipient", defaultRecAreaW);
+    const maxNameSize = fonts.isCalligraphy ? 116 : 94;
+    const minNameSize = fonts.isCalligraphy ? 56 : 42;
+    const nameSize = fitTextFontSize(
+      ctx,
+      nameText,
+      Math.max(280, recBoxW - 60),
+      (s) => `${fonts.nameWeight} ${s}px ${fonts.name}`,
+      maxNameSize,
+      minNameSize
+    );
+    ctx.font = `${fonts.nameWeight} ${nameSize}px ${fonts.name}`;
+    const nameMeasuredW = ctx.measureText(nameText).width;
+    const underlineHalf = Math.min(420, recBoxW * 0.42);
+    const recW = positions.recipient?.width
+      ? recBoxW
+      : Math.max(underlineHalf * 2 + 60, Math.min(maxContentWidth, nameMeasuredW + 100));
+    const recH = (hasRecIntro ? 74 : 0) + (fonts.isCalligraphy ? 124 : 110);
+
+    const pinnedRec = positions.recipient;
+    const recAnchorX = pinnedRec?.x ?? centerX;
+    const recAnchorY = pinnedRec?.y ?? curY + recH / 2;
+
+    ctx.save();
+    ctx.translate(recAnchorX, recAnchorY);
+    ctx.scale(recScale, recScale);
+    ctx.translate(-recAnchorX, -recAnchorY);
+
+    let yPtr = recAnchorY - recH / 2 + 24;
+    if (hasRecIntro) {
+      const introSize = fitTextFontSize(
+        ctx,
+        recipientIntro,
+        Math.max(280, recW - 40),
+        (s) => `${s}px ${fonts.intro}`,
+        28,
+        16
+      );
+      ctx.fillStyle = palette.muted;
+      ctx.font = `${introSize}px ${fonts.intro}`;
+      ctx.fillText(recipientIntro, recAnchorX, yPtr);
+      yPtr += 70;
+    } else {
+      yPtr += 22;
+    }
+
+    ctx.fillStyle = palette.primary;
+    ctx.font = `${fonts.nameWeight} ${nameSize}px ${fonts.name}`;
+    ctx.fillText(nameText, recAnchorX, yPtr);
+    yPtr += fonts.isCalligraphy ? 62 : 54;
+
+    ctx.strokeStyle = palette.accent;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(recAnchorX - underlineHalf, yPtr);
+    ctx.lineTo(recAnchorX + underlineHalf, yPtr);
+    ctx.stroke();
+    ctx.restore();
+
+    pushBlockBox("recipient", "Nama Penerima", recAnchorX, recAnchorY, recW, recH, recScale);
+    if (pinnedRec?.y === undefined) {
+      curY += recH + 26;
+    }
+  }
+
+  // 6. Role Block (Intro + Role Pill)
+  if (showRole) {
+    const roleScale = getScale("role");
+    const hasRoleIntro = Boolean(showIntro && roleIntro);
+    const roleText = (data.role_title || "Peserta").trim();
+    const roleBoxW = getCustomWidth("role", maxContentWidth);
+    const roleMaxTextW = Math.min(1360, Math.max(240, roleBoxW - 140));
+    const roleFontSize = fitTextFontSize(
+      ctx,
+      roleText,
+      roleMaxTextW,
+      (s) => `bold ${s}px ${fonts.body}`,
+      36,
+      20
+    );
+    ctx.font = `bold ${roleFontSize}px ${fonts.body}`;
+    const roleMeasuredWidth = ctx.measureText(roleText).width;
+    const pillW = Math.min(roleBoxW - 20, Math.max(300, roleMeasuredWidth + 110));
+    const pillH = 64;
+    const roleW = positions.role?.width
+      ? roleBoxW
+      : Math.max(pillW + 40, hasRoleIntro ? 640 : pillW + 40);
+    const roleH = (hasRoleIntro ? 54 : 0) + pillH + 20;
+
+    const pinnedRole = positions.role;
+    const roleAnchorX = pinnedRole?.x ?? centerX;
+    const roleAnchorY = pinnedRole?.y ?? curY + roleH / 2 - 8;
+
+    ctx.save();
+    ctx.translate(roleAnchorX, roleAnchorY);
+    ctx.scale(roleScale, roleScale);
+    ctx.translate(-roleAnchorX, -roleAnchorY);
+
+    let yPtr = roleAnchorY - roleH / 2 + 18;
+    if (hasRoleIntro) {
+      const rIntroSize = fitTextFontSize(
+        ctx,
+        roleIntro,
+        Math.max(260, roleW - 40),
+        (s) => `${s}px ${fonts.body}`,
+        27,
+        16
+      );
+      ctx.fillStyle = palette.muted;
+      ctx.font = `${rIntroSize}px ${fonts.body}`;
+      ctx.fillText(roleIntro, roleAnchorX, yPtr);
+      yPtr += 54;
+    } else {
+      yPtr += pillH / 2 - 8;
+    }
+
+    drawRoundedRect(ctx, roleAnchorX - pillW / 2, yPtr - pillH / 2, pillW, pillH, 32);
+    ctx.fillStyle = palette.pillBg;
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = palette.accent;
+    ctx.stroke();
+
+    ctx.fillStyle = palette.pillText;
+    ctx.font = `bold ${roleFontSize}px ${fonts.body}`;
+    ctx.fillText(roleText, roleAnchorX, yPtr + 2);
+    ctx.restore();
+
+    pushBlockBox("role", "Peran / Predikat", roleAnchorX, roleAnchorY, roleW, roleH, roleScale);
+    if (pinnedRole?.y === undefined) {
+      curY += roleH + 18;
+    }
+  }
+
+  // 7. Activity Info & Custom Paragraph Block
+  if (showActivityInfo) {
+    const actScale = getScale("activity");
+    const actW = getCustomWidth("activity", Math.min(maxContentWidth, 1280));
+    const resolvedDesc = resolveCertificateDescription(data.description, {
+      activity_title: data.activity_title,
+      activity_date_label: data.activity_date_label,
+      location: data.location,
+      role_title: data.role_title,
+      recipient_name: data.recipient_name,
+    });
+
+    ctx.font = `bold 42px ${fonts.body}`;
+    const activityLines = showActivityTitle
+      ? wrapLines(
+          ctx,
+          data.activity_title || "Kegiatan BEM STMIK Tazkia",
+          Math.max(280, actW - 32),
+          3
+        )
+      : [];
+    const metaParts = showActivityMeta
+      ? [data.activity_date_label?.trim(), data.location?.trim()].filter(Boolean)
+      : [];
+    const metaLine = metaParts.join("  •  ");
+    ctx.font = `24px ${fonts.body}`;
+    const descLines = resolvedDesc
+      ? wrapLines(ctx, resolvedDesc, Math.max(280, actW - 32), 8)
+      : [];
+
+    const actH = Math.max(
+      64,
+      activityLines.length * 50 + (metaLine ? 42 : 0) + descLines.length * 36 + 24
+    );
+    const pinnedAct = positions.activity;
+    const actAnchorX = pinnedAct?.x ?? centerX;
+    const actAnchorY = pinnedAct?.y ?? curY + actH / 2;
+
+    if (activityLines.length > 0 || metaLine || descLines.length > 0) {
+      ctx.save();
+      ctx.translate(actAnchorX, actAnchorY);
+      ctx.scale(actScale, actScale);
+      ctx.translate(-actAnchorX, -actAnchorY);
+
+      let yPtr = actAnchorY - actH / 2 + 28;
+      if (activityLines.length > 0) {
+        ctx.fillStyle = palette.text;
+        ctx.font = `bold 42px ${fonts.body}`;
+        for (const line of activityLines) {
+          ctx.fillText(line, actAnchorX, yPtr);
+          yPtr += 50;
+        }
+      }
+      if (metaLine) {
+        const metaSize = fitTextFontSize(
+          ctx,
+          metaLine,
+          Math.max(260, actW - 32),
+          (s) => `${s}px ${fonts.body}`,
+          25,
+          16
+        );
+        ctx.fillStyle = palette.muted;
+        ctx.font = `${metaSize}px ${fonts.body}`;
+        ctx.fillText(metaLine, actAnchorX, yPtr + 2);
+        yPtr += 42;
+      }
+      if (descLines.length > 0) {
+        ctx.fillStyle = palette.muted;
+        ctx.font = `24px ${fonts.body}`;
+        for (const line of descLines) {
+          ctx.fillText(line, actAnchorX, yPtr + 4);
+          yPtr += 36;
+        }
+      }
+      ctx.restore();
+
+      const blockLabel =
+        activityLines.length === 0 && !metaLine
+          ? "Paragraf Keterangan"
+          : "Info Acara & Keterangan";
+      pushBlockBox("activity", blockLabel, actAnchorX, actAnchorY, actW, actH, actScale);
+    }
+  }
+
+  // 8. QR Verification Block
   const qrCardSize = 196;
+  const qrCardFullH = qrCardSize + 54;
+  let defaultQrX = preset === "modern-royal" && !bgImg ? 170 : 148;
+  let defaultQrY = 1368;
+  if (qrPosition === "bottom-right") {
+    defaultQrX = W - 148 - qrCardSize;
+    defaultQrY = 1368;
+  } else if (qrPosition === "top-right") {
+    defaultQrX = W - 148 - qrCardSize;
+    defaultQrY = 126;
+  }
+
+  const pinnedQr = positions.qr;
+  const qrScale = getScale("qr");
+  const qrAnchorX = pinnedQr?.x ?? defaultQrX + qrCardSize / 2;
+  const qrAnchorY = pinnedQr?.y ?? defaultQrY + qrCardFullH / 2;
 
   if (showQr) {
+    ctx.save();
+    ctx.translate(qrAnchorX, qrAnchorY);
+    ctx.scale(qrScale, qrScale);
+    ctx.translate(-qrAnchorX, -qrAnchorY);
     drawQrCodeOnCanvas(
       ctx,
       data.verifyUrl,
       data.certificate_code,
-      qrCardX,
-      qrCardY,
+      qrAnchorX - qrCardSize / 2,
+      qrAnchorY - qrCardFullH / 2,
       qrCardSize,
       palette.accent,
-      palette.primary
+      palette.primary,
+      qrCaptionText
     );
+    ctx.restore();
+
+    pushBlockBox("qr", "QR Verifikasi", qrAnchorX, qrAnchorY, qrCardSize + 16, qrCardFullH + 16, qrScale);
   }
 
-  const signers = (data.signers || []).filter((s) => s.name?.trim() || s.role?.trim()).slice(0, 3);
-  const sigAreaLeft = showQr ? qrCardX + qrCardSize + 75 : 180;
-  const sigAreaRight = W - 150;
-  const sigAreaCenter = (sigAreaLeft + sigAreaRight) / 2;
+  // 9. City/Date + Signers Block
+  if (showSigners) {
+    const sigScale = getScale("signers");
+    const signers = (data.signers || []).filter((s) => s.name?.trim() || s.role?.trim()).slice(0, 3);
+    let sigAreaLeft = showQr && qrPosition === "bottom-left" && !pinnedQr ? defaultQrX + qrCardSize + 75 : 180;
+    const sigAreaRight =
+      showQr && qrPosition === "bottom-right" && !pinnedQr ? defaultQrX - 75 : W - 150;
+    if (offsetX > 120 && (qrPosition !== "bottom-left" || Boolean(pinnedQr))) {
+      sigAreaLeft = Math.max(sigAreaLeft, centerX - maxContentWidth / 2);
+    }
+    const defaultSigCenterX = (sigAreaLeft + sigAreaRight) / 2;
+    const defaultSigCenterY = 1445;
 
-  // Issue city & date header above signers
-  const city = data.issued_city?.trim() || "Bogor";
-  const issuedDate = data.issued_date_label?.trim() || "";
-  if (issuedDate) {
-    ctx.fillStyle = palette.muted;
-    ctx.textAlign = "center";
-    ctx.font = "bold 25px 'Segoe UI', Arial, sans-serif";
-    ctx.fillText(`${city}, ${issuedDate}`, sigAreaCenter, 1300);
-  }
+    const pinnedSig = positions.signers;
+    const sigAnchorX = pinnedSig?.x ?? defaultSigCenterX;
+    const sigAnchorY = pinnedSig?.y ?? defaultSigCenterY;
+    const defaultSigSpanW = Math.max(460, Math.min(1820, sigAreaRight - sigAreaLeft));
+    const sigSpanW = getCustomWidth("signers", defaultSigSpanW);
+    const sigTotalH = 310;
 
-  if (signers.length > 0) {
-    const colWidth = (sigAreaRight - sigAreaLeft) / signers.length;
-    signers.forEach((signer, idx) => {
-      const colCenter = sigAreaLeft + colWidth * (idx + 0.5);
-      const sigImg = signerImages[idx];
+    ctx.save();
+    ctx.translate(sigAnchorX, sigAnchorY);
+    ctx.scale(sigScale, sigScale);
+    ctx.translate(-sigAnchorX, -sigAnchorY);
 
-      if (sigImg) {
-        const maxSigW = 240;
-        const maxSigH = 104;
-        const ratio = Math.min(maxSigW / sigImg.width, maxSigH / sigImg.height);
-        const w = sigImg.width * ratio;
-        const h = sigImg.height * ratio;
-        ctx.drawImage(sigImg, colCenter - w / 2, 1348 + (maxSigH - h) / 2, w, h);
-      }
-
-      // Signature baseline
-      ctx.strokeStyle = palette.primary;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(colCenter - 150, 1468);
-      ctx.lineTo(colCenter + 150, 1468);
-      ctx.stroke();
-
+    const localLeft = sigAnchorX - sigSpanW / 2;
+    const city = data.issued_city?.trim() || "Bogor";
+    const issuedDate = data.issued_date_label?.trim() || "";
+    if (issuedDate) {
+      ctx.fillStyle = palette.muted;
       ctx.textAlign = "center";
-      ctx.fillStyle = palette.text;
-      const signerName = signer.name?.trim() || "-";
-      const signerFontSize = fitTextFontSize(
-        ctx,
-        signerName,
-        Math.max(260, colWidth - 40),
-        (s) => `bold ${s}px 'Segoe UI', Arial, sans-serif`,
-        27,
-        20
-      );
-      ctx.font = `bold ${signerFontSize}px 'Segoe UI', Arial, sans-serif`;
-      ctx.fillText(signerName, colCenter, 1504);
+      ctx.font = `bold 25px ${fonts.body}`;
+      ctx.fillText(`${city}, ${issuedDate}`, sigAnchorX, sigAnchorY - 145);
+    }
 
-      if (signer.role?.trim()) {
-        ctx.fillStyle = palette.muted;
-        ctx.font = "21px 'Segoe UI', Arial, sans-serif";
-        const roleLines = wrapLines(ctx, signer.role.trim(), Math.max(260, colWidth - 36), 2);
-        roleLines.forEach((line, lIdx) => {
-          ctx.fillText(line, colCenter, 1538 + lIdx * 28);
-        });
-      }
-    });
+    if (signers.length > 0) {
+      const colWidth = sigSpanW / signers.length;
+      signers.forEach((signer, idx) => {
+        const colCenter = localLeft + colWidth * (idx + 0.5);
+        const sigImg = signerImages[idx];
+        const effectiveMode =
+          signer.signature_mode || (signer.signature_url ? "image" : "none");
+
+        if (effectiveMode === "qr-tte") {
+          drawMiniSignerTteQr(
+            ctx,
+            buildSignerQrUrl(data.verifyUrl, idx),
+            colCenter,
+            sigAnchorY - 105,
+            palette.accent,
+            palette.primary,
+            tteCaptionText,
+            fonts.body
+          );
+        } else if (effectiveMode === "image" && sigImg) {
+          const maxSigW = 240;
+          const maxSigH = 104;
+          const ratio = Math.min(maxSigW / sigImg.width, maxSigH / sigImg.height);
+          const w = sigImg.width * ratio;
+          const h = sigImg.height * ratio;
+          const drawY = sigAnchorY - 101 + (maxSigH - h) / 2;
+          const sigSource = getTransparentSignatureSource(sigImg);
+          ctx.drawImage(sigSource, colCenter - w / 2, drawY, w, h);
+
+          drawSignedImageSecurityOverlay(
+            ctx,
+            colCenter,
+            drawY,
+            w,
+            h,
+            data,
+            palette.accent,
+            imageStampPrefix,
+            sigAnchorY
+          );
+        }
+
+        // Signature baseline
+        const baseLineY = sigAnchorY + 23;
+        const sigLineHalf = Math.min(150, colWidth * 0.42);
+        ctx.strokeStyle = palette.primary;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(colCenter - sigLineHalf, baseLineY);
+        ctx.lineTo(colCenter + sigLineHalf, baseLineY);
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.fillStyle = palette.text;
+        const signerName = signer.name?.trim() || "-";
+        const signerFontSize = fitTextFontSize(
+          ctx,
+          signerName,
+          Math.max(200, colWidth - 36),
+          (s) => `bold ${s}px ${fonts.body}`,
+          27,
+          18
+        );
+        ctx.font = `bold ${signerFontSize}px ${fonts.body}`;
+        ctx.fillText(signerName, colCenter, sigAnchorY + 59);
+
+        if (signer.role?.trim()) {
+          ctx.fillStyle = palette.muted;
+          ctx.font = `21px ${fonts.body}`;
+          const roleLines = wrapLines(ctx, signer.role.trim(), Math.max(200, colWidth - 32), 2);
+          roleLines.forEach((line, lIdx) => {
+            ctx.fillText(line, colCenter, sigAnchorY + 93 + lIdx * 28);
+          });
+        }
+      });
+    }
+    ctx.restore();
+
+    pushBlockBox("signers", "Tanggal & TTD", sigAnchorX, sigAnchorY, sigSpanW, sigTotalH, sigScale);
+  }
+
+  if (data.digital_seal) {
+    ctx.save();
+    const sealText = `Digital Seal (HMAC-SHA256): ${data.digital_seal}  •  ${data.certificate_code}`;
+    ctx.font = "bold 15px monospace";
+    const textW = ctx.measureText(sealText).width;
+    const badgeW = textW + 34;
+    const badgeH = 28;
+    const badgeX = W / 2 - badgeW / 2;
+    const badgeY = H - 46;
+    drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 14);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(100, 116, 139, 0.35)";
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#334155";
+    ctx.fillText(sealText, W / 2, badgeY + badgeH / 2 + 1);
+    ctx.restore();
+  }
+
+  if (data.status === "revoked") {
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.rotate(-Math.PI / 8);
+
+    const stampW = 1080;
+    const stampH = 190;
+    drawRoundedRect(ctx, -stampW / 2, -stampH / 2, stampW, stampH, 24);
+    ctx.fillStyle = "rgba(225, 29, 72, 0.14)";
+    ctx.fill();
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = "rgba(190, 18, 60, 0.72)";
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "rgba(190, 18, 60, 0.78)";
+    ctx.font = "900 84px 'Segoe UI', Arial, sans-serif";
+    ctx.fillText("DICABUT • REVOKED", 0, 2);
+    ctx.restore();
   }
 
   ctx.restore();
+  options?.onLayoutBoxes?.(layoutBoxes);
   return canvas;
 }
 
@@ -581,6 +1349,9 @@ export async function downloadCertificatePng(
   data: CertificateRenderData,
   baseFilename?: string
 ) {
+  if (data.status === "revoked") {
+    throw new Error("Sertifikat yang telah dicabut tidak dapat diunduh.");
+  }
   const canvas = await renderCertificateToCanvas(data, { scale: 1 });
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -599,13 +1370,28 @@ export async function downloadCertificatePdf(
   data: CertificateRenderData,
   baseFilename?: string
 ) {
+  if (data.status === "revoked") {
+    throw new Error("Sertifikat yang telah dicabut tidak dapat diunduh.");
+  }
   const canvas = await renderCertificateToCanvas(data, { scale: 1 });
   const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.94);
   const jpegBytes = dataUrlToUint8Array(jpegDataUrl);
   const pdfBytes = buildA4LandscapePdfFromJpeg(
     jpegBytes,
     canvas.width,
-    canvas.height
+    canvas.height,
+    {
+      title: `E-Sertifikat - ${data.recipient_name}`,
+      author: "BEM STMIK Tazkia",
+      subject: `${data.activity_title} (${data.certificate_number})`,
+      keywords: [
+        data.certificate_code,
+        data.digital_seal ? `SEAL:${data.digital_seal}` : "",
+      ]
+        .filter(Boolean)
+        .join(" | "),
+      creator: "Portal E-Sertifikat BEM STMIK Tazkia",
+    }
   );
 
   const pdfBuffer = new Uint8Array(pdfBytes).buffer;

@@ -3,15 +3,16 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { createClient } from "@/utils/supabase/client";
-import { FiBell, FiMessageSquare, FiCheck, FiBookOpen, FiUsers } from "react-icons/fi";
+import { FiBell, FiMessageSquare, FiCheck, FiBookOpen, FiUsers, FiStar } from "react-icons/fi";
 import { motion, AnimatePresence } from "framer-motion";
 import { fetchPendingArticlesForBell } from "@/app/(internal)/admin/artikel/actions";
 import { fetchRecentVolunteerApplicationsForBell } from "@/app/(internal)/admin/kegiatan/actions";
+import { fetchRecentFeedbacksForBell } from "@/app/(internal)/admin/feedback-actions";
 import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 
 interface Notification {
   id: string;
-  type: "saran" | "artikel" | "volunteer";
+  type: "saran" | "artikel" | "volunteer" | "feedback";
   title: string;
   author: string;
   created_at: string;
@@ -22,6 +23,9 @@ interface Notification {
   agendaTitle?: string;
   itemName?: string | null;
   isRevision?: boolean;
+  feedbackRating?: number;
+  feedbackSource?: string;
+  feedbackText?: string;
 }
 
 type BellLocale = "id" | "en" | "ar" | "fr" | "ja";
@@ -34,6 +38,8 @@ const BELL_I18N: Record<BellLocale, {
   saranLabel: string;
   artikelLabel: string;
   volunteerLabel: string;
+  feedbackLabel: string;
+  feedbackPrefix: string;
   aduanPrefix: string;
   saranPrefix: string;
   oprecPrefix: string;
@@ -54,6 +60,8 @@ const BELL_I18N: Record<BellLocale, {
     saranLabel: "Kotak Saran",
     artikelLabel: "Artikel Baru",
     volunteerLabel: "Pendaftar",
+    feedbackLabel: "Feedback",
+    feedbackPrefix: "Rating",
     aduanPrefix: "Aduan",
     saranPrefix: "Saran",
     oprecPrefix: "Pendaftar Oprec",
@@ -74,6 +82,8 @@ const BELL_I18N: Record<BellLocale, {
     saranLabel: "Feedback Box",
     artikelLabel: "New Article",
     volunteerLabel: "Registrant",
+    feedbackLabel: "Feedback",
+    feedbackPrefix: "Rating",
     aduanPrefix: "Complaint",
     saranPrefix: "Feedback",
     oprecPrefix: "Oprec Registrant",
@@ -94,6 +104,8 @@ const BELL_I18N: Record<BellLocale, {
     saranLabel: "صندوق الملاحظات",
     artikelLabel: "مقال جديد",
     volunteerLabel: "مسجل",
+    feedbackLabel: "التقييم",
+    feedbackPrefix: "تقييم",
     aduanPrefix: "شكوى",
     saranPrefix: "ملاحظة",
     oprecPrefix: "متقدم تطوع",
@@ -114,6 +126,8 @@ const BELL_I18N: Record<BellLocale, {
     saranLabel: "Boîte à suggestions",
     artikelLabel: "Nouvel article",
     volunteerLabel: "Inscrit",
+    feedbackLabel: "Avis",
+    feedbackPrefix: "Note",
     aduanPrefix: "Plainte",
     saranPrefix: "Suggestion",
     oprecPrefix: "Candidat Oprec",
@@ -134,6 +148,8 @@ const BELL_I18N: Record<BellLocale, {
     saranLabel: "意見箱",
     artikelLabel: "新着記事",
     volunteerLabel: "応募者",
+    feedbackLabel: "評価",
+    feedbackPrefix: "評価",
     aduanPrefix: "苦情",
     saranPrefix: "意見",
     oprecPrefix: "スタッフ応募",
@@ -192,6 +208,14 @@ const TYPE_CONFIG: Record<string, any> = {
     border: "border-emerald-100",
     dot: "bg-emerald-400",
   },
+  feedback: {
+    icon: FiStar,
+    bg: "bg-amber-50 dark:bg-amber-950/40",
+    iconColor: "text-amber-500",
+    badge: "bg-amber-500",
+    border: "border-amber-100",
+    dot: "bg-amber-400",
+  },
 };
 
 export default function AdminNotificationBell({ isScrolled, isHome, locale }: { isScrolled?: boolean; isHome?: boolean; locale?: string }) {
@@ -218,7 +242,11 @@ export default function AdminNotificationBell({ isScrolled, isHome, locale }: { 
         ? (localStorage.getItem("admin_volunteer_last_viewed") || new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
         : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-      const [saranRes, artikelNotifs, volunteerNotifs] = await Promise.all([
+      const lastViewedFeedback = typeof window !== "undefined"
+        ? (localStorage.getItem("admin_feedback_last_viewed") || new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
+        : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
+      const [saranRes, artikelNotifs, volunteerNotifs, feedbackNotifs] = await Promise.all([
         supabase
           .from("saran_aduan")
           .select("id, nama, kategori, pesan, subjek, created_at")
@@ -227,6 +255,7 @@ export default function AdminNotificationBell({ isScrolled, isHome, locale }: { 
           .limit(20),
         fetchPendingArticlesForBell(),
         fetchRecentVolunteerApplicationsForBell(lastViewedVolunteer),
+        fetchRecentFeedbacksForBell(lastViewedFeedback),
       ]);
 
       const filteredArticles = lastViewedArticles
@@ -244,7 +273,7 @@ export default function AdminNotificationBell({ isScrolled, isHome, locale }: { 
         saranText: s.pesan || s.subjek || '',
       }));
 
-      const combined = [...mappedSaran, ...filteredArticles, ...(volunteerNotifs || [])].sort(
+      const combined = [...mappedSaran, ...filteredArticles, ...(volunteerNotifs || []), ...(feedbackNotifs || [])].sort(
         (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
       );
 
@@ -288,20 +317,30 @@ export default function AdminNotificationBell({ isScrolled, isHome, locale }: { 
       })
       .subscribe();
 
+    const channelFeedback = supabase
+      .channel(`notif_bell_feedback_${Date.now()}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "agenda_feedbacks" }, () => {
+        fetchNotifications();
+      })
+      .subscribe();
+
     const handleRefresh = () => {
       fetchNotifications();
     };
     window.addEventListener("saran_read", handleRefresh);
     window.addEventListener("articles_moderation_updated", handleRefresh);
     window.addEventListener("volunteer_status_updated", handleRefresh);
+    window.addEventListener("feedback_read", handleRefresh);
 
     return () => {
       supabase.removeChannel(channelSaran);
       supabase.removeChannel(channelArticles);
       supabase.removeChannel(channelVolunteer);
+      supabase.removeChannel(channelFeedback);
       window.removeEventListener("saran_read", handleRefresh);
       window.removeEventListener("articles_moderation_updated", handleRefresh);
       window.removeEventListener("volunteer_status_updated", handleRefresh);
+      window.removeEventListener("feedback_read", handleRefresh);
     };
   }, [supabase, fetchNotifications]);
 
@@ -329,7 +368,9 @@ export default function AdminNotificationBell({ isScrolled, isHome, locale }: { 
       localStorage.setItem("admin_saran_last_viewed", nowIso);
       localStorage.setItem("admin_articles_last_viewed", nowIso);
       localStorage.setItem("admin_volunteer_last_viewed", nowIso);
+      localStorage.setItem("admin_feedback_last_viewed", nowIso);
       window.dispatchEvent(new Event("saran_read"));
+      window.dispatchEvent(new Event("feedback_read"));
     }
     setNotifications([]);
     setSeen(true);
@@ -451,16 +492,20 @@ export default function AdminNotificationBell({ isScrolled, isHome, locale }: { 
                       ? copy.saranLabel
                       : notif.type === "artikel"
                         ? copy.artikelLabel
-                        : copy.volunteerLabel;
+                        : notif.type === "feedback"
+                          ? copy.feedbackLabel
+                          : copy.volunteerLabel;
                   const displayTitle =
                     notif.type === "saran"
                       ? `${notif.saranCategory === "aduan" ? copy.aduanPrefix : copy.saranPrefix}: ${notif.saranText || ""}`
                       : notif.type === "volunteer" && notif.agendaTitle
                         ? `${notif.agendaType === "volunteer" ? copy.oprecPrefix : copy.eventPrefix}: ${notif.agendaTitle}${notif.itemName ? ` (${notif.itemName})` : ""}`
-                        : notif.title;
+                        : notif.type === "feedback"
+                          ? `${copy.feedbackPrefix} ${notif.feedbackRating || 5}★ • ${notif.agendaTitle || notif.title}${notif.feedbackText ? `: ${notif.feedbackText}` : ""}`
+                          : notif.title;
                   const displayAuthor =
                     notif.author ||
-                    (notif.type === "saran" ? copy.anonAuthor : copy.studentAuthor);
+                    (notif.type === "saran" || notif.type === "feedback" ? copy.anonAuthor : copy.studentAuthor);
 
                   return (
                     <Link

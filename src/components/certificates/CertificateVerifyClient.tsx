@@ -11,6 +11,7 @@ import {
   FiCalendar,
   FiCheckCircle,
   FiHome,
+  FiLock,
   FiMapPin,
   FiSearch,
   FiShield,
@@ -252,18 +253,77 @@ export default function CertificateVerifyClient({
                         {t("signersLabel")}
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {verification.signers_summary.map((s, idx) => (
-                          <div
-                            key={idx}
-                            className="px-3.5 py-2.5 rounded-xl bg-surface-variant/15 border border-outline-variant/25"
-                          >
-                            <p className="text-xs font-extrabold text-on-surface">{s.name}</p>
-                            {s.role && (
-                              <p className="text-[11px] text-on-surface-variant">{s.role}</p>
-                            )}
-                          </div>
-                        ))}
+                        {verification.signers_summary.map((s, idx) => {
+                          const isTargetSigner =
+                            verification.verified_signer?.index === idx + 1;
+                          return (
+                            <div
+                              key={idx}
+                              className={`px-3.5 py-2.5 rounded-xl border ${
+                                isTargetSigner
+                                  ? "bg-emerald-50/70 border-emerald-300"
+                                  : "bg-surface-variant/15 border-outline-variant/25"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-extrabold text-on-surface">{s.name}</p>
+                                {isTargetSigner && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full shrink-0">
+                                    <FiCheckCircle size={10} /> TTE
+                                  </span>
+                                )}
+                              </div>
+                              {s.role && (
+                                <p className="text-[11px] text-on-surface-variant">{s.role}</p>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
+                    </div>
+                  )}
+
+                  {verification?.seal_fingerprint && (
+                    <div
+                      className={`p-3.5 sm:p-4 rounded-2xl border space-y-1.5 ${
+                        verification.seal_verified === false
+                          ? "bg-rose-50/80 border-rose-200"
+                          : verification.seal_verified === true
+                            ? "bg-emerald-50/60 border-emerald-200"
+                            : "bg-surface-variant/15 border-outline-variant/25"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                          <FiLock size={12} className="text-primary" /> {t("sealLabel")}
+                        </span>
+                        {verification.seal_verified === true && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
+                            <FiCheckCircle size={11} /> {t("sealVerified")}
+                          </span>
+                        )}
+                        {verification.seal_verified === false && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-extrabold">
+                            <FiAlertTriangle size={11} /> {t("sealMismatch")}
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-mono text-xs sm:text-sm font-extrabold text-on-surface tracking-wider break-all">
+                        SEAL: {verification.seal_fingerprint}
+                      </p>
+                      {verification.verified_signer && (
+                        <p className="text-xs font-semibold text-emerald-800">
+                          {t("sealSignedBy", {
+                            name: verification.verified_signer.name,
+                            role: verification.verified_signer.role || "-",
+                          })}
+                        </p>
+                      )}
+                      {verification.seal_verified === null && (
+                        <p className="text-[11px] text-on-surface-variant">
+                          {t("sealManualHint")}
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>

@@ -190,8 +190,10 @@ export async function markStudentCategoryReadFromClient(
       const { data } = await supabase
         .from("certificates")
         .select("id")
+        .eq("user_id", user.id)
         .eq("status", "issued")
-        .limit(30);
+        .order("issued_at", { ascending: false })
+        .limit(100);
       if (Array.isArray(data)) {
         for (const row of data) {
           idsToAdd.push(`cert-${row.id}`);

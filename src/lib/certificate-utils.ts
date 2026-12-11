@@ -1,11 +1,17 @@
 import type { DynamicFormField, AgendaItem, VolunteerApplication } from "@/types/agenda";
 import type {
+  CertificateBlockPosition,
   CertificateCsvRow,
   CertificateDesignPreset,
+  CertificateDraggableBlockId,
+  CertificateFontFamily,
+  CertificateLanguage,
   CertificateLayoutConfig,
+  CertificateQrPosition,
   CertificateRecord,
   CertificateRenderData,
   CertificateSigner,
+  CertificateSignerMode,
   CertificateTemplate,
 } from "@/types/certificate";
 
@@ -33,11 +39,13 @@ export const DEFAULT_CERTIFICATE_SIGNERS: CertificateSigner[] = [
     name: "Ketua BEM STMIK Tazkia",
     role: "Ketua Badan Eksekutif Mahasiswa",
     signature_url: null,
+    signature_mode: "qr-tte",
   },
   {
     name: "Ketua Pelaksana",
     role: "Ketua Panitia Kegiatan",
     signature_url: null,
+    signature_mode: "qr-tte",
   },
 ];
 
@@ -93,6 +101,14 @@ export function sanitizeHexColor(raw: unknown): string | undefined {
   return HEX_COLOR_REGEX.test(trimmed) ? trimmed : undefined;
 }
 
+export function safeDecodeURIComponent(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export function isValidCertificateCodeFormat(code: unknown): boolean {
   if (typeof code !== "string") return false;
   const clean = code.trim().toUpperCase();
@@ -100,7 +116,7 @@ export function isValidCertificateCodeFormat(code: unknown): boolean {
 }
 
 function isDisallowedHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase();
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (
     host === "localhost" ||
     host.endsWith(".local") ||
@@ -108,10 +124,16 @@ function isDisallowedHostname(hostname: string): boolean {
     host === "127.0.0.1" ||
     host === "0.0.0.0" ||
     host === "::1" ||
+    host === "::" ||
     host.startsWith("10.") ||
     host.startsWith("192.168.") ||
     /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-    host.startsWith("169.254.")
+    host.startsWith("169.254.") ||
+    host.startsWith("::ffff:") ||
+    /^f[cd][0-9a-f]{2}:/i.test(host) ||
+    /^fe[89ab][0-9a-f]:/i.test(host) ||
+    /^\d+$/.test(host) ||
+    /^0x[0-9a-f]+$/i.test(host)
   ) {
     return true;
   }
@@ -200,12 +222,144 @@ export function extractOwnCertificateStoragePath(urlString: string): string | nu
   return null;
 }
 
+export const CERTIFICATE_FONT_OPTIONS: Array<{
+  id: CertificateFontFamily;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: "classic-serif",
+    label: "Klasik Resmi (Playfair & Sans)",
+    description: "Judul dan nama bergaya klasik resmi dengan isi mudah dibaca.",
+  },
+  {
+    id: "modern-sans",
+    label: "Modern Bersih (Plus Jakarta Sans)",
+    description: "Semua teks modern, rapi, dan kontemporer.",
+  },
+  {
+    id: "editorial-serif",
+    label: "Akademik Elegan (Merriweather)",
+    description: "Nuansa sertifikat akademik formal dengan serif penuh.",
+  },
+  {
+    id: "geometric-sans",
+    label: "Minimalis Canva (Montserrat)",
+    description: "Gaya desain Canva modern yang tegas dan bersih.",
+  },
+  {
+    id: "calligraphy-name",
+    label: "Kaligrafi Nama (Great Vibes)",
+    description: "Nama penerima bergaya tanda tangan sambung elegan, isi tetap rapi.",
+  },
+];
+
+const VALID_FONT_FAMILIES = new Set<CertificateFontFamily>([
+  "classic-serif",
+  "modern-sans",
+  "editorial-serif",
+  "geometric-sans",
+  "calligraphy-name",
+]);
+
+const VALID_LANGUAGES = new Set<CertificateLanguage>(["id", "en"]);
+
+const VALID_QR_POSITIONS = new Set<CertificateQrPosition>([
+  "bottom-left",
+  "bottom-right",
+  "top-right",
+]);
+
+const VALID_SIGNER_MODES = new Set<CertificateSignerMode>([
+  "qr-tte",
+  "image",
+  "none",
+]);
+
+export function sanitizeSignerMode(
+  rawMode: unknown,
+  signatureUrl?: string | null
+): CertificateSignerMode {
+  if (typeof rawMode === "string" && VALID_SIGNER_MODES.has(rawMode as CertificateSignerMode)) {
+    return rawMode as CertificateSignerMode;
+  }
+  return signatureUrl ? "image" : "qr-tte";
+}
+
+const VALID_DRAGGABLE_BLOCKS: CertificateDraggableBlockId[] = [
+  "header",
+  "number",
+  "recipient",
+  "role",
+  "activity",
+  "qr",
+  "signers",
+];
+
+function sanitizeBlockPositions(
+  raw: unknown
+): Partial<Record<CertificateDraggableBlockId, CertificateBlockPosition>> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const source = raw as Record<string, unknown>;
+  const out: Partial<Record<CertificateDraggableBlockId, CertificateBlockPosition>> = {};
+  let hasAny = false;
+
+  for (const key of VALID_DRAGGABLE_BLOCKS) {
+    const item = source[key];
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const entry = item as Record<string, unknown>;
+    const cleanEntry: CertificateBlockPosition = {};
+
+    if (entry.x !== undefined && entry.x !== null) {
+      const nx = Number(entry.x);
+      if (Number.isFinite(nx)) {
+        cleanEntry.x = Math.max(80, Math.min(2400, Math.round(nx)));
+      }
+    }
+    if (entry.y !== undefined && entry.y !== null) {
+      const ny = Number(entry.y);
+      if (Number.isFinite(ny)) {
+        cleanEntry.y = Math.max(60, Math.min(1690, Math.round(ny)));
+      }
+    }
+    if (entry.scale !== undefined && entry.scale !== null) {
+      const ns = Number(entry.scale);
+      if (Number.isFinite(ns)) {
+        cleanEntry.scale = Math.max(0.55, Math.min(1.75, Number(ns.toFixed(2))));
+      }
+    }
+    if (entry.width !== undefined && entry.width !== null) {
+      const nw = Number(entry.width);
+      if (Number.isFinite(nw)) {
+        cleanEntry.width = Math.max(320, Math.min(1920, Math.round(nw)));
+      }
+    }
+
+    if (
+      cleanEntry.x !== undefined ||
+      cleanEntry.y !== undefined ||
+      cleanEntry.scale !== undefined ||
+      cleanEntry.width !== undefined
+    ) {
+      out[key] = cleanEntry;
+      hasAny = true;
+    }
+  }
+
+  return hasAny ? out : undefined;
+}
+
 export function clampCertificateLayoutConfig(
   raw?: CertificateLayoutConfig | null
 ): CertificateLayoutConfig {
   if (!raw || typeof raw !== "object") return {};
+  const offsetX = Number(raw.contentOffsetX ?? 0);
   const offset = Number(raw.contentOffsetY ?? 0);
   const opacity = Number(raw.overlayOpacity ?? 0);
+  const qrPos =
+    typeof raw.qrPosition === "string" && VALID_QR_POSITIONS.has(raw.qrPosition as CertificateQrPosition)
+      ? (raw.qrPosition as CertificateQrPosition)
+      : "bottom-left";
 
   return {
     textColor: sanitizeHexColor(raw.textColor),
@@ -213,14 +367,80 @@ export function clampCertificateLayoutConfig(
     showLogo: typeof raw.showLogo === "boolean" ? raw.showLogo : true,
     showBorder: typeof raw.showBorder === "boolean" ? raw.showBorder : true,
     showQr: typeof raw.showQr === "boolean" ? raw.showQr : true,
+    showHeader: typeof raw.showHeader === "boolean" ? raw.showHeader : true,
+    showNumber: typeof raw.showNumber === "boolean" ? raw.showNumber : true,
+    showIntro: typeof raw.showIntro === "boolean" ? raw.showIntro : true,
+    showRole: typeof raw.showRole === "boolean" ? raw.showRole : true,
+    showActivityInfo:
+      typeof raw.showActivityInfo === "boolean" ? raw.showActivityInfo : true,
+    showActivityTitle:
+      typeof raw.showActivityTitle === "boolean" ? raw.showActivityTitle : true,
+    showActivityMeta:
+      typeof raw.showActivityMeta === "boolean" ? raw.showActivityMeta : true,
+    showSigners: typeof raw.showSigners === "boolean" ? raw.showSigners : true,
+    qrPosition: qrPos,
+    fontFamily:
+      typeof raw.fontFamily === "string" &&
+      VALID_FONT_FAMILIES.has(raw.fontFamily as CertificateFontFamily)
+        ? (raw.fontFamily as CertificateFontFamily)
+        : undefined,
+    recipientItalic:
+      typeof raw.recipientItalic === "boolean" ? raw.recipientItalic : false,
+    certificateLanguage:
+      typeof raw.certificateLanguage === "string" &&
+      VALID_LANGUAGES.has(raw.certificateLanguage as CertificateLanguage)
+        ? (raw.certificateLanguage as CertificateLanguage)
+        : undefined,
     badgeText: raw.badgeText ? sanitizeCertificateText(raw.badgeText, 80) : undefined,
+    institutionLabel:
+      typeof raw.institutionLabel === "string"
+        ? sanitizeCertificateText(raw.institutionLabel, 120)
+        : undefined,
+    numberLabelPrefix:
+      typeof raw.numberLabelPrefix === "string"
+        ? sanitizeCertificateText(raw.numberLabelPrefix, 40)
+        : undefined,
+    recipientIntroText:
+      typeof raw.recipientIntroText === "string"
+        ? sanitizeCertificateText(raw.recipientIntroText, 120)
+        : undefined,
+    roleIntroText:
+      typeof raw.roleIntroText === "string"
+        ? sanitizeCertificateText(raw.roleIntroText, 120)
+        : undefined,
+    contentOffsetX: Number.isFinite(offsetX)
+      ? Math.max(-550, Math.min(550, Math.round(offsetX)))
+      : 0,
     contentOffsetY: Number.isFinite(offset)
       ? Math.max(-220, Math.min(220, Math.round(offset)))
       : 0,
     overlayOpacity: Number.isFinite(opacity)
       ? Math.max(0, Math.min(0.9, Number(opacity.toFixed(2))))
       : 0,
+    positions: sanitizeBlockPositions(raw.positions),
   };
+}
+
+export function resolveCertificateDescription(
+  rawDescription: string | null | undefined,
+  vars: {
+    activity_title?: string | null;
+    activity_date_label?: string | null;
+    location?: string | null;
+    role_title?: string | null;
+    recipient_name?: string | null;
+  }
+): string {
+  if (!rawDescription || typeof rawDescription !== "string") return "";
+  return rawDescription
+    .replace(/\{(ACARA|KEGIATAN)\}/gi, (vars.activity_title || "").trim())
+    .replace(/\{TANGGAL\}/gi, (vars.activity_date_label || "").trim())
+    .replace(/\{LOKASI\}/gi, (vars.location || "").trim())
+    .replace(/\{PERAN\}/gi, (vars.role_title || "").trim())
+    .replace(/\{PENERIMA\}/gi, (vars.recipient_name || "").trim())
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\s+([.,;:])/g, "$1")
+    .trim();
 }
 
 /**
@@ -231,21 +451,52 @@ export function generateCertificateCode(date: Date = new Date()): string {
   let suffix = "";
 
   if (
-    typeof globalThis.crypto !== "undefined" &&
-    typeof globalThis.crypto.getRandomValues === "function"
+    typeof globalThis.crypto === "undefined" ||
+    typeof globalThis.crypto.getRandomValues !== "function"
   ) {
-    const bytes = new Uint8Array(10);
-    globalThis.crypto.getRandomValues(bytes);
-    for (let i = 0; i < bytes.length; i++) {
-      suffix += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
-    }
-  } else {
-    for (let i = 0; i < 10; i++) {
-      suffix += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-    }
+    throw new Error("Secure cryptographic random generator is unavailable.");
+  }
+
+  const bytes = new Uint8Array(10);
+  globalThis.crypto.getRandomValues(bytes);
+  for (let i = 0; i < bytes.length; i++) {
+    suffix += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
   }
 
   return `TZK-${year}-${suffix}`;
+}
+
+export function extractSequenceFromCertificateNumber(
+  certificateNumber: string,
+  prefix?: string | null
+): number | null {
+  const cleanNumber = certificateNumber.trim();
+  if (!cleanNumber) return null;
+
+  const cleanPrefix = (prefix || "").trim().replace(/^\/+|\/+$/g, "");
+  if (cleanPrefix.includes("{SEQ}")) {
+    const escaped = cleanPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const patternStr =
+      "^" +
+      escaped
+        .replace(/\\\{SEQ\\\}/g, "(\\d+)")
+        .replace(/\\\{ROMAN_MONTH\\\}/g, "[IVX]+")
+        .replace(/\\\{YEAR\\\}/g, "\\d{4}") +
+      "$";
+    const match = cleanNumber.match(new RegExp(patternStr, "i"));
+    if (match?.[1]) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+
+  const leadingMatch = cleanNumber.match(/^\s*(\d+)\//);
+  if (leadingMatch?.[1]) {
+    const parsed = Number.parseInt(leadingMatch[1], 10);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+
+  return null;
 }
 
 export function toRomanMonth(date: Date): string {
@@ -328,12 +579,30 @@ export function sanitizeCertificateFilename(name: string): string {
   return safe || "E-Sertifikat";
 }
 
-export function getCertificateVerifyUrl(code: string, origin?: string): string {
+export function getCertificateVerifyUrl(
+  code: string,
+  origin?: string,
+  options?: { seal?: string | null; signerIndex?: number | null }
+): string {
   const cleanCode = encodeURIComponent(code.trim().toUpperCase());
   const baseOrigin =
     origin?.replace(/\/+$/g, "") ||
     (typeof window !== "undefined" ? window.location.origin : "");
-  return baseOrigin ? `${baseOrigin}/sertifikat/${cleanCode}` : `/sertifikat/${cleanCode}`;
+  const basePath = baseOrigin ? `${baseOrigin}/sertifikat/${cleanCode}` : `/sertifikat/${cleanCode}`;
+  const params = new URLSearchParams();
+  if (options?.seal && options.seal.trim()) {
+    params.set("sig", options.seal.trim().toUpperCase());
+  }
+  if (
+    typeof options?.signerIndex === "number" &&
+    Number.isInteger(options.signerIndex) &&
+    options.signerIndex >= 1 &&
+    options.signerIndex <= 3
+  ) {
+    params.set("signer", String(options.signerIndex));
+  }
+  const qs = params.toString();
+  return qs ? `${basePath}?${qs}` : basePath;
 }
 
 export function extractApplicantInfoForCertificate(
@@ -428,6 +697,48 @@ function splitDelimitedLine(line: string, delimiter: string): string[] {
   return result;
 }
 
+function splitCsvRecords(text: string): string[] {
+  const records: string[] = [];
+  let current = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (inQuotes && text[i + 1] === '"') {
+        current += '""';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+        current += ch;
+      }
+    } else if ((ch === "\n" || ch === "\r") && !inQuotes) {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      if (current.trim().length > 0) {
+        records.push(current.trim());
+      }
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+
+  if (current.trim().length > 0) {
+    records.push(current.trim());
+  }
+
+  return records;
+}
+
+const CSV_NAME_HEADER_RE =
+  /^(nama|name|full\s*name|nama\s*lengkap|nama\s*peserta|nama\s*penerima|recipient_name)$/;
+const CSV_ROLE_HEADER_RE =
+  /^(peran|role|jabatan|divisi|predikat|posisi|status|peran\s*\/\s*predikat)$/;
+const CSV_NUMBER_HEADER_RE =
+  /^(nomor|number|no[_\s]*sertifikat|nomor\s*sertifikat)$/;
+const CSV_DESC_HEADER_RE =
+  /^(keterangan|catatan|desc|description)$/;
+
 /**
  * Parses CSV/TSV text (auto-detecting `;`, `,`, or tab delimiters) into certificate recipient rows.
  * Supports headers (nama, peran/role, nomor, keterangan) or simple 1-2 column (nama; peran) lists.
@@ -441,10 +752,7 @@ export function parseCertificateCsvImport(
     return { rows: [], errors: ["Teks CSV kosong."] };
   }
 
-  const lines = cleanText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
+  const lines = splitCsvRecords(cleanText);
 
   if (lines.length === 0) {
     return { rows: [], errors: ["Tidak ada baris data yang terbaca."] };
@@ -465,8 +773,12 @@ export function parseCertificateCsvImport(
   else if (counts["\t"] > counts[","]) delimiter = "\t";
 
   const firstCells = splitDelimitedLine(firstLine, delimiter).map((c) => c.toLowerCase());
-  const looksLikeHeader = firstCells.some((c) =>
-    /^(nama|name|nama lengkap|recipient_name|peran|role|jabatan|predikat|nomor)/.test(c)
+  const looksLikeHeader = firstCells.some(
+    (c) =>
+      CSV_NAME_HEADER_RE.test(c) ||
+      CSV_ROLE_HEADER_RE.test(c) ||
+      CSV_NUMBER_HEADER_RE.test(c) ||
+      CSV_DESC_HEADER_RE.test(c)
   );
 
   let nameIdx = 0;
@@ -477,10 +789,10 @@ export function parseCertificateCsvImport(
 
   if (looksLikeHeader) {
     startIndex = 1;
-    nameIdx = firstCells.findIndex((c) => /nama|name|recipient_name/.test(c));
-    roleIdx = firstCells.findIndex((c) => /peran|role|jabatan|predikat|posisi|status/.test(c));
-    numberIdx = firstCells.findIndex((c) => /nomor|number|no_sertifikat/.test(c));
-    descIdx = firstCells.findIndex((c) => /keterangan|catatan|desc/.test(c));
+    nameIdx = firstCells.findIndex((c) => CSV_NAME_HEADER_RE.test(c));
+    roleIdx = firstCells.findIndex((c) => CSV_ROLE_HEADER_RE.test(c));
+    numberIdx = firstCells.findIndex((c) => CSV_NUMBER_HEADER_RE.test(c));
+    descIdx = firstCells.findIndex((c) => CSV_DESC_HEADER_RE.test(c));
     if (nameIdx < 0) nameIdx = 0;
   }
 
@@ -519,6 +831,7 @@ export function buildTemplateSnapshot(template: {
   layout_config?: CertificateLayoutConfig | null;
   signers?: CertificateSigner[] | null;
   issued_city?: string | null;
+  require_feedback?: boolean | null;
 }) {
   return {
     subtitle: sanitizeCertificateText(template.subtitle, 120) || "SERTIFIKAT PENGHARGAAN",
@@ -531,17 +844,26 @@ export function buildTemplateSnapshot(template: {
     layout_config: clampCertificateLayoutConfig(template.layout_config),
     signers: Array.isArray(template.signers)
       ? template.signers
-          .map((s) => ({
-            name: sanitizeCertificateText(s?.name, 100),
-            role: sanitizeCertificateText(s?.role, 120),
-            signature_url: sanitizeCertificateAssetUrl(s?.signature_url, {
+          .map((s) => {
+            const safeSig = sanitizeCertificateAssetUrl(s?.signature_url, {
               allowPdf: false,
-            }),
-          }))
+            });
+            const mode = sanitizeSignerMode(s?.signature_mode, safeSig);
+            return {
+              name: sanitizeCertificateText(s?.name, 100),
+              role: sanitizeCertificateText(s?.role, 120),
+              signature_url: mode === "image" ? safeSig : null,
+              signature_mode: mode,
+            };
+          })
           .filter((s) => s.name || s.role)
           .slice(0, 3)
       : [],
     issued_city: sanitizeCertificateText(template.issued_city, 80) || "Bogor",
+    require_feedback:
+      typeof template.require_feedback === "boolean"
+        ? template.require_feedback
+        : true,
   };
 }
 
@@ -588,6 +910,120 @@ export function certificateRecordToRenderData(
     layout_config: layoutConfig,
     signers,
     issued_city: liveTemplate?.issued_city || snap.issued_city || "Bogor",
-    verifyUrl: getCertificateVerifyUrl(cert.certificate_code, origin),
+    verifyUrl: getCertificateVerifyUrl(cert.certificate_code, origin, {
+      seal: cert.digital_seal,
+    }),
+    status: cert.status,
+    digital_seal: cert.digital_seal || null,
   };
+}
+
+/**
+ * Strips light/white paper backgrounds from scanned/photographed signature RGBA buffers
+ * so uploaded non-transparent signatures composite cleanly onto any certificate background.
+ * Leaves images that already contain meaningful edge transparency or dark/colorful backgrounds untouched.
+ */
+export function stripWhitePaperFromRgbaPixels(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number
+): boolean {
+  if (width < 4 || height < 4 || data.length < width * height * 4) {
+    return false;
+  }
+
+  let totalBorder = 0;
+  let transparentBorder = 0;
+  let opaqueBorder = 0;
+  let lightNeutralBorder = 0;
+  let paperLumSum = 0;
+
+  const inspectBorderPixel = (x: number, y: number) => {
+    const idx = (y * width + x) * 4;
+    const r = data[idx];
+    const g = data[idx + 1];
+    const b = data[idx + 2];
+    const a = data[idx + 3];
+    totalBorder += 1;
+
+    if (a < 210) {
+      transparentBorder += 1;
+      return;
+    }
+
+    opaqueBorder += 1;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+    if (lum >= 190 && chroma <= 48) {
+      lightNeutralBorder += 1;
+      paperLumSum += lum;
+    }
+  };
+
+  for (let x = 0; x < width; x++) {
+    inspectBorderPixel(x, 0);
+    inspectBorderPixel(x, height - 1);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    inspectBorderPixel(0, y);
+    inspectBorderPixel(width - 1, y);
+  }
+
+  if (totalBorder === 0) return false;
+  if (transparentBorder / totalBorder >= 0.15) return false;
+  if (opaqueBorder === 0 || lightNeutralBorder / opaqueBorder < 0.65) {
+    return false;
+  }
+
+  const avgPaperLum = Math.max(202, Math.min(255, paperLumSum / lightNeutralBorder));
+  const clearLum = Math.max(196, Math.min(242, Math.round(avgPaperLum) - 10));
+  const edgeLum = Math.max(145, clearLum - 52);
+  const band = Math.max(1, clearLum - edgeLum);
+
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (a === 0) continue;
+
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+    const effectiveLum = lum - Math.max(0, chroma - 20) * 0.9;
+
+    if (effectiveLum >= clearLum) {
+      data[i + 3] = 0;
+    } else if (effectiveLum > edgeLum) {
+      const t = Math.max(0, Math.min(1, (clearLum - effectiveLum) / band));
+      data[i + 3] = Math.round(a * Math.pow(t, 0.85));
+      if (chroma <= 28) {
+        data[i] = Math.min(r, Math.round(r * t));
+        data[i + 1] = Math.min(g, Math.round(g * t));
+        data[i + 2] = Math.min(b, Math.round(b * t));
+      }
+    }
+  }
+
+  return true;
+}
+
+/**
+ * Steps to the next or previous zoom preset in a sorted zoom array.
+ */
+export function stepCertificateZoom(
+  current: number,
+  steps: readonly number[],
+  direction: -1 | 1
+): number {
+  if (steps.length === 0) return current;
+  if (direction < 0) {
+    for (let i = steps.length - 1; i >= 0; i--) {
+      if (steps[i] < current - 0.01) return steps[i];
+    }
+    return steps[0];
+  }
+  for (let i = 0; i < steps.length; i++) {
+    if (steps[i] > current + 0.01) return steps[i];
+  }
+  return steps[steps.length - 1];
 }

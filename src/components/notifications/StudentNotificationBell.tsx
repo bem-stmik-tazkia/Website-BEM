@@ -265,6 +265,7 @@ export default function StudentNotificationBell({
             event: "*",
             schema: "public",
             table: "certificates",
+            filter: `user_id=eq.${user.id}`,
           },
           () => {
             fetchNotifications();

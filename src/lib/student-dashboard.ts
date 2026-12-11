@@ -1,8 +1,11 @@
 import "server-only";
 import { createClient } from "@/utils/supabase/server";
 import { getServiceRoleClient } from "@/lib/auth";
+import { attachDigitalSeals } from "@/lib/certificate-seal";
 import type { ApplicationStatus, DynamicFormField } from "@/types/agenda";
 import type { CertificateRecord } from "@/types/certificate";
+import type { StudentFeedbackRecord } from "@/types/feedback";
+import { isMissingFeedbackSchemaError } from "@/lib/feedback-utils";
 import { isAnswerableFormField } from "@/lib/registration-validation";
 import { isSlotRuleFieldId } from "@/lib/slot-quota";
 
@@ -54,6 +57,8 @@ export async function getStudentDashboardData(): Promise<{
   registrations: StudentRegistrationRecord[];
   articles: StudentArticleSummary[];
   certificates: CertificateRecord[];
+  feedbacks: StudentFeedbackRecord[];
+  feedbackSchemaReady: boolean;
 }> {
   const supabase = await createClient();
   const {
@@ -61,7 +66,14 @@ export async function getStudentDashboardData(): Promise<{
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return { user: null, registrations: [], articles: [], certificates: [] };
+    return {
+      user: null,
+      registrations: [],
+      articles: [],
+      certificates: [],
+      feedbacks: [],
+      feedbackSchemaReady: true,
+    };
   }
 
   let profileRole = "mahasiswa";
@@ -93,11 +105,13 @@ export async function getStudentDashboardData(): Promise<{
   let registrations: StudentRegistrationRecord[] = [];
   let articles: StudentArticleSummary[] = [];
   let certificates: CertificateRecord[] = [];
+  let feedbacks: StudentFeedbackRecord[] = [];
+  let feedbackSchemaReady = true;
 
   try {
     const service = getServiceRoleClient();
 
-    const [appsRes, articlesRes, certsRes] = await Promise.all([
+    const [appsRes, articlesRes, certsRes, feedbacksRes] = await Promise.all([
       service
         .from("volunteer_applications")
         .select(
@@ -114,14 +128,59 @@ export async function getStudentDashboardData(): Promise<{
         .select("*")
         .eq("user_id", user.id)
         .order("issued_at", { ascending: false }),
+      service
+        .from("agenda_feedbacks")
+        .select(
+          "id, agenda_id, template_id, certificate_id, application_id, user_id, rating, comment, suggestion, is_anonymous, role_label, source, created_at, updated_at"
+        )
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false }),
     ]);
 
     if (!articlesRes.error && Array.isArray(articlesRes.data)) {
       articles = articlesRes.data as StudentArticleSummary[];
     }
 
+    if (feedbacksRes.error) {
+      if (isMissingFeedbackSchemaError(feedbacksRes.error)) {
+        feedbackSchemaReady = false;
+      }
+    } else if (Array.isArray(feedbacksRes.data)) {
+      feedbacks = feedbacksRes.data as StudentFeedbackRecord[];
+    }
+
     if (!certsRes.error && Array.isArray(certsRes.data)) {
-      certificates = certsRes.data as CertificateRecord[];
+      let rawCerts = certsRes.data as CertificateRecord[];
+      const tplIds = Array.from(
+        new Set(rawCerts.map((c) => c.template_id).filter(Boolean))
+      ) as string[];
+      if (tplIds.length > 0 && feedbackSchemaReady) {
+        const { data: tplFlags, error: tplFlagsErr } = await service
+          .from("certificate_templates")
+          .select("id, require_feedback")
+          .in("id", tplIds);
+        if (tplFlagsErr && isMissingFeedbackSchemaError(tplFlagsErr)) {
+          feedbackSchemaReady = false;
+        } else if (Array.isArray(tplFlags)) {
+          const flagMap = new Map<string, boolean>(
+            (tplFlags as Array<{ id: string; require_feedback?: boolean }>).map((t) => [
+              t.id,
+              typeof t.require_feedback === "boolean" ? t.require_feedback : true,
+            ])
+          );
+          rawCerts = rawCerts.map((c) => ({
+            ...c,
+            render_snapshot: {
+              ...(c.render_snapshot || {}),
+              require_feedback:
+                c.template_id && flagMap.has(c.template_id)
+                  ? flagMap.get(c.template_id)
+                  : c.render_snapshot?.require_feedback,
+            },
+          }));
+        }
+      }
+      certificates = attachDigitalSeals(rawCerts);
     }
 
     if (!appsRes.error && Array.isArray(appsRes.data) && appsRes.data.length > 0) {
@@ -243,5 +302,7 @@ export async function getStudentDashboardData(): Promise<{
     registrations,
     articles,
     certificates,
+    feedbacks,
+    feedbackSchemaReady,
   };
 }

@@ -429,11 +429,10 @@ export async function sendDiscordKegiatanNotification(
   const meta = KEGIATAN_META[typeKey];
 
   const detailSlug = kegiatan.slug || kegiatan.id;
-  const targetUrl =
-    typeKey === "dokumentasi"
+  const targetUrl = detailSlug
+    ? `${siteUrl}/id/agenda/${encodeURIComponent(detailSlug)}`
+    : typeKey === "dokumentasi"
       ? `${siteUrl}/id/dokumentasi`
-      : detailSlug
-      ? `${siteUrl}/id/agenda/${encodeURIComponent(detailSlug)}`
       : `${siteUrl}/id/agenda`;
 
   const fields: DiscordEmbedField[] = [
@@ -534,9 +533,13 @@ export async function sendDiscordKegiatanNotification(
   const validImageUrl = resolveNotificationImageUrl(rawCandidateImage) || galleryFirst;
 
   const cleanDesc = truncateText(stripHtml(kegiatan.description || ""), 360);
+  const docFeedbackHint =
+    typeKey === "dokumentasi"
+      ? "\n\n💬 *Sudah mengikuti kegiatan ini? Jangan lupa beri rating & saranmu di halaman dokumentasi!*"
+      : "";
   const descBody = cleanDesc
-    ? `${cleanDesc}\n\n🔗 **[${meta.cta}](${targetUrl})**`
-    : `🔗 **[${meta.cta}](${targetUrl})**`;
+    ? `${cleanDesc}${docFeedbackHint}\n\n🔗 **[${meta.cta}](${targetUrl})**`
+    : `${docFeedbackHint ? `${docFeedbackHint.trimStart()}\n\n` : ""}🔗 **[${meta.cta}](${targetUrl})**`;
 
   const embed: DiscordEmbed = {
     author: { name: meta.author },
@@ -601,6 +604,87 @@ export async function sendDiscordReleaseUpdateNotification(
 
   return sendDiscordWebhookMessage("pengumuman", {
     content: `🟢 **Pembaruan Portal BEM Selesai${versionStr}!**`,
+    embeds: [embed],
+  });
+}
+
+export interface DiscordFeedbackInvitationPayload {
+  id: string;
+  slug?: string | null;
+  title: string;
+  category?: string | null;
+  date?: string | null;
+  end_date?: string | null;
+  image_url?: string | null;
+  totalResponses: number;
+  averageRating: number;
+}
+
+/**
+ * Menyiarkan ajakan pengisian rating & feedback pasca-acara ke Discord #Pengumuman.
+ */
+export async function sendDiscordFeedbackInvitation(
+  payload: DiscordFeedbackInvitationPayload
+): Promise<DiscordSendResult> {
+  const siteUrl = getBaseSiteUrl();
+  const detailSlug = payload.slug || payload.id;
+  const targetUrl = `${siteUrl}/id/agenda/${encodeURIComponent(detailSlug)}#evaluasi-kegiatan`;
+
+  const dateText = payload.date
+    ? payload.end_date && payload.end_date !== payload.date
+      ? `${formatWibDate(payload.date)} – ${formatWibDate(payload.end_date)}`
+      : formatWibDate(payload.date)
+    : "Telah Terlaksana";
+
+  const ratingSummaryText =
+    payload.totalResponses > 0
+      ? `⭐ ${payload.averageRating.toFixed(1)} / 5.0 (${payload.totalResponses} responden)`
+      : "Belum ada penilaian • Jadilah yang pertama!";
+
+  const rawCandidateImage =
+    !isDefaultPosterPath(payload.image_url) && !isSvgImageUrl(payload.image_url)
+      ? payload.image_url
+      : null;
+  const validImageUrl = resolveNotificationImageUrl(rawCandidateImage);
+
+  const embed: DiscordEmbed = {
+    author: { name: "🌟 AJAKAN EVALUASI & FEEDBACK KEGIATAN BEM STMIK TAZKIA" },
+    title: truncateText(payload.title, 250),
+    url: targetUrl,
+    color: 0xf59e0b,
+    description:
+      `Terima kasih telah berpartisipasi! Bantu panitia meningkatkan kualitas acara berikutnya dengan mengisi rating bintang, pendapat, dan saran singkat.\n\n` +
+      `🔗 **[Isi Rating & Saran Sekarang di Website](${targetUrl})**`,
+    fields: [
+      {
+        name: "📂 Kategori",
+        value: payload.category || "Evaluasi Kegiatan",
+        inline: true,
+      },
+      {
+        name: "📅 Pelaksanaan",
+        value: dateText,
+        inline: true,
+      },
+      {
+        name: "📊 Ringkasan Rating",
+        value: ratingSummaryText,
+        inline: true,
+      },
+      {
+        name: "🔒 Privasi & Ketentuan",
+        value:
+          "Masukan hanya tampil untuk panitia/admin BEM (mendukung kirim Anonim) • 1 akun cukup 1 kali isi.",
+        inline: false,
+      },
+    ],
+    ...(validImageUrl ? { image: { url: validImageUrl } } : {}),
+    footer: { text: "BEM STMIK Tazkia • Evaluasi & Peningkatan Kualitas Kegiatan" },
+    timestamp: new Date().toISOString(),
+  };
+
+  return sendDiscordWebhookMessage("pengumuman", {
+    content: `💬 **Yuk Beri Penilaian & Saran untuk Kegiatan:** **${truncateText(payload.title, 180)}**`,
     embeds: [embed],
   });
 }

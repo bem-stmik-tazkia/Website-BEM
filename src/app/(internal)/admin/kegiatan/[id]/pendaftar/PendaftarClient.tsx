@@ -17,6 +17,7 @@ import {
   FiImage,
   FiLock,
   FiMail,
+  FiMessageSquare,
   FiPlus,
   FiPrinter,
   FiSave,
@@ -1173,6 +1174,12 @@ export default function PendaftarClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href={`/admin/kegiatan/${agenda.id}/feedback`}
+              className="inline-flex items-center gap-2 whitespace-nowrap bg-amber-500 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold hover:bg-amber-600 transition-colors shadow-sm"
+            >
+              <FiMessageSquare size={15} /> Feedback &amp; Saran
+            </Link>
             <Link
               href={`/admin/sertifikat?agendaId=${agenda.id}`}
               className="inline-flex items-center gap-2 whitespace-nowrap bg-indigo-600 text-white px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold hover:bg-indigo-700 transition-colors shadow-sm"

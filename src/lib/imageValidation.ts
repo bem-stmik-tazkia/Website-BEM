@@ -67,7 +67,8 @@ export function isValidPdfSignature(buffer: Buffer): boolean {
 
 /**
  * Validasi PDF aman: memastikan header %PDF- valid dan bebas dari action/skrip aktif
- * berbahaya (/JavaScript, /JS, /Launch, /OpenAction, /AA, /GoToR, /ImportData, /RichMedia, /SubmitForm, /AcroForm).
+ * berbahaya (/JavaScript, /JS, /Launch, /OpenAction, /AA, /GoToR, /ImportData, /RichMedia, /SubmitForm, /AcroForm, /XFA, /EmbeddedFiles),
+ * termasuk varian hex-escaped nama PDF seperti `/J#61vaScript`.
  */
 export function isSafePdfBuffer(buffer: Buffer): boolean {
   if (!isValidPdfSignature(buffer)) return false;
@@ -82,11 +83,28 @@ export function isSafePdfBuffer(buffer: Buffer): boolean {
     "/RichMedia",
     "/SubmitForm",
     "/AcroForm",
+    "/XFA",
+    "/EmbeddedFiles",
   ];
   for (const marker of dangerousMarkers) {
     if (buffer.includes(Buffer.from(marker, "ascii"))) {
       return false;
     }
   }
+
+  // Dekode PDF name hex escapes (#XX) untuk mendeteksi teknik obfuskasi seperti /J#61vaScript
+  const rawAscii = buffer.toString("latin1");
+  const normalizedNames = rawAscii.replace(/#([0-9a-fA-F]{2})/g, (_, hex: string) =>
+    String.fromCharCode(Number.parseInt(hex, 16))
+  );
+  const lowerNormalized = normalizedNames.toLowerCase();
+  for (const marker of dangerousMarkers) {
+    const token = marker.toLowerCase();
+    const pattern = new RegExp(`${token}(?![a-z0-9_])`, "i");
+    if (pattern.test(lowerNormalized)) {
+      return false;
+    }
+  }
+
   return true;
 }

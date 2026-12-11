@@ -16,8 +16,10 @@ import {
   FiEye,
   FiImage,
   FiLock,
+  FiMessageSquare,
   FiRefreshCw,
   FiSearch,
+  FiStar,
   FiX,
   FiXCircle,
 } from "react-icons/fi";
@@ -27,7 +29,16 @@ import { useTranslatedList } from "@/hooks/useTranslatedContent";
 import { useVisibilityRefresh } from "@/hooks/useVisibilityRefresh";
 import type { StudentRegistrationRecord } from "@/lib/student-dashboard";
 import type { CertificateRecord } from "@/types/certificate";
+import type { StudentFeedbackRecord } from "@/types/feedback";
 import CertificatePreviewModal from "@/components/certificates/CertificatePreviewModal";
+import FeedbackModal, {
+  type FeedbackTargetContext,
+} from "@/components/feedback/FeedbackModal";
+import {
+  findMatchingStudentFeedback,
+  isAgendaFeedbackWindowOpen,
+  isCertificateFeedbackUnlocked,
+} from "@/lib/feedback-utils";
 import { getOwnRegistrationSignedUrls } from "@/app/[locale]/dashboard/kegiatan/actions";
 import {
   getRegistrationImagePreviewUrl,
@@ -76,12 +87,17 @@ export default function StudentRegistrationsClient({
   userId,
   registrations,
   certificates = [],
+  initialFeedbacks = [],
+  feedbackSchemaReady = true,
 }: {
   userId: string;
   registrations: StudentRegistrationRecord[];
   certificates?: CertificateRecord[];
+  initialFeedbacks?: StudentFeedbackRecord[];
+  feedbackSchemaReady?: boolean;
 }) {
   const t = useTranslations("StudentDashboard");
+  const tFb = useTranslations("AgendaFeedback");
   const locale = useLocale();
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -90,6 +106,18 @@ export default function StudentRegistrationsClient({
   const [searchQuery, setSearchQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [previewCert, setPreviewCert] = useState<CertificateRecord | null>(null);
+  const [localFeedbacks, setLocalFeedbacks] = useState<StudentFeedbackRecord[]>([]);
+  const [feedbackModalCtx, setFeedbackModalCtx] = useState<{
+    activityTitle: string;
+    target: FeedbackTargetContext;
+    existingFeedback: StudentFeedbackRecord | null;
+    gateCertificate?: CertificateRecord | null;
+  } | null>(null);
+
+  const allFeedbacks = useMemo(
+    () => [...localFeedbacks, ...initialFeedbacks],
+    [localFeedbacks, initialFeedbacks]
+  );
   const [activeReasonModal, setActiveReasonModal] = useState<{
     title: string;
     itemName?: string | null;
@@ -392,19 +420,53 @@ export default function StudentRegistrationsClient({
                     reg.item_id ? `?item=${reg.item_id}` : ""
                   }`
                 : null;
+            const itemNameLower = (reg.item_name || "").trim().toLowerCase();
+            const isPrimaryAcceptedForAgenda =
+              registrations.find(
+                (other) => other.status === "accepted" && other.agenda_id === reg.agenda_id
+              )?.id === reg.id;
             const matchedCertificate = isAccepted
               ? certificates.find(
                   (c) => c.status === "issued" && c.application_id === reg.id
                 ) ||
-                certificates.find(
-                  (c) =>
-                    c.status === "issued" &&
-                    !c.application_id &&
-                    Boolean(c.agenda_id) &&
-                    c.agenda_id === reg.agenda_id
-                ) ||
+                (itemNameLower
+                  ? certificates.find(
+                      (c) =>
+                        c.status === "issued" &&
+                        !c.application_id &&
+                        c.agenda_id === reg.agenda_id &&
+                        c.role_title.toLowerCase().includes(itemNameLower)
+                    )
+                  : undefined) ||
+                (isPrimaryAcceptedForAgenda
+                  ? certificates.find(
+                      (c) =>
+                        c.status === "issued" &&
+                        !c.application_id &&
+                        Boolean(c.agenda_id) &&
+                        c.agenda_id === reg.agenda_id
+                    )
+                  : undefined) ||
                 null
               : null;
+            const matchedCertUnlocked = matchedCertificate
+              ? isCertificateFeedbackUnlocked({
+                  cert: matchedCertificate,
+                  feedbacks: allFeedbacks,
+                  feedbackSchemaReady,
+                })
+              : true;
+            const existingAgendaFeedback = findMatchingStudentFeedback(allFeedbacks, {
+              agendaId: reg.agenda_id,
+              certificateId: matchedCertificate?.id,
+              templateId: matchedCertificate?.template_id,
+            });
+            const canGiveRegFeedback =
+              feedbackSchemaReady &&
+              (isAccepted ||
+                (reg.agenda
+                  ? isAgendaFeedbackWindowOpen({ ...reg.agenda, is_published: true })
+                  : false));
 
             return (
               <div
@@ -532,12 +594,85 @@ export default function StudentRegistrationsClient({
                       {isAccepted && matchedCertificate && (
                         <button
                           type="button"
-                          onClick={() => setPreviewCert(matchedCertificate)}
-                          className="flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-[11px] font-bold shadow-2xs transition-colors cursor-pointer"
+                          onClick={() => {
+                            if (!matchedCertUnlocked) {
+                              setFeedbackModalCtx({
+                                activityTitle: displayTitle,
+                                target: {
+                                  agendaId: matchedCertificate.agenda_id || reg.agenda_id,
+                                  templateId: matchedCertificate.template_id,
+                                  certificateId: matchedCertificate.id,
+                                  applicationId: reg.id,
+                                  source: "certificate",
+                                  roleLabel: matchedCertificate.role_title,
+                                },
+                                existingFeedback: existingAgendaFeedback,
+                                gateCertificate: matchedCertificate,
+                              });
+                            } else {
+                              setPreviewCert(matchedCertificate);
+                            }
+                          }}
+                          className={`flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl text-white text-xs sm:text-[11px] font-bold shadow-2xs transition-colors cursor-pointer ${
+                            !matchedCertUnlocked
+                              ? "bg-amber-600 hover:bg-amber-700"
+                              : "bg-emerald-600 hover:bg-emerald-700"
+                          }`}
                         >
-                          <FiDownload size={13} className="shrink-0" />
-                          <span>{t("certificateIssuedBtn")}</span>
+                          {!matchedCertUnlocked ? (
+                            <>
+                              <FiLock size={13} className="shrink-0" />
+                              <span>{tFb("unlockCertBtn")}</span>
+                            </>
+                          ) : (
+                            <>
+                              <FiDownload size={13} className="shrink-0" />
+                              <span>{t("certificateIssuedBtn")}</span>
+                            </>
+                          )}
                         </button>
+                      )}
+                      {canGiveRegFeedback && (!matchedCertificate || matchedCertUnlocked) && (
+                        existingAgendaFeedback ? (
+                          <span
+                            title={tFb("lockedOnceBadge")}
+                            className="flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl text-xs sm:text-[11px] font-bold border bg-emerald-50 text-emerald-800 border-emerald-200 select-none"
+                          >
+                            <FiStar size={12} className="fill-amber-400 text-amber-500 shrink-0" />
+                            <span>
+                              {tFb("ratedShortBtn", {
+                                rating: existingAgendaFeedback.rating,
+                              })}
+                            </span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFeedbackModalCtx({
+                                activityTitle: displayTitle,
+                                target: {
+                                  agendaId: reg.agenda_id,
+                                  applicationId: reg.id,
+                                  source: "registration",
+                                  roleLabel:
+                                    reg.item_name?.trim() ||
+                                    (agendaType === "lomba"
+                                      ? "Peserta Lomba"
+                                      : agendaType === "volunteer"
+                                        ? "Panitia / Volunteer"
+                                        : "Peserta Kegiatan"),
+                                },
+                                existingFeedback: null,
+                                gateCertificate: null,
+                              })
+                            }
+                            className="flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl text-xs sm:text-[11px] font-bold border transition-colors cursor-pointer bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                          >
+                            <FiMessageSquare size={12} className="shrink-0" />
+                            <span>{tFb("giveFeedbackBtn")}</span>
+                          </button>
+                        )
                       )}
                       {isRejected && reg.rejection_reason && (
                         <button
@@ -598,6 +733,29 @@ export default function StudentRegistrationsClient({
         isOpen={Boolean(previewCert)}
         onClose={() => setPreviewCert(null)}
       />
+
+      {feedbackModalCtx && (
+        <FeedbackModal
+          isOpen={Boolean(feedbackModalCtx)}
+          onClose={() => setFeedbackModalCtx(null)}
+          activityTitle={feedbackModalCtx.activityTitle}
+          target={feedbackModalCtx.target}
+          existingFeedback={feedbackModalCtx.existingFeedback}
+          isCertificateGate={Boolean(feedbackModalCtx.gateCertificate)}
+          onSubmitted={(saved) => {
+            const gateCertToOpen = feedbackModalCtx.gateCertificate || null;
+            setLocalFeedbacks((prev) => [
+              saved,
+              ...prev.filter((item) => item.id !== saved.id),
+            ]);
+            setFeedbackModalCtx(null);
+            if (gateCertToOpen) {
+              setPreviewCert(gateCertToOpen);
+            }
+            router.refresh();
+          }}
+        />
+      )}
 
       {activeReasonModal && (
         <div

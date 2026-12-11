@@ -1,6 +1,7 @@
 import React from "react";
 import { getTranslations } from "next-intl/server";
 import { verifyCertificateCode } from "@/lib/certificate-verify-server";
+import { safeDecodeURIComponent } from "@/lib/certificate-utils";
 import CertificateVerifyClient from "@/components/certificates/CertificateVerifyClient";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export async function generateMetadata({
 }) {
   const { locale, code } = await params;
   const t = await getTranslations({ locale, namespace: "CertificateVerify" });
-  const cleanCode = decodeURIComponent(code || "").toUpperCase();
+  const cleanCode = safeDecodeURIComponent(code || "").toUpperCase();
   return {
     title: `${t("pageTitle")} (${cleanCode}) - BEM STMIK Tazkia`,
     description: t("pageSubtitle"),
@@ -25,12 +26,23 @@ export async function generateMetadata({
 
 export default async function CertificateCodeVerifyPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ locale: string; code: string }>;
+  searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
-  const { code } = await params;
-  const cleanCode = decodeURIComponent(code || "").trim();
-  const { schemaReady, rateLimited, result } = await verifyCertificateCode(cleanCode);
+  const [{ code }, resolvedSearch] = await Promise.all([
+    params,
+    searchParams ?? Promise.resolve({} as Record<string, string | string[] | undefined>),
+  ]);
+  const cleanCode = safeDecodeURIComponent(code || "").trim();
+  const sig = typeof resolvedSearch.sig === "string" ? resolvedSearch.sig : null;
+  const signer = typeof resolvedSearch.signer === "string" ? resolvedSearch.signer : null;
+
+  const { schemaReady, rateLimited, result } = await verifyCertificateCode(cleanCode, {
+    sig,
+    signer,
+  });
 
   return (
     <CertificateVerifyClient

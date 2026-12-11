@@ -962,3 +962,76 @@ export async function sendVolunteerModeratedNotification(
 
   return await sendTelegramMessage(message, { inlineButtons });
 }
+
+export interface AgendaFeedbackNotificationPayload {
+  agendaId?: string | null;
+  templateId?: string | null;
+  activityTitle: string;
+  rating: number;
+  comment: string;
+  suggestion?: string | null;
+  senderName: string;
+  roleLabel?: string | null;
+  source: "agenda" | "registration" | "certificate";
+  isDokumentasi?: boolean;
+}
+
+/**
+ * Mengirim notifikasi ke Telegram internal pengurus saat ada feedback / rating baru masuk.
+ */
+export async function sendAgendaFeedbackNotification(
+  payload: AgendaFeedbackNotificationPayload
+): Promise<{ ok: boolean; error?: string }> {
+  const config = await getTelegramConfig();
+  if (!config.isConfigured || !config.techNotifEnabled) {
+    return { ok: false, error: "Notifikasi teknis Telegram tidak aktif atau belum dikonfigurasi." };
+  }
+
+  const siteUrl = getBaseSiteUrl();
+  const safeTitle = escapeHtml(payload.activityTitle || "Kegiatan BEM");
+  const safeSender = escapeHtml(payload.senderName || "Mahasiswa");
+  const safeRole = payload.roleLabel ? escapeHtml(payload.roleLabel) : null;
+  const safeComment = escapeHtml(truncateText(payload.comment, 700));
+  const safeSuggestion = payload.suggestion
+    ? escapeHtml(truncateText(payload.suggestion, 500))
+    : null;
+  const clampedRating = Math.max(1, Math.min(5, Math.round(Number(payload.rating) || 5)));
+  const stars = "⭐".repeat(clampedRating);
+  const wibTime = formatWibDateTime();
+
+  const sourceLabel =
+    payload.source === "certificate"
+      ? "Pra-Klaim E-Sertifikat"
+      : payload.source === "registration"
+        ? "Pendaftar Kegiatan"
+        : "Halaman Acara";
+
+  const targetUrl = payload.agendaId
+    ? `${siteUrl}/admin/kegiatan/${encodeURIComponent(payload.agendaId)}/feedback${
+        payload.isDokumentasi ? "?from=dokumentasi" : ""
+      }`
+    : payload.templateId
+      ? `${siteUrl}/admin/sertifikat/${encodeURIComponent(payload.templateId)}?tab=feedback`
+      : `${siteUrl}/admin/kegiatan`;
+
+  const message =
+    `🌟 <b>FEEDBACK &amp; RATING KEGIATAN BARU</b>\n\n` +
+    `📌 <b>Kegiatan:</b> ${safeTitle}\n` +
+    `⭐ <b>Penilaian:</b> ${stars} (${clampedRating}/5)\n` +
+    `🧭 <b>Sumber:</b> ${escapeHtml(sourceLabel)}\n` +
+    `👤 <b>Pengirim:</b> ${safeSender}${safeRole ? ` (${safeRole})` : ""}\n` +
+    `📅 <b>Waktu:</b> ${wibTime} WIB\n\n` +
+    `💬 <b>Pendapat / Kesan:</b>\n${safeComment}` +
+    (safeSuggestion ? `\n\n💡 <b>Kritik &amp; Saran:</b>\n${safeSuggestion}` : "");
+
+  const inlineButtons = [
+    [
+      {
+        text: "📊 Buka Rekap Feedback Admin",
+        url: targetUrl,
+      },
+    ],
+  ];
+
+  return await sendTelegramMessage(message, { inlineButtons });
+}

@@ -135,7 +135,10 @@ function resolveDataCellStyle(
     normalizedHeader === "kuota dibutuhkan" ||
     normalizedHeader === "terisi aktif" ||
     normalizedHeader === "sisa kuota" ||
-    normalizedHeader === "ditolak"
+    normalizedHeader === "ditolak" ||
+    normalizedHeader === "rating (1-5)" ||
+    normalizedHeader === "jumlah masukan" ||
+    normalizedHeader === "persentase"
   ) {
     return isZebra ? 9 : 8;
   }
