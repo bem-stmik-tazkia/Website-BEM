@@ -920,7 +920,7 @@ export async function renderCertificateToCanvas(
     curY += 20;
   }
 
-  // 5. Recipient Block (Intro + Team Header/Multi-column Member List + Underline)
+  // 5. Recipient Block (Intro + Team Header/Multi-column Member List)
   {
     const recScale = getScale("recipient");
     const hasRecIntro = Boolean(showIntro && recipientIntro);
@@ -1028,23 +1028,22 @@ export async function renderCertificateToCanvas(
       : 0;
     const widestLineW = Math.max(measuredGridW, widestTeamW);
 
-    const underlineHalf = Math.min(460, Math.max(260, Math.min(recBoxW * 0.44, widestLineW * 0.56 + 40)));
     const recW = positions.recipient?.width
       ? recBoxW
-      : Math.max(underlineHalf * 2 + 60, Math.min(maxContentWidth, widestLineW + 100));
+      : Math.max(520, Math.min(maxContentWidth, widestLineW + 100));
 
     const singleLineAdvance = fonts.isCalligraphy ? 62 : 54;
     const rowAdvance = Math.round(nameSize * (colCount >= 2 ? 1.28 : 1.22));
     const teamHeaderAdvance = teamHeaderLine ? Math.round(teamHeaderSize * 1.32) : 0;
     const memberBlockSpan =
       isMultiLineName || colCount > 1
-        ? (rowCount - 1) * rowAdvance + Math.round(nameSize * 0.72) + 18
+        ? (rowCount - 1) * rowAdvance + Math.round(nameSize * 0.72) + 8
         : singleLineAdvance;
     const recH =
       (hasRecIntro ? 74 : Math.round(nameSize * 0.35) + 16) +
       teamHeaderAdvance +
       memberBlockSpan +
-      44;
+      24;
 
     const pinnedRec = positions.recipient;
     const recAnchorX = pinnedRec?.x ?? centerX;
@@ -1084,7 +1083,6 @@ export async function renderCertificateToCanvas(
     ctx.font = `${fonts.nameWeight} ${nameSize}px ${fonts.name}`;
     if (colCount === 1 && rowCount === 1 && !teamHeaderLine) {
       ctx.fillText(memberLines[0], recAnchorX, yPtr, availableNameW);
-      yPtr += singleLineAdvance;
     } else {
       for (let r = 0; r < rowCount; r++) {
         const rowSlice = memberLines.slice(r * colCount, (r + 1) * colCount);
@@ -1095,16 +1093,11 @@ export async function renderCertificateToCanvas(
             rowSlice.length === 1 ? recAnchorX : rowStartX + cIdx * (colW + colGap);
           ctx.fillText(line, cellX, yPtr, colW);
         });
-        yPtr += r < rowCount - 1 ? rowAdvance : Math.round(nameSize * 0.65) + 18;
+        if (r < rowCount - 1) {
+          yPtr += rowAdvance;
+        }
       }
     }
-
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.moveTo(recAnchorX - underlineHalf, yPtr);
-    ctx.lineTo(recAnchorX + underlineHalf, yPtr);
-    ctx.stroke();
     ctx.restore();
 
     pushBlockBox("recipient", "Nama Penerima", recAnchorX, recAnchorY, recW, recH, recScale);
