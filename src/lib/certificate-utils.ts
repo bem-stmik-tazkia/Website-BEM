@@ -1,4 +1,9 @@
 import type { DynamicFormField, AgendaItem, VolunteerApplication } from "@/types/agenda";
+import {
+  getRepeaterSubFields,
+  isRepeaterRowEmpty,
+  parseRepeaterValue,
+} from "@/lib/registration-utils";
 import type {
   CertificateBlockPosition,
   CertificateCsvRow,
@@ -93,6 +98,22 @@ export function sanitizeCertificateText(raw: unknown, maxLength: number): string
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLength);
+}
+
+export function sanitizeCertificateMultilineText(
+  raw: unknown,
+  maxLength: number,
+  maxLines = 6
+): string {
+  if (typeof raw !== "string") return "";
+  const lines = raw
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0009\u000B\u000C\u000E-\u001F\u007F]/g, " ")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .filter(Boolean)
+    .slice(0, Math.max(1, maxLines));
+  return lines.join("\n").slice(0, maxLength).trim();
 }
 
 export function sanitizeHexColor(raw: unknown): string | undefined {
@@ -605,15 +626,39 @@ export function getCertificateVerifyUrl(
   return qs ? `${basePath}?${qs}` : basePath;
 }
 
-export function extractApplicantInfoForCertificate(
+export interface ExtractedTeamMember {
+  name: string;
+  email?: string | null;
+}
+
+export interface ExtractedApplicantCertificateInfo {
+  recipient_name: string;
+  role_title: string;
+  applicant_email: string | null;
+  team_name: string | null;
+  team_members: ExtractedTeamMember[];
+}
+
+const EMAIL_SIMPLE_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PLACEHOLDER_DASH_RE = /^[-–—_.]+$/;
+
+function isMeaningfulApplicantText(raw: unknown): raw is string {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (trimmed.length < 2) return false;
+  if (PLACEHOLDER_DASH_RE.test(trimmed)) return false;
+  if (trimmed.startsWith("http") || trimmed.startsWith("/") || trimmed.startsWith("[")) {
+    return false;
+  }
+  return true;
+}
+
+export function extractApplicantDetailForCertificate(
   app: VolunteerApplication,
   commonFields: DynamicFormField[] = [],
   agendaItems: AgendaItem[] = [],
   activityType: "event" | "lomba" | "volunteer" | "dokumentasi" = "event"
-): {
-  recipient_name: string;
-  role_title: string;
-} {
+): ExtractedApplicantCertificateInfo {
   const allFields: DynamicFormField[] = [...commonFields];
   const targetItem = app.item_id
     ? agendaItems.find((it) => it.id === app.item_id)
@@ -630,33 +675,108 @@ export function extractApplicantInfoForCertificate(
 
   const findFieldValue = (regex: RegExp): string | null => {
     for (const field of allFields) {
+      if (field.type === "repeater" || field.type === "info_image" || field.type === "file" || field.type === "image") {
+        continue;
+      }
+      if (field.id.startsWith("__slot_")) continue;
       const raw = responses[field.id];
-      if (typeof raw !== "string" || !raw.trim()) continue;
-      if (raw.startsWith("http")) continue;
+      if (!isMeaningfulApplicantText(raw)) continue;
       if (regex.test(field.label || "")) return raw.trim();
     }
     return null;
   };
 
   let recipientName =
-    findFieldValue(/nama\s*lengkap|^nama\s*peserta$|^nama$|^nama\s*tim/i) || null;
+    findFieldValue(/nama\s*lengkap|^nama\s*peserta$|^nama\s*ketua|^nama$/i) ||
+    findFieldValue(/nama\s*tim/i) ||
+    null;
 
   if (!recipientName) {
-    const firstText = Object.values(responses).find(
-      (v) =>
-        typeof v === "string" &&
-        v.trim().length > 1 &&
-        !v.startsWith("http") &&
+    const firstTextEntry = Object.entries(responses).find(
+      ([k, v]) =>
+        !k.startsWith("__") &&
+        isMeaningfulApplicantText(v) &&
         !v.includes("@") &&
         !/^\d{7,}$/.test(v.trim())
     );
-    if (typeof firstText === "string") {
-      recipientName = firstText.trim();
+    if (firstTextEntry && typeof firstTextEntry[1] === "string") {
+      recipientName = firstTextEntry[1].trim();
     }
   }
 
+  const rawTeamName = findFieldValue(/nama\s*tim|kelompok/i);
+  const teamName =
+    rawTeamName && !/^(individu|perorangan|tidak\s*ada)$/i.test(rawTeamName.trim())
+      ? sanitizeCertificateText(rawTeamName, 120)
+      : null;
+
+  let applicantEmail: string | null =
+    typeof app.applicant_email === "string" && EMAIL_SIMPLE_RE.test(app.applicant_email.trim())
+      ? app.applicant_email.trim().toLowerCase()
+      : null;
+  if (!applicantEmail) {
+    for (const field of allFields) {
+      if (field.type === "email" || /email|surel/i.test(field.label || "")) {
+        const raw = responses[field.id];
+        if (typeof raw === "string" && EMAIL_SIMPLE_RE.test(raw.trim())) {
+          applicantEmail = raw.trim().toLowerCase();
+          break;
+        }
+      }
+    }
+  }
+
+  const teamMembers: ExtractedTeamMember[] = [];
+  const seenMemberKeys = new Set<string>();
+  const addMember = (nameRaw: string, emailRaw?: string | null) => {
+    const cleanName = sanitizeCertificateText(nameRaw, 120);
+    if (!cleanName || PLACEHOLDER_DASH_RE.test(cleanName) || cleanName.length < 2) return;
+    const key = cleanName.toLowerCase();
+    if (seenMemberKeys.has(key)) return;
+    seenMemberKeys.add(key);
+    const cleanEmail =
+      emailRaw && EMAIL_SIMPLE_RE.test(emailRaw.trim())
+        ? emailRaw.trim().toLowerCase()
+        : null;
+    teamMembers.push({ name: cleanName, email: cleanEmail });
+  };
+
+  for (const field of allFields) {
+    if (field.type !== "repeater") continue;
+    const rows = parseRepeaterValue(responses[field.id]);
+    if (!rows || rows.length === 0) continue;
+    const subFields = getRepeaterSubFields(field);
+    const nameSubField =
+      subFields.find((sf) => /nama|name|anggota/i.test(sf.label || sf.key)) ||
+      subFields.find((sf) => sf.type !== "select") ||
+      subFields[0];
+    const emailSubField = subFields.find((sf) => /email|surel/i.test(sf.label || sf.key));
+    if (!nameSubField) continue;
+
+    for (const row of rows) {
+      if (isRepeaterRowEmpty(row)) continue;
+      const val = row[nameSubField.key];
+      if (!isMeaningfulApplicantText(val)) continue;
+      addMember(val, emailSubField ? row[emailSubField.key] : null);
+    }
+  }
+
+  if (!recipientName && teamMembers.length > 0) {
+    recipientName = teamMembers[0].name;
+  }
   if (!recipientName) {
     recipientName = "Peserta Kegiatan";
+  }
+
+  const cleanRecipientName = sanitizeCertificateText(recipientName, 120) || "Peserta Kegiatan";
+  // Jika ada daftar anggota repeater dan nama pendaftar utama bukan sekadar nama tim / default, pastikan pendaftar utama ikut terdata di urutan pertama
+  if (
+    teamMembers.length > 0 &&
+    cleanRecipientName !== "Peserta Kegiatan" &&
+    (!teamName || cleanRecipientName.toLowerCase() !== teamName.toLowerCase()) &&
+    !seenMemberKeys.has(cleanRecipientName.toLowerCase())
+  ) {
+    teamMembers.unshift({ name: cleanRecipientName, email: applicantEmail });
   }
 
   let roleTitle = "Peserta";
@@ -667,8 +787,32 @@ export function extractApplicantInfoForCertificate(
   }
 
   return {
-    recipient_name: sanitizeCertificateText(recipientName, 120),
+    recipient_name: cleanRecipientName,
     role_title: sanitizeCertificateText(roleTitle, 120) || "Peserta",
+    applicant_email: applicantEmail,
+    team_name: teamName,
+    team_members: teamMembers,
+  };
+}
+
+export function extractApplicantInfoForCertificate(
+  app: VolunteerApplication,
+  commonFields: DynamicFormField[] = [],
+  agendaItems: AgendaItem[] = [],
+  activityType: "event" | "lomba" | "volunteer" | "dokumentasi" = "event"
+): {
+  recipient_name: string;
+  role_title: string;
+} {
+  const detail = extractApplicantDetailForCertificate(
+    app,
+    commonFields,
+    agendaItems,
+    activityType
+  );
+  return {
+    recipient_name: detail.recipient_name,
+    role_title: detail.role_title,
   };
 }
 
@@ -738,10 +882,12 @@ const CSV_NUMBER_HEADER_RE =
   /^(nomor|number|no[_\s]*sertifikat|nomor\s*sertifikat)$/;
 const CSV_DESC_HEADER_RE =
   /^(keterangan|catatan|desc|description)$/;
+const CSV_EMAIL_HEADER_RE =
+  /^(email|e-mail|surel|email[_\s]*mahasiswa|user[_\s]*email|recipient[_\s]*email)$/;
 
 /**
  * Parses CSV/TSV text (auto-detecting `;`, `,`, or tab delimiters) into certificate recipient rows.
- * Supports headers (nama, peran/role, nomor, keterangan) or simple 1-2 column (nama; peran) lists.
+ * Supports headers (nama, peran/role, nomor, keterangan, email) or simple positional columns.
  */
 export function parseCertificateCsvImport(
   rawText: string,
@@ -778,13 +924,15 @@ export function parseCertificateCsvImport(
       CSV_NAME_HEADER_RE.test(c) ||
       CSV_ROLE_HEADER_RE.test(c) ||
       CSV_NUMBER_HEADER_RE.test(c) ||
-      CSV_DESC_HEADER_RE.test(c)
+      CSV_DESC_HEADER_RE.test(c) ||
+      CSV_EMAIL_HEADER_RE.test(c)
   );
 
   let nameIdx = 0;
   let roleIdx = 1;
   let numberIdx = 2;
   let descIdx = 3;
+  let emailIdx = 4;
   let startIndex = 0;
 
   if (looksLikeHeader) {
@@ -793,6 +941,7 @@ export function parseCertificateCsvImport(
     roleIdx = firstCells.findIndex((c) => CSV_ROLE_HEADER_RE.test(c));
     numberIdx = firstCells.findIndex((c) => CSV_NUMBER_HEADER_RE.test(c));
     descIdx = firstCells.findIndex((c) => CSV_DESC_HEADER_RE.test(c));
+    emailIdx = firstCells.findIndex((c) => CSV_EMAIL_HEADER_RE.test(c));
     if (nameIdx < 0) nameIdx = 0;
   }
 
@@ -801,7 +950,7 @@ export function parseCertificateCsvImport(
 
   for (let i = startIndex; i < lines.length; i++) {
     const cols = splitDelimitedLine(lines[i], delimiter);
-    const name = sanitizeCertificateText(cols[nameIdx] || "", 120);
+    const name = sanitizeCertificateMultilineText(cols[nameIdx] || "", 320);
     if (!name) {
       errors.push(`Baris ${i + 1}: Kolom nama kosong, dilewati.`);
       continue;
@@ -810,12 +959,19 @@ export function parseCertificateCsvImport(
     const rawRole = roleIdx >= 0 ? sanitizeCertificateText(cols[roleIdx] || "", 120) : "";
     const rawNum = numberIdx >= 0 ? sanitizeCertificateText(cols[numberIdx] || "", 100) : "";
     const rawDesc = descIdx >= 0 ? sanitizeCertificateText(cols[descIdx] || "", 400) : "";
+    const rawEmailRaw = emailIdx >= 0 ? (cols[emailIdx] || "").trim().toLowerCase() : "";
+    const rawEmail =
+      rawEmailRaw && EMAIL_SIMPLE_RE.test(rawEmailRaw) ? rawEmailRaw : null;
+    if (rawEmailRaw && !rawEmail && !PLACEHOLDER_DASH_RE.test(rawEmailRaw)) {
+      errors.push(`Baris ${i + 1}: Format email "${rawEmailRaw}" tidak valid, akun tidak ditautkan.`);
+    }
 
     rows.push({
       recipient_name: name,
       role_title: rawRole || sanitizeCertificateText(defaultRole, 120) || "Peserta",
       certificate_number: rawNum || null,
       description_override: rawDesc || null,
+      recipient_email: rawEmail,
     });
   }
 

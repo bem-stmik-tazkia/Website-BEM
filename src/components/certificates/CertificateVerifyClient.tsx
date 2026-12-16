@@ -190,7 +190,7 @@ export default function CertificateVerifyClient({
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
                         <FiUser size={12} /> {t("recipientLabel")}
                       </span>
-                      <p className="text-base sm:text-lg font-extrabold text-on-surface break-words">
+                      <p className="text-base sm:text-lg font-extrabold text-on-surface break-words whitespace-pre-line">
                         {verification?.recipient_name}
                       </p>
                     </div>

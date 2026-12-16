@@ -4,6 +4,7 @@ import {
   buildTemplateSnapshot,
   certificateRecordToRenderData,
   clampCertificateLayoutConfig,
+  extractApplicantDetailForCertificate,
   extractApplicantInfoForCertificate,
   extractSequenceFromCertificateNumber,
   formatCertificateNumber,
@@ -14,6 +15,7 @@ import {
   resolveCertificateDescription,
   safeDecodeURIComponent,
   sanitizeCertificateAssetUrl,
+  sanitizeCertificateMultilineText,
   sanitizeCertificateText,
   stepCertificateZoom,
   stripWhitePaperFromRgbaPixels,
@@ -500,4 +502,80 @@ test("stepCertificateZoom steps safely within bounds", () => {
   assert.equal(stepCertificateZoom(1.5, steps, 1), 2);
   assert.equal(stepCertificateZoom(2, steps, 1), 2);
   assert.equal(stepCertificateZoom(1.5, steps, -1), 1.25);
+});
+
+test("extractApplicantDetailForCertificate extracts team members from repeater, skips internal slot keys, and preserves lomba item role", () => {
+  const detail = extractApplicantDetailForCertificate(
+    {
+      id: "app-tim-1",
+      agenda_id: "ag-lomba",
+      item_id: "item-futsal",
+      item_name: "Futsal Putra",
+      applicant_email: "andi@student.tazkia.ac.id",
+      status: "accepted",
+      responses: {
+        __slot_angkatan: "2024",
+        __slot_jurusan: "Teknik Informatika (TI)",
+        f_tim: "Tazkia FC",
+        f_ketua: "Andi Pratama",
+        f_anggota: JSON.stringify([
+          { nama: "Andi Pratama", nim: "24101001" },
+          { nama: "Budi Santoso", nim: "24101002", email: "budi@student.tazkia.ac.id" },
+          { nama: "Citra Wijaya", nim: "24101003" },
+        ]),
+      },
+      created_at: "2026-12-16T04:00:00Z",
+    },
+    [
+      { id: "f_tim", type: "text", label: "Nama Tim", required: true },
+      { id: "f_ketua", type: "text", label: "Nama Ketua", required: true },
+      {
+        id: "f_anggota",
+        type: "repeater",
+        label: "Daftar Anggota Tim",
+        required: true,
+        sub_fields: [
+          { key: "nama", label: "Nama Lengkap", type: "text", required: true },
+          { key: "nim", label: "NIM", type: "text", required: true },
+          { key: "email", label: "Email", type: "text", required: false },
+        ],
+      },
+    ],
+    [],
+    "lomba"
+  );
+
+  assert.equal(detail.recipient_name, "Andi Pratama");
+  assert.equal(detail.role_title, "Peserta — Futsal Putra");
+  assert.equal(detail.team_name, "Tazkia FC");
+  assert.equal(detail.applicant_email, "andi@student.tazkia.ac.id");
+  assert.deepEqual(detail.team_members, [
+    { name: "Andi Pratama", email: null },
+    { name: "Budi Santoso", email: "budi@student.tazkia.ac.id" },
+    { name: "Citra Wijaya", email: null },
+  ]);
+});
+
+test("parseCertificateCsvImport parses optional email column and warns on invalid email", () => {
+  const csv =
+    "nama;peran;nomor;keterangan;email\r\n" +
+    "Rina Putri;Juara 1 — UI/UX;;;Rina@student.tazkia.ac.id\r\n" +
+    "Doni Kusuma;Juara 2 — UI/UX;;;bukan-email";
+
+  const parsed = parseCertificateCsvImport(csv, "Peserta");
+  assert.equal(parsed.rows.length, 2);
+  assert.equal(parsed.rows[0].recipient_email, "rina@student.tazkia.ac.id");
+  assert.equal(parsed.rows[1].recipient_email, null);
+  assert.equal(parsed.errors.length, 1);
+});
+
+test("sanitizeCertificateMultilineText preserves line breaks for team member lists while stripping unsafe control chars", () => {
+  const clean = sanitizeCertificateMultilineText(
+    "  Tim sorak HIHU\x00\r\n\r\n  Abrar Danendra  \t\nMaulana Septian\x07  ",
+    320
+  );
+  assert.equal(clean, "Tim sorak HIHU\nAbrar Danendra\nMaulana Septian");
+
+  const capped = sanitizeCertificateMultilineText("A\nB\nC\nD\nE\nF\nG", 320, 6);
+  assert.equal(capped, "A\nB\nC\nD\nE\nF");
 });

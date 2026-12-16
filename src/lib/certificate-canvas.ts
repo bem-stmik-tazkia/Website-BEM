@@ -482,12 +482,28 @@ function drawQrCodeOnCanvas(
 
   ctx.textAlign = "center";
   ctx.fillStyle = "#64748B";
-  ctx.font = "bold 14px sans-serif";
-  ctx.fillText(captionText, x + cardSize / 2, y + cardSize + 14);
+  const captionSize = fitTextFontSize(
+    ctx,
+    captionText,
+    cardSize - 24,
+    (s) => `bold ${s}px sans-serif`,
+    14,
+    10
+  );
+  ctx.font = `bold ${captionSize}px sans-serif`;
+  ctx.fillText(captionText, x + cardSize / 2, y + cardSize + 14, cardSize - 24);
 
   ctx.fillStyle = codeColor;
-  ctx.font = "bold 19px monospace";
-  ctx.fillText(codeText, x + cardSize / 2, y + cardSize + 40);
+  const codeFontSize = fitTextFontSize(
+    ctx,
+    codeText,
+    cardSize - 24,
+    (s) => `bold ${s}px monospace`,
+    17,
+    11
+  );
+  ctx.font = `bold ${codeFontSize}px monospace`;
+  ctx.fillText(codeText, x + cardSize / 2, y + cardSize + 40, cardSize - 24);
   ctx.restore();
 }
 
@@ -903,30 +919,71 @@ export async function renderCertificateToCanvas(
     curY += 20;
   }
 
-  // 5. Recipient Block (Intro + Name + Underline)
+  // 5. Recipient Block (Intro + Name [single or multi-line] + Underline)
   {
     const recScale = getScale("recipient");
     const hasRecIntro = Boolean(showIntro && recipientIntro);
-    const nameText = data.recipient_name.trim() || "Nama Penerima";
+    const rawNameLines = (data.recipient_name || "")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 6);
+    const nameLines = rawNameLines.length > 0 ? rawNameLines : ["Nama Penerima"];
+    const isMultiLineName = nameLines.length > 1;
     const defaultRecAreaW = maxContentWidth;
     const recBoxW = getCustomWidth("recipient", defaultRecAreaW);
-    const maxNameSize = fonts.isCalligraphy ? 116 : 94;
-    const minNameSize = fonts.isCalligraphy ? 56 : 42;
-    const nameSize = fitTextFontSize(
-      ctx,
-      nameText,
-      Math.max(280, recBoxW - 60),
-      (s) => `${fonts.nameWeight} ${s}px ${fonts.name}`,
-      maxNameSize,
-      minNameSize
-    );
+    const availableNameW = Math.max(280, recBoxW - 60);
+
+    const maxNameSize = !isMultiLineName
+      ? fonts.isCalligraphy
+        ? 116
+        : 94
+      : nameLines.length === 2
+        ? fonts.isCalligraphy
+          ? 78
+          : 66
+        : nameLines.length <= 4
+          ? fonts.isCalligraphy
+            ? 60
+            : 52
+          : fonts.isCalligraphy
+            ? 48
+            : 42;
+    const minNameSize = !isMultiLineName
+      ? fonts.isCalligraphy
+        ? 56
+        : 42
+      : 22;
+
+    let nameSize = maxNameSize;
+    for (const line of nameLines) {
+      const fitted = fitTextFontSize(
+        ctx,
+        line,
+        availableNameW,
+        (s) => `${fonts.nameWeight} ${s}px ${fonts.name}`,
+        nameSize,
+        minNameSize
+      );
+      if (fitted < nameSize) nameSize = fitted;
+    }
+
     ctx.font = `${fonts.nameWeight} ${nameSize}px ${fonts.name}`;
-    const nameMeasuredW = ctx.measureText(nameText).width;
+    const widestLineW = Math.max(
+      ...nameLines.map((line) => ctx.measureText(line).width)
+    );
     const underlineHalf = Math.min(420, recBoxW * 0.42);
     const recW = positions.recipient?.width
       ? recBoxW
-      : Math.max(underlineHalf * 2 + 60, Math.min(maxContentWidth, nameMeasuredW + 100));
-    const recH = (hasRecIntro ? 74 : 0) + (fonts.isCalligraphy ? 124 : 110);
+      : Math.max(underlineHalf * 2 + 60, Math.min(maxContentWidth, widestLineW + 100));
+    const singleLineAdvance = fonts.isCalligraphy ? 62 : 54;
+    const multiLineAdvance = Math.round(nameSize * 1.24);
+    const nameBlockSpan = isMultiLineName
+      ? (nameLines.length - 1) * multiLineAdvance + Math.round(nameSize * 0.72) + 22
+      : singleLineAdvance;
+    const recH = isMultiLineName
+      ? (hasRecIntro ? 74 : 0) + nameBlockSpan + 48
+      : (hasRecIntro ? 74 : 0) + (fonts.isCalligraphy ? 124 : 110);
 
     const pinnedRec = positions.recipient;
     const recAnchorX = pinnedRec?.x ?? centerX;
@@ -952,13 +1009,20 @@ export async function renderCertificateToCanvas(
       ctx.fillText(recipientIntro, recAnchorX, yPtr);
       yPtr += 70;
     } else {
-      yPtr += 22;
+      yPtr += isMultiLineName ? Math.round(nameSize * 0.42) + 8 : 22;
     }
 
     ctx.fillStyle = palette.primary;
     ctx.font = `${fonts.nameWeight} ${nameSize}px ${fonts.name}`;
-    ctx.fillText(nameText, recAnchorX, yPtr);
-    yPtr += fonts.isCalligraphy ? 62 : 54;
+    if (isMultiLineName) {
+      nameLines.forEach((line, idx) => {
+        ctx.fillText(line, recAnchorX, yPtr, availableNameW);
+        yPtr += idx < nameLines.length - 1 ? multiLineAdvance : Math.round(nameSize * 0.65) + 18;
+      });
+    } else {
+      ctx.fillText(nameLines[0], recAnchorX, yPtr, availableNameW);
+      yPtr += singleLineAdvance;
+    }
 
     ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 3.5;
@@ -987,7 +1051,7 @@ export async function renderCertificateToCanvas(
       roleMaxTextW,
       (s) => `bold ${s}px ${fonts.body}`,
       36,
-      20
+      15
     );
     ctx.font = `bold ${roleFontSize}px ${fonts.body}`;
     const roleMeasuredWidth = ctx.measureText(roleText).width;
@@ -1034,7 +1098,7 @@ export async function renderCertificateToCanvas(
 
     ctx.fillStyle = palette.pillText;
     ctx.font = `bold ${roleFontSize}px ${fonts.body}`;
-    ctx.fillText(roleText, roleAnchorX, yPtr + 2);
+    ctx.fillText(roleText, roleAnchorX, yPtr + 2, Math.max(200, pillW - 44));
     ctx.restore();
 
     pushBlockBox("role", "Peran / Predikat", roleAnchorX, roleAnchorY, roleW, roleH, roleScale);

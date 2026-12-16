@@ -425,41 +425,51 @@ export default function StudentRegistrationsClient({
               registrations.find(
                 (other) => other.status === "accepted" && other.agenda_id === reg.agenda_id
               )?.id === reg.id;
-            const matchedCertificate = isAccepted
-              ? certificates.find(
+            const directCertMatches = isAccepted
+              ? certificates.filter(
                   (c) => c.status === "issued" && c.application_id === reg.id
-                ) ||
-                (itemNameLower
-                  ? certificates.find(
-                      (c) =>
-                        c.status === "issued" &&
-                        !c.application_id &&
-                        c.agenda_id === reg.agenda_id &&
-                        c.role_title.toLowerCase().includes(itemNameLower)
-                    )
-                  : undefined) ||
-                (isPrimaryAcceptedForAgenda
-                  ? certificates.find(
-                      (c) =>
-                        c.status === "issued" &&
-                        !c.application_id &&
-                        Boolean(c.agenda_id) &&
-                        c.agenda_id === reg.agenda_id
-                    )
-                  : undefined) ||
-                null
-              : null;
-            const matchedCertUnlocked = matchedCertificate
-              ? isCertificateFeedbackUnlocked({
-                  cert: matchedCertificate,
-                  feedbacks: allFeedbacks,
-                  feedbackSchemaReady,
-                })
-              : true;
+                )
+              : [];
+            const legacyCertMatches =
+              isAccepted && directCertMatches.length === 0
+                ? (() => {
+                    if (itemNameLower) {
+                      const byItem = certificates.filter(
+                        (c) =>
+                          c.status === "issued" &&
+                          !c.application_id &&
+                          c.agenda_id === reg.agenda_id &&
+                          c.role_title.toLowerCase().includes(itemNameLower)
+                      );
+                      if (byItem.length > 0) return byItem;
+                    }
+                    if (isPrimaryAcceptedForAgenda) {
+                      const byAgenda = certificates.filter(
+                        (c) =>
+                          c.status === "issued" &&
+                          !c.application_id &&
+                          Boolean(c.agenda_id) &&
+                          c.agenda_id === reg.agenda_id
+                      );
+                      if (byAgenda.length > 0) return byAgenda;
+                    }
+                    return [];
+                  })()
+                : [];
+            const matchedCertificates =
+              directCertMatches.length > 0 ? directCertMatches : legacyCertMatches;
+            const primaryMatchedCert = matchedCertificates[0] || null;
+            const allMatchedCertsUnlocked = matchedCertificates.every((mc) =>
+              isCertificateFeedbackUnlocked({
+                cert: mc,
+                feedbacks: allFeedbacks,
+                feedbackSchemaReady,
+              })
+            );
             const existingAgendaFeedback = findMatchingStudentFeedback(allFeedbacks, {
               agendaId: reg.agenda_id,
-              certificateId: matchedCertificate?.id,
-              templateId: matchedCertificate?.template_id,
+              certificateId: primaryMatchedCert?.id,
+              templateId: primaryMatchedCert?.template_id,
             });
             const canGiveRegFeedback =
               feedbackSchemaReady &&
@@ -591,48 +601,69 @@ export default function StudentRegistrationsClient({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
-                      {isAccepted && matchedCertificate && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!matchedCertUnlocked) {
-                              setFeedbackModalCtx({
-                                activityTitle: displayTitle,
-                                target: {
-                                  agendaId: matchedCertificate.agenda_id || reg.agenda_id,
-                                  templateId: matchedCertificate.template_id,
-                                  certificateId: matchedCertificate.id,
-                                  applicationId: reg.id,
-                                  source: "certificate",
-                                  roleLabel: matchedCertificate.role_title,
-                                },
-                                existingFeedback: existingAgendaFeedback,
-                                gateCertificate: matchedCertificate,
-                              });
-                            } else {
-                              setPreviewCert(matchedCertificate);
-                            }
-                          }}
-                          className={`flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl text-white text-xs sm:text-[11px] font-bold shadow-2xs transition-colors cursor-pointer ${
-                            !matchedCertUnlocked
-                              ? "bg-amber-600 hover:bg-amber-700"
-                              : "bg-emerald-600 hover:bg-emerald-700"
-                          }`}
-                        >
-                          {!matchedCertUnlocked ? (
-                            <>
-                              <FiLock size={13} className="shrink-0" />
-                              <span>{tFb("unlockCertBtn")}</span>
-                            </>
-                          ) : (
-                            <>
-                              <FiDownload size={13} className="shrink-0" />
-                              <span>{t("certificateIssuedBtn")}</span>
-                            </>
-                          )}
-                        </button>
-                      )}
-                      {canGiveRegFeedback && (!matchedCertificate || matchedCertUnlocked) && (
+                      {isAccepted &&
+                        matchedCertificates.map((certItem) => {
+                          const certUnlocked = isCertificateFeedbackUnlocked({
+                            cert: certItem,
+                            feedbacks: allFeedbacks,
+                            feedbackSchemaReady,
+                          });
+                          const hasDistinctNames =
+                            matchedCertificates.length > 1 &&
+                            new Set(
+                              matchedCertificates.map((m) =>
+                                m.recipient_name.trim().toLowerCase()
+                              )
+                            ).size > 1;
+                          const multiSuffix =
+                            matchedCertificates.length > 1
+                              ? ` (${hasDistinctNames ? certItem.recipient_name : certItem.role_title})`
+                              : "";
+
+                          return (
+                            <button
+                              key={certItem.id}
+                              type="button"
+                              onClick={() => {
+                                if (!certUnlocked) {
+                                  setFeedbackModalCtx({
+                                    activityTitle: displayTitle,
+                                    target: {
+                                      agendaId: certItem.agenda_id || reg.agenda_id,
+                                      templateId: certItem.template_id,
+                                      certificateId: certItem.id,
+                                      applicationId: reg.id,
+                                      source: "certificate",
+                                      roleLabel: certItem.role_title,
+                                    },
+                                    existingFeedback: existingAgendaFeedback,
+                                    gateCertificate: certItem,
+                                  });
+                                } else {
+                                  setPreviewCert(certItem);
+                                }
+                              }}
+                              className={`flex-1 sm:flex-none min-w-fit whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-xl text-white text-xs sm:text-[11px] font-bold shadow-2xs transition-colors cursor-pointer ${
+                                !certUnlocked
+                                  ? "bg-amber-600 hover:bg-amber-700"
+                                  : "bg-emerald-600 hover:bg-emerald-700"
+                              }`}
+                            >
+                              {!certUnlocked ? (
+                                <>
+                                  <FiLock size={13} className="shrink-0" />
+                                  <span>{tFb("unlockCertBtn")}{multiSuffix}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <FiDownload size={13} className="shrink-0" />
+                                  <span>{t("certificateIssuedBtn")}{multiSuffix}</span>
+                                </>
+                              )}
+                            </button>
+                          );
+                        })}
+                      {canGiveRegFeedback && (matchedCertificates.length === 0 || allMatchedCertsUnlocked) && (
                         existingAgendaFeedback ? (
                           <span
                             title={tFb("lockedOnceBadge")}

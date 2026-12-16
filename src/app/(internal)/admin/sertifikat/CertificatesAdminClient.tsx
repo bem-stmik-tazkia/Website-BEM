@@ -55,12 +55,20 @@ export default function CertificatesAdminClient({
   const preselectedAgenda = initialAgendaId
     ? initialOverview.agendas.find((a) => a.id === initialAgendaId) || null
     : null;
-  const matchingExistingTemplate = initialAgendaId
-    ? templates.find((t) => t.agenda_id === initialAgendaId) || null
-    : null;
+  const matchingExistingTemplates = useMemo(
+    () =>
+      initialAgendaId
+        ? templates.filter((t) => t.agenda_id === initialAgendaId)
+        : [],
+    [initialAgendaId, templates]
+  );
 
   const [isCreateOpen, setIsCreateOpen] = useState(
-    Boolean(initialAgendaId && !matchingExistingTemplate && initialOverview.schemaReady)
+    Boolean(
+      initialAgendaId &&
+        matchingExistingTemplates.length === 0 &&
+        initialOverview.schemaReady
+    )
   );
   const [creating, setCreating] = useState(false);
 
@@ -232,23 +240,52 @@ export default function CertificatesAdminClient({
       </div>
 
       {/* Pintasan khusus jika datang dari ?agendaId= dan sudah punya template */}
-      {matchingExistingTemplate && (
-        <div className="bg-primary/5 border border-primary/25 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-primary">
-              Template Terkait Kegiatan Ditemukan
-            </p>
-            <p className="text-sm font-extrabold text-on-surface mt-0.5">
-              {matchingExistingTemplate.title} ({matchingExistingTemplate.issued_count || 0} sertifikat terbit)
-            </p>
+      {matchingExistingTemplates.length > 0 && (
+        <div className="bg-primary/5 border border-primary/25 rounded-2xl p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-primary">
+                Template Terkait Kegiatan Ditemukan ({matchingExistingTemplates.length})
+              </p>
+              {preselectedAgenda && (
+                <p className="text-xs text-on-surface-variant mt-0.5">
+                  Kegiatan: <strong className="text-on-surface">{preselectedAgenda.title}</strong>
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsCreateOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-primary/40 bg-surface text-primary text-xs font-bold hover:bg-primary/10 shrink-0 cursor-pointer"
+            >
+              <FiPlus size={14} />
+              <span>Buat Template Tambahan (mis. Juara)</span>
+            </button>
           </div>
-          <Link
-            href={`/admin/sertifikat/${matchingExistingTemplate.id}`}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 shrink-0"
-          >
-            <span>Buka &amp; Terbitkan</span>
-            <FiArrowRight size={14} />
-          </Link>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {matchingExistingTemplates.map((tpl) => (
+              <div
+                key={tpl.id}
+                className="bg-surface border border-outline-variant/30 rounded-xl p-3 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-on-surface truncate">
+                    {tpl.title}
+                  </p>
+                  <p className="text-[11px] text-on-surface-variant truncate">
+                    {tpl.subtitle} • {tpl.issued_count || 0} sertifikat terbit
+                  </p>
+                </div>
+                <Link
+                  href={`/admin/sertifikat/${tpl.id}`}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-bold hover:bg-primary/90 shrink-0"
+                >
+                  <span>Buka</span>
+                  <FiArrowRight size={13} />
+                </Link>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

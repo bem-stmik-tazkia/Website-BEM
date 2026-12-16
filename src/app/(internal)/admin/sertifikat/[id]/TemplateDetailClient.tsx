@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -45,6 +45,7 @@ import {
   formatIndonesianLongDate,
   parseCertificateCsvImport,
   sanitizeCertificateFilename,
+  type ExtractedTeamMember,
 } from "@/lib/certificate-utils";
 import { downloadCsvFile } from "@/lib/excel-export";
 import { useToast } from "@/components/ui/Toast";
@@ -73,6 +74,92 @@ const QUICK_ROLES = [
   "Juara 2",
   "Juara 3",
 ];
+
+const LOMBA_QUICK_PRESETS = [
+  { label: "Peserta", role: "Peserta" },
+  { label: "Juara 1", role: "Juara 1" },
+  { label: "Juara 2", role: "Juara 2" },
+  { label: "Juara 3", role: "Juara 3" },
+  { label: "Harapan 1", role: "Juara Harapan 1" },
+];
+
+interface CandidateDraftRow {
+  rowKey: string;
+  application_id: string;
+  user_id: string | null;
+  primary_email: string | null;
+  recipient_email: string | null;
+  item_name: string | null;
+  team_name: string | null;
+  team_members: ExtractedTeamMember[];
+  default_recipient_name: string;
+  already_issued: boolean;
+  existing_certificates: AcceptedApplicantCandidate["existing_certificates"];
+  revoked_count: number;
+  isExtraRow: boolean;
+  selected: boolean;
+  recipient_name: string;
+  role_title: string;
+}
+
+function formatTeamDisplayName(teamName: string): string {
+  const clean = teamName.trim();
+  return /^tim\b/i.test(clean) ? clean : `Tim ${clean}`;
+}
+
+function getTeamNamePresets(row: CandidateDraftRow): Array<{ label: string; value: string }> {
+  const presets: Array<{ label: string; value: string }> = [];
+  if (row.team_members.length <= 1 && !row.team_name) return presets;
+
+  presets.push({ label: "Ketua", value: row.default_recipient_name });
+  if (row.team_name) {
+    presets.push({ label: "Nama Tim", value: formatTeamDisplayName(row.team_name) });
+  }
+  if (row.team_members.length > 1) {
+    presets.push({
+      label: "Semua Nama",
+      value: row.team_members.map((m) => m.name).join("\n"),
+    });
+  }
+  if (row.team_name && row.team_members.length > 1) {
+    presets.push({
+      label: "Tim + Nama",
+      value: `${formatTeamDisplayName(row.team_name)}\n${row.team_members.map((m) => m.name).join("\n")}`,
+    });
+  }
+  return presets;
+}
+
+function formatPresetRoleTitle(baseRole: string, itemName?: string | null): string {
+  const cleanItem = itemName?.trim();
+  return cleanItem ? `${baseRole} — ${cleanItem}` : baseRole;
+}
+
+function buildPrimaryDraftRow(
+  c: AcceptedApplicantCandidate,
+  defaultSelectUnissued = true
+): CandidateDraftRow {
+  return {
+    rowKey: c.application_id,
+    application_id: c.application_id,
+    user_id: c.user_id,
+    primary_email: c.applicant_email,
+    recipient_email: c.applicant_email,
+    item_name: c.item_name,
+    team_name: c.team_name,
+    team_members: Array.isArray(c.team_members) ? c.team_members : [],
+    default_recipient_name: c.recipient_name,
+    already_issued: c.already_issued,
+    existing_certificates: Array.isArray(c.existing_certificates)
+      ? c.existing_certificates
+      : [],
+    revoked_count: c.revoked_count || 0,
+    isExtraRow: false,
+    selected: !c.already_issued && defaultSelectUnissued,
+    recipient_name: c.recipient_name,
+    role_title: c.role_title,
+  };
+}
 
 export default function TemplateDetailClient({
   initialDetail,
@@ -111,46 +198,246 @@ export default function TemplateDetailClient({
     initialDetail.acceptedCandidates.length > 0 ? "applicants" : "manual"
   );
 
-  // Applicant batch issue state
-  const [applicantEdits, setApplicantEdits] = useState<
-    Record<
-      string,
-      {
-        selected: boolean;
-        recipient_name: string;
-        role_title: string;
-      }
-    >
-  >(() => {
-    const init: Record<string, any> = {};
-    for (const c of initialDetail.acceptedCandidates) {
-      init[c.application_id] = {
-        selected: !c.already_issued,
-        recipient_name: c.recipient_name,
-        role_title: c.role_title,
-      };
-    }
-    return init;
-  });
+  const linkedAgendaType = useMemo(() => {
+    if (!template.agenda_id) return null;
+    return (
+      initialDetail.agendas.find((a) => a.id === template.agenda_id)?.type ||
+      initialDetail.linkedAgendaType ||
+      null
+    );
+  }, [template.agenda_id, initialDetail.agendas, initialDetail.linkedAgendaType]);
+
+  const isLombaAgenda = linkedAgendaType === "lomba";
+  const isWinnerTemplateByName = useMemo(
+    () => /\b(juara|pemenang|winner|champion)\b/i.test(`${template.title} ${template.subtitle}`),
+    [template.title, template.subtitle]
+  );
+  const shouldDefaultSelectAll = !isLombaAgenda && !isWinnerTemplateByName;
+
+  // Applicant batch issue state (untuk lomba tidak langsung mencentang semua agar pemenang bisa dipilih dulu; draft disimpan di sessionStorage agar aman saat refresh/simpan desain)
+  const initialDefaultSelectAll = (() => {
+    const initAgendaId = initialDetail.template?.agenda_id;
+    const initAgendaType = initAgendaId
+      ? initialDetail.agendas.find((a) => a.id === initAgendaId)?.type ||
+        initialDetail.linkedAgendaType ||
+        null
+      : null;
+    const initWinnerByName = /\b(juara|pemenang|winner|champion)\b/i.test(
+      `${initialDetail.template?.title || ""} ${initialDetail.template?.subtitle || ""}`
+    );
+    return initAgendaType !== "lomba" && !initWinnerByName;
+  })();
+
+  const [applicantRows, setApplicantRows] = useState<CandidateDraftRow[]>(() =>
+    initialDetail.acceptedCandidates.map((c) =>
+      buildPrimaryDraftRow(c, initialDefaultSelectAll)
+    )
+  );
+  const [applicantSearch, setApplicantSearch] = useState("");
+  const [applicantItemFilter, setApplicantItemFilter] = useState<string>("all");
+  const [applicantStatusFilter, setApplicantStatusFilter] = useState<
+    "all" | "unissued" | "issued"
+  >("all");
+  const hydratedDraftTemplateIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    setApplicantEdits((prev) => {
-      const next: Record<string, any> = {};
+    const draftKey = `cert_template_draft_v1_${template.id}`;
+    const isInitialHydration = hydratedDraftTemplateIdRef.current !== template.id;
+
+    let storedDraft: {
+      primary?: Record<
+        string,
+        {
+          selected?: boolean;
+          recipient_name?: string;
+          role_title?: string;
+          recipient_email?: string | null;
+        }
+      >;
+      extras?: Array<{
+        rowKey: string;
+        application_id: string;
+        selected?: boolean;
+        recipient_name: string;
+        role_title: string;
+        recipient_email?: string | null;
+      }>;
+    } | null = null;
+
+    if (isInitialHydration && typeof window !== "undefined") {
+      try {
+        const raw = window.sessionStorage.getItem(draftKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") {
+            storedDraft = parsed;
+          }
+        }
+      } catch {
+        storedDraft = null;
+      }
+      hydratedDraftTemplateIdRef.current = template.id;
+    }
+
+    setApplicantRows((prev) => {
+      const candMap = new Map(acceptedCandidates.map((c) => [c.application_id, c]));
+      const prevPrimaryMap = new Map(
+        prev.filter((r) => !r.isExtraRow).map((r) => [r.application_id, r])
+      );
+      const prevExtrasByApp = new Map<string, CandidateDraftRow[]>();
+
+      if (storedDraft?.extras && Array.isArray(storedDraft.extras)) {
+        for (const ext of storedDraft.extras) {
+          if (!ext || typeof ext.application_id !== "string") continue;
+          const cand = candMap.get(ext.application_id);
+          if (!cand) continue;
+          const cleanName = String(ext.recipient_name || "").trim();
+          const cleanRole = String(ext.role_title || "").trim();
+          if (!cleanName || !cleanRole) continue;
+          const alreadyCreated = cand.existing_certificates.some(
+            (ec) =>
+              ec.recipient_name.trim().toLowerCase() === cleanName.toLowerCase() &&
+              ec.role_title.trim().toLowerCase() === cleanRole.toLowerCase()
+          );
+          if (alreadyCreated) continue;
+          const arr = prevExtrasByApp.get(ext.application_id) || [];
+          arr.push({
+            ...buildPrimaryDraftRow(cand, false),
+            rowKey: ext.rowKey || `${ext.application_id}::extra::restored::${arr.length}`,
+            isExtraRow: true,
+            already_issued: false,
+            selected: typeof ext.selected === "boolean" ? ext.selected : true,
+            recipient_name: cleanName,
+            role_title: cleanRole,
+            recipient_email:
+              ext.recipient_email !== undefined ? ext.recipient_email : cand.applicant_email,
+          });
+          prevExtrasByApp.set(ext.application_id, arr);
+        }
+      } else {
+        for (const r of prev) {
+          if (!r.isExtraRow) continue;
+          const cand = candMap.get(r.application_id);
+          if (!cand) continue;
+          const alreadyCreated = cand.existing_certificates.some(
+            (ec) =>
+              ec.recipient_name.trim().toLowerCase() === r.recipient_name.trim().toLowerCase() &&
+              ec.role_title.trim().toLowerCase() === r.role_title.trim().toLowerCase()
+          );
+          if (alreadyCreated) continue;
+          const arr = prevExtrasByApp.get(r.application_id) || [];
+          arr.push({
+            ...r,
+            already_issued: cand.already_issued,
+            existing_certificates: cand.existing_certificates,
+            revoked_count: cand.revoked_count,
+          });
+          prevExtrasByApp.set(r.application_id, arr);
+        }
+      }
+
+      const next: CandidateDraftRow[] = [];
       for (const c of acceptedCandidates) {
-        const existing = prev[c.application_id];
-        next[c.application_id] = {
-          selected: c.already_issued ? false : existing?.selected ?? true,
-          recipient_name: existing?.recipient_name ?? c.recipient_name,
-          role_title: existing?.role_title ?? c.role_title,
-        };
+        const storedPrimary = storedDraft?.primary?.[c.application_id];
+        if (isInitialHydration && storedPrimary && !c.already_issued) {
+          next.push({
+            ...buildPrimaryDraftRow(c, shouldDefaultSelectAll),
+            selected:
+              typeof storedPrimary.selected === "boolean"
+                ? storedPrimary.selected
+                : shouldDefaultSelectAll,
+            recipient_name:
+              typeof storedPrimary.recipient_name === "string" && storedPrimary.recipient_name
+                ? storedPrimary.recipient_name
+                : c.recipient_name,
+            role_title:
+              typeof storedPrimary.role_title === "string" && storedPrimary.role_title
+                ? storedPrimary.role_title
+                : c.role_title,
+            recipient_email:
+              storedPrimary.recipient_email !== undefined
+                ? storedPrimary.recipient_email
+                : c.applicant_email,
+          });
+        } else {
+          const oldPrimary = prevPrimaryMap.get(c.application_id);
+          const keepUnissuedEdits =
+            !isInitialHydration && oldPrimary && !c.already_issued && !oldPrimary.already_issued;
+          next.push({
+            ...buildPrimaryDraftRow(c, shouldDefaultSelectAll),
+            selected: c.already_issued
+              ? false
+              : keepUnissuedEdits
+                ? oldPrimary.selected
+                : shouldDefaultSelectAll,
+            recipient_name: keepUnissuedEdits ? oldPrimary.recipient_name : c.recipient_name,
+            role_title: keepUnissuedEdits ? oldPrimary.role_title : c.role_title,
+            recipient_email: keepUnissuedEdits ? oldPrimary.recipient_email : c.applicant_email,
+          });
+        }
+
+        const extras = prevExtrasByApp.get(c.application_id);
+        if (extras && extras.length > 0) {
+          next.push(...extras);
+        }
       }
       return next;
     });
-  }, [acceptedCandidates]);
+  }, [template.id, acceptedCandidates, shouldDefaultSelectAll]);
+
+  useEffect(() => {
+    if (hydratedDraftTemplateIdRef.current !== template.id) return;
+    if (typeof window === "undefined") return;
+    const draftKey = `cert_template_draft_v1_${template.id}`;
+    try {
+      const primary: Record<
+        string,
+        {
+          selected: boolean;
+          recipient_name: string;
+          role_title: string;
+          recipient_email: string | null;
+        }
+      > = {};
+      const extras: Array<{
+        rowKey: string;
+        application_id: string;
+        selected: boolean;
+        recipient_name: string;
+        role_title: string;
+        recipient_email: string | null;
+      }> = [];
+
+      for (const r of applicantRows) {
+        if (r.isExtraRow) {
+          extras.push({
+            rowKey: r.rowKey,
+            application_id: r.application_id,
+            selected: r.selected,
+            recipient_name: r.recipient_name,
+            role_title: r.role_title,
+            recipient_email: r.recipient_email,
+          });
+        } else if (!r.already_issued) {
+          primary[r.application_id] = {
+            selected: r.selected,
+            recipient_name: r.recipient_name,
+            role_title: r.role_title,
+            recipient_email: r.recipient_email,
+          };
+        }
+      }
+
+      window.sessionStorage.setItem(draftKey, JSON.stringify({ primary, extras }));
+    } catch {
+      // Abaikan jika storage penuh / diblokir browser
+    }
+  }, [applicantRows, template.id]);
 
   // Manual issue state
   const [manualName, setManualName] = useState("");
   const [manualRole, setManualRole] = useState("Peserta");
+  const [manualEmail, setManualEmail] = useState("");
   const [manualNumber, setManualNumber] = useState("");
   const [manualDesc, setManualDesc] = useState("");
   const [manualCustomFileUrl, setManualCustomFileUrl] = useState("");
@@ -223,16 +510,221 @@ export default function TemplateDetailClient({
     }
   };
 
-  const selectedApplicantRows = useMemo(() => {
-    return acceptedCandidates.filter(
-      (c) => !c.already_issued && applicantEdits[c.application_id]?.selected
+  const itemFilterOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of acceptedCandidates) {
+      if (c.item_name?.trim()) set.add(c.item_name.trim());
+    }
+    return Array.from(set);
+  }, [acceptedCandidates]);
+
+  const editableApplicantRows = useMemo(
+    () => applicantRows.filter((r) => !(r.already_issued && !r.isExtraRow)),
+    [applicantRows]
+  );
+
+  const selectedApplicantRows = useMemo(
+    () => editableApplicantRows.filter((r) => r.selected),
+    [editableApplicantRows]
+  );
+
+  const filteredApplicantRows = useMemo(() => {
+    const q = applicantSearch.trim().toLowerCase();
+    return applicantRows.filter((row) => {
+      if (applicantItemFilter !== "all" && (row.item_name || "").trim() !== applicantItemFilter) {
+        return false;
+      }
+      const isRowIssued = row.already_issued && !row.isExtraRow;
+      if (applicantStatusFilter === "unissued" && isRowIssued) return false;
+      if (applicantStatusFilter === "issued" && !isRowIssued) return false;
+      if (!q) return true;
+      return (
+        row.recipient_name.toLowerCase().includes(q) ||
+        row.role_title.toLowerCase().includes(q) ||
+        (row.item_name || "").toLowerCase().includes(q) ||
+        (row.team_name || "").toLowerCase().includes(q) ||
+        (row.recipient_email || "").toLowerCase().includes(q) ||
+        row.existing_certificates.some(
+          (ec) =>
+            ec.certificate_code.toLowerCase().includes(q) ||
+            ec.role_title.toLowerCase().includes(q) ||
+            ec.recipient_name.toLowerCase().includes(q)
+        )
+      );
+    });
+  }, [applicantRows, applicantSearch, applicantItemFilter, applicantStatusFilter]);
+
+  const visibleEditableRows = useMemo(
+    () => filteredApplicantRows.filter((r) => !(r.already_issued && !r.isExtraRow)),
+    [filteredApplicantRows]
+  );
+
+  const expandableTeamCount = useMemo(() => {
+    const hasExtras = new Set(
+      applicantRows.filter((r) => r.isExtraRow).map((r) => r.application_id)
     );
-  }, [acceptedCandidates, applicantEdits]);
+    return applicantRows.filter(
+      (r) =>
+        !r.isExtraRow &&
+        !r.already_issued &&
+        r.team_members.length > 1 &&
+        !hasExtras.has(r.application_id)
+    ).length;
+  }, [applicantRows]);
 
   const unissuedCount = useMemo(
     () => acceptedCandidates.filter((c) => !c.already_issued).length,
     [acceptedCandidates]
   );
+
+  const updateApplicantRow = (
+    rowKey: string,
+    patch: Partial<Pick<CandidateDraftRow, "selected" | "recipient_name" | "role_title" | "recipient_email">>
+  ) => {
+    setApplicantRows((prev) =>
+      prev.map((row) => (row.rowKey === rowKey ? { ...row, ...patch } : row))
+    );
+  };
+
+  const insertExtraRowsAfter = (
+    rows: CandidateDraftRow[],
+    applicationId: string,
+    newRows: CandidateDraftRow[]
+  ): CandidateDraftRow[] => {
+    let lastIdx = -1;
+    rows.forEach((r, idx) => {
+      if (r.application_id === applicationId) lastIdx = idx;
+    });
+    if (lastIdx < 0) return [...rows, ...newRows];
+    return [...rows.slice(0, lastIdx + 1), ...newRows, ...rows.slice(lastIdx + 1)];
+  };
+
+  const handleAddExtraRow = (baseRow: CandidateDraftRow) => {
+    const uid = `${baseRow.application_id}::extra::${Date.now()}::${Math.random().toString(36).slice(2, 6)}`;
+    const suggestedRole = isLombaAgenda
+      ? formatPresetRoleTitle("Juara 1", baseRow.item_name)
+      : baseRow.role_title;
+    const extraRow: CandidateDraftRow = {
+      ...baseRow,
+      rowKey: uid,
+      isExtraRow: true,
+      already_issued: false,
+      selected: true,
+      role_title: suggestedRole,
+      recipient_email: baseRow.primary_email,
+    };
+    setApplicantRows((prev) => insertExtraRowsAfter(prev, baseRow.application_id, [extraRow]));
+  };
+
+  const buildSplitMemberExtras = (
+    baseRow: CandidateDraftRow,
+    membersToAdd: ExtractedTeamMember[],
+    roleToUse: string
+  ): CandidateDraftRow[] => {
+    const ts = Date.now();
+    return membersToAdd.map((m, idx) => ({
+      ...baseRow,
+      rowKey: `${baseRow.application_id}::team::${ts}::${idx}`,
+      isExtraRow: true,
+      already_issued: false,
+      selected: true,
+      recipient_name: m.name,
+      recipient_email: m.email || baseRow.primary_email,
+      role_title: roleToUse,
+    }));
+  };
+
+  const handleSplitTeamRow = (baseRow: CandidateDraftRow) => {
+    if (baseRow.team_members.length <= 1) return;
+    setApplicantRows((prev) => {
+      const target = prev.find((r) => r.rowKey === baseRow.rowKey);
+      if (!target) return prev;
+      if (!target.already_issued) {
+        const [first, ...rest] = target.team_members;
+        const updated = prev.map((r) =>
+          r.rowKey === target.rowKey
+            ? {
+                ...r,
+                selected: true,
+                recipient_name: first.name,
+                recipient_email: first.email || target.primary_email,
+              }
+            : r
+        );
+        const extras = buildSplitMemberExtras(target, rest, target.role_title);
+        return insertExtraRowsAfter(updated, target.application_id, extras);
+      }
+      const existingNames = new Set(
+        target.existing_certificates.map((ec) => ec.recipient_name.trim().toLowerCase())
+      );
+      const remaining = target.team_members.filter(
+        (m) => !existingNames.has(m.name.trim().toLowerCase())
+      );
+      const toAdd = remaining.length > 0 ? remaining : target.team_members;
+      const extras = buildSplitMemberExtras(target, toAdd, target.role_title);
+      return insertExtraRowsAfter(prev, target.application_id, extras);
+    });
+  };
+
+  const handleSplitAllTeams = () => {
+    setApplicantRows((prev) => {
+      const hasExtras = new Set(
+        prev.filter((r) => r.isExtraRow).map((r) => r.application_id)
+      );
+      let next = [...prev];
+      const targets = prev.filter(
+        (r) =>
+          !r.isExtraRow &&
+          !r.already_issued &&
+          r.team_members.length > 1 &&
+          !hasExtras.has(r.application_id)
+      );
+      for (const target of targets) {
+        const [first, ...rest] = target.team_members;
+        next = next.map((r) =>
+          r.rowKey === target.rowKey
+            ? {
+                ...r,
+                selected: true,
+                recipient_name: first.name,
+                recipient_email: first.email || target.primary_email,
+              }
+            : r
+        );
+        const extras = buildSplitMemberExtras(target, rest, target.role_title);
+        next = insertExtraRowsAfter(next, target.application_id, extras);
+      }
+      return next;
+    });
+  };
+
+  const handleRemoveExtraRow = (rowKey: string) => {
+    setApplicantRows((prev) => prev.filter((r) => r.rowKey !== rowKey));
+  };
+
+  const handleClearAllSelection = () => {
+    setApplicantRows((prev) => prev.map((r) => ({ ...r, selected: false })));
+  };
+
+  const handleToggleVisibleSelection = () => {
+    const visibleKeys = new Set(visibleEditableRows.map((r) => r.rowKey));
+    const allVisibleSelected =
+      visibleEditableRows.length > 0 && visibleEditableRows.every((r) => r.selected);
+    setApplicantRows((prev) =>
+      prev.map((r) =>
+        visibleKeys.has(r.rowKey) ? { ...r, selected: !allVisibleSelected } : r
+      )
+    );
+  };
+
+  const isAllVisibleSelected =
+    visibleEditableRows.length > 0 && visibleEditableRows.every((r) => r.selected);
+  const isSomeVisibleSelected =
+    visibleEditableRows.some((r) => r.selected) && !isAllVisibleSelected;
+  const hasActiveApplicantFilter =
+    applicantItemFilter !== "all" ||
+    applicantStatusFilter !== "all" ||
+    applicantSearch.trim().length > 0;
 
   const parsedCsv = useMemo<{ rows: CertificateCsvRow[]; errors: string[] }>(() => {
     if (!csvRawText.trim()) return { rows: [], errors: [] };
@@ -255,18 +747,20 @@ export default function TemplateDetailClient({
 
   const handleIssueApplicants = async () => {
     if (selectedApplicantRows.length === 0) {
-      showError("Pilih minimal 1 pendaftar yang belum diterbitkan.");
+      showError("Pilih minimal 1 baris penerima untuk diterbitkan.");
       return;
     }
     setIssuing(true);
     try {
-      const recipients = selectedApplicantRows.map((c) => {
-        const ed = applicantEdits[c.application_id];
+      const recipients = selectedApplicantRows.map((row) => {
+        const hasDistinctMemberEmail =
+          Boolean(row.recipient_email) && row.recipient_email !== row.primary_email;
         return {
-          application_id: c.application_id,
-          user_id: c.user_id,
-          recipient_name: ed.recipient_name,
-          role_title: ed.role_title,
+          application_id: row.application_id,
+          user_id: hasDistinctMemberEmail ? null : row.user_id,
+          recipient_email: row.recipient_email,
+          recipient_name: row.recipient_name,
+          role_title: row.role_title,
         };
       });
 
@@ -307,6 +801,7 @@ export default function TemplateDetailClient({
           {
             recipient_name: manualName.trim(),
             role_title: manualRole.trim() || "Peserta",
+            recipient_email: manualEmail.trim() || null,
             certificate_number: manualNumber.trim() || null,
             description_override: manualDesc.trim() || null,
             custom_file_url: manualCustomFileUrl.trim() || null,
@@ -321,6 +816,7 @@ export default function TemplateDetailClient({
 
       success(`E-sertifikat untuk ${manualName.trim()} berhasil diterbitkan!`);
       setManualName("");
+      setManualEmail("");
       setManualNumber("");
       setManualDesc("");
       setManualCustomFileUrl("");
@@ -634,16 +1130,9 @@ export default function TemplateDetailClient({
             setTemplate(updated);
             if (agendaChanged) {
               setIssueMode(updated.agenda_id ? "applicants" : "manual");
+              setActiveTab("issue");
             }
-            const nextTab: ActiveTab =
-              agendaChanged && updated.agenda_id
-                ? "issue"
-                : getDefaultTemplateTab(acceptedCandidates, certificates);
-            setActiveTab(nextTab);
             router.refresh();
-            if (typeof window !== "undefined") {
-              window.scrollTo({ top: 0, behavior: "smooth" });
-            }
           }}
         />
       )}
@@ -696,138 +1185,367 @@ export default function TemplateDetailClient({
           {/* MODE A: APPLICANTS */}
           {issueMode === "applicants" && template.agenda_id && (
             <div className="bg-surface border border-outline-variant/30 rounded-2xl overflow-hidden shadow-sm">
-              <div className="p-4 sm:p-5 border-b border-outline-variant/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-extrabold text-on-surface">
-                    Terbitkan Massal dari Pendaftar Diterima
-                  </h2>
-                  <p className="text-xs text-on-surface-variant">
-                    Nama dan peran/divisi sudah ditarik otomatis. Anda dapat menyunting ejaan sebelum menekan Terbitkan.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {unissuedCount > 0 && (
+              <div className="p-4 sm:p-5 border-b border-outline-variant/25 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-extrabold text-on-surface">
+                      Terbitkan Massal dari Pendaftar Diterima
+                    </h2>
+                    <p className="text-xs text-on-surface-variant">
+                      {isLombaAgenda
+                        ? "Untuk lomba, daftar mulai tanpa centang agar hanya yang dipilih yang terbit. Klik Juara 1/2/3 pada pemenang (otomatis tercentang), atau klik Centang Semua untuk semua peserta."
+                        : "Nama dan peran/divisi sudah ditarik otomatis. Anda dapat menyunting ejaan sebelum menekan Terbitkan."}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {expandableTeamCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleSplitAllTeams}
+                        className="px-3 py-2 rounded-xl border border-indigo-300 bg-indigo-50 text-indigo-700 text-xs font-bold hover:bg-indigo-100 cursor-pointer"
+                      >
+                        Buka Semua Anggota Tim ({expandableTeamCount})
+                      </button>
+                    )}
+                    {selectedApplicantRows.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearAllSelection}
+                        className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50/70 text-rose-700 text-xs font-bold hover:bg-rose-100 cursor-pointer"
+                      >
+                        Hapus Semua Centang ({selectedApplicantRows.length})
+                      </button>
+                    )}
+                    {visibleEditableRows.length > 0 && !isAllVisibleSelected && (
+                      <button
+                        type="button"
+                        onClick={handleToggleVisibleSelection}
+                        className="px-3 py-2 rounded-xl border border-outline-variant/50 text-xs font-bold text-on-surface hover:border-primary cursor-pointer"
+                      >
+                        {hasActiveApplicantFilter
+                          ? `Centang Terlihat (${visibleEditableRows.length})`
+                          : `Centang Semua (${visibleEditableRows.length})`}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => {
-                        const allSelected = selectedApplicantRows.length === unissuedCount;
-                        setApplicantEdits((prev) => {
-                          const next = { ...prev };
-                          for (const c of acceptedCandidates) {
-                            if (!c.already_issued && next[c.application_id]) {
-                              next[c.application_id] = {
-                                ...next[c.application_id],
-                                selected: !allSelected,
-                              };
-                            }
-                          }
-                          return next;
-                        });
-                      }}
-                      className="px-3 py-2 rounded-xl border border-outline-variant/50 text-xs font-bold text-on-surface hover:border-primary cursor-pointer"
+                      disabled={issuing || selectedApplicantRows.length === 0}
+                      onClick={handleIssueApplicants}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
                     >
-                      {selectedApplicantRows.length === unissuedCount
-                        ? "Batal Pilih Semua"
-                        : `Pilih Semua Belum Terbit (${unissuedCount})`}
+                      <FiCheckCircle size={14} />
+                      <span>
+                        {issuing
+                          ? "Menerbitkan..."
+                          : `Terbitkan Terpilih (${selectedApplicantRows.length})`}
+                      </span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={issuing || selectedApplicantRows.length === 0}
-                    onClick={handleIssueApplicants}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                  >
-                    <FiCheckCircle size={14} />
-                    <span>
-                      {issuing
-                        ? "Menerbitkan..."
-                        : `Terbitkan Terpilih (${selectedApplicantRows.length})`}
-                    </span>
-                  </button>
+                  </div>
                 </div>
+
+                {acceptedCandidates.length > 0 && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          ["all", "Semua", applicantRows.length],
+                          [
+                            "unissued",
+                            "Belum / Siap Terbit",
+                            applicantRows.filter((r) => !(r.already_issued && !r.isExtraRow)).length,
+                          ],
+                          [
+                            "issued",
+                            "Sudah Terbit",
+                            applicantRows.filter((r) => r.already_issued && !r.isExtraRow).length,
+                          ],
+                        ] as const
+                      ).map(([key, label, count]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setApplicantStatusFilter(key)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                            applicantStatusFilter === key
+                              ? "bg-primary text-white"
+                              : "bg-surface-variant/30 text-on-surface-variant hover:text-on-surface"
+                          }`}
+                        >
+                          {label} ({count})
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {itemFilterOptions.length > 0 && (
+                        <select
+                          value={applicantItemFilter}
+                          onChange={(e) => setApplicantItemFilter(e.target.value)}
+                          className="bg-background border border-outline-variant/50 rounded-xl px-2.5 py-1.5 text-xs font-semibold outline-none focus:border-primary"
+                        >
+                          <option value="all">
+                            Semua {isLombaAgenda ? "Cabang" : "Posisi"} ({itemFilterOptions.length})
+                          </option>
+                          {itemFilterOptions.map((itemName) => (
+                            <option key={itemName} value={itemName}>
+                              {itemName}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <div className="relative flex-1 sm:w-56">
+                        <FiSearch
+                          size={13}
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant"
+                        />
+                        <input
+                          type="text"
+                          value={applicantSearch}
+                          onChange={(e) => setApplicantSearch(e.target.value)}
+                          placeholder="Cari nama, cabang, peran..."
+                          className="w-full bg-background border border-outline-variant/50 rounded-xl pl-8 pr-7 py-1.5 text-xs outline-none focus:border-primary"
+                        />
+                        {applicantSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setApplicantSearch("")}
+                            title="Hapus pencarian"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface cursor-pointer"
+                          >
+                            <FiX size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {acceptedCandidates.length === 0 ? (
                 <div className="p-10 text-center text-xs text-on-surface-variant">
                   Belum ada pendaftar berstatus <strong>Diterima</strong> pada kegiatan yang terhubung ini.
                 </div>
+              ) : filteredApplicantRows.length === 0 ? (
+                <div className="p-10 text-center text-xs text-on-surface-variant">
+                  Tidak ada pendaftar yang cocok dengan filter atau pencarian saat ini.
+                </div>
               ) : (
                 <>
                   {/* Mobile Cards */}
                   <div className="md:hidden divide-y divide-outline-variant/25">
-                    {acceptedCandidates.map((cand) => {
-                      const edit = applicantEdits[cand.application_id] || {
-                        selected: false,
-                        recipient_name: cand.recipient_name,
-                        role_title: cand.role_title,
-                      };
+                    {filteredApplicantRows.map((row) => {
+                      const isLockedPrimary = row.already_issued && !row.isExtraRow;
+                      const showSplitTeam =
+                        !row.isExtraRow &&
+                        row.team_members.length > 1 &&
+                        !applicantRows.some(
+                          (other) =>
+                            other.isExtraRow && other.application_id === row.application_id
+                        );
                       return (
                         <div
-                          key={cand.application_id}
-                          className={`p-4 space-y-2.5 ${cand.already_issued ? "bg-emerald-50/30 opacity-80" : ""}`}
+                          key={row.rowKey}
+                          className={`p-4 space-y-2.5 ${
+                            isLockedPrimary
+                              ? "bg-emerald-50/30"
+                              : row.isExtraRow
+                                ? "bg-indigo-50/25 border-l-4 border-l-indigo-400"
+                                : ""
+                          }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-start justify-between gap-2">
                             <label className="inline-flex items-center gap-2 text-xs font-bold text-on-surface cursor-pointer">
                               <input
                                 type="checkbox"
-                                disabled={cand.already_issued}
-                                checked={Boolean(edit.selected)}
+                                disabled={isLockedPrimary}
+                                checked={Boolean(row.selected)}
                                 onChange={(e) =>
-                                  setApplicantEdits((prev) => ({
-                                    ...prev,
-                                    [cand.application_id]: {
-                                      ...edit,
-                                      selected: e.target.checked,
-                                    },
-                                  }))
+                                  updateApplicantRow(row.rowKey, {
+                                    selected: e.target.checked,
+                                  })
                                 }
                               />
-                              <span>{cand.already_issued ? "Sudah Terbit" : "Pilih Penerima"}</span>
+                              <span>
+                                {isLockedPrimary
+                                  ? "Sudah Terbit"
+                                  : row.isExtraRow
+                                    ? "Sertifikat Tambahan"
+                                    : "Pilih Penerima"}
+                              </span>
                             </label>
-                            {cand.already_issued ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[11px]">
-                                <FiCheckCircle size={12} /> {cand.existing_certificate_code}
-                              </span>
-                            ) : (
-                              <span className="px-2.5 py-0.5 rounded-full bg-surface-variant/50 text-on-surface-variant font-bold text-[11px]">
-                                Siap Terbit
-                              </span>
-                            )}
+                            <div className="flex flex-wrap items-center justify-end gap-1">
+                              {row.item_name && (
+                                <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-bold text-[10px]">
+                                  {row.item_name}
+                                </span>
+                              )}
+                              {isLockedPrimary ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px]">
+                                  <FiCheckCircle size={11} />{" "}
+                                  {row.existing_certificates.length > 1
+                                    ? `${row.existing_certificates.length} Terbit`
+                                    : row.existing_certificates[0]?.certificate_code || "Terbit"}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full bg-surface-variant/50 text-on-surface-variant font-bold text-[10px]">
+                                  Siap Terbit
+                                </span>
+                              )}
+                            </div>
                           </div>
 
+                          {(row.team_name || row.team_members.length > 1 || row.recipient_email || row.revoked_count > 0 || row.existing_certificates.length > 0) && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                              {row.team_name && (
+                                <span className="px-1.5 py-0.5 rounded bg-surface-variant/50 text-on-surface font-semibold">
+                                  Tim: {row.team_name}
+                                </span>
+                              )}
+                              {!row.isExtraRow && row.team_members.length > 1 && (
+                                <span className="text-indigo-700 font-medium">
+                                  Anggota ({row.team_members.length}):{" "}
+                                  {row.team_members.map((m) => m.name).join(", ")}
+                                </span>
+                              )}
+                              {row.recipient_email && (
+                                <span className="text-on-surface-variant font-mono break-all">
+                                  {row.recipient_email}
+                                </span>
+                              )}
+                              {row.revoked_count > 0 && !isLockedPrimary && (
+                                <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">
+                                  Pernah dicabut ({row.revoked_count}) — siap terbit ulang
+                                </span>
+                              )}
+                              {isLockedPrimary &&
+                                row.existing_certificates.map((ec) => (
+                                  <span
+                                    key={ec.id}
+                                    className="px-2 py-0.5 rounded bg-emerald-100/80 text-emerald-800 font-semibold"
+                                  >
+                                    {ec.recipient_name}: {ec.role_title} ({ec.certificate_code})
+                                  </span>
+                                ))}
+                            </div>
+                          )}
+
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                            <input
-                              type="text"
-                              disabled={cand.already_issued}
-                              value={edit.recipient_name}
-                              onChange={(e) =>
-                                setApplicantEdits((prev) => ({
-                                  ...prev,
-                                  [cand.application_id]: {
-                                    ...edit,
+                            <div className="space-y-1">
+                              <textarea
+                                rows={Math.max(1, Math.min(6, row.recipient_name.split("\n").length))}
+                                disabled={isLockedPrimary}
+                                value={row.recipient_name}
+                                onChange={(e) =>
+                                  updateApplicantRow(row.rowKey, {
                                     recipient_name: e.target.value,
-                                  },
-                                }))
-                              }
-                              placeholder="Nama di Sertifikat"
-                              className="w-full bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary disabled:opacity-60"
-                            />
+                                  })
+                                }
+                                placeholder="Nama di Sertifikat (Enter = baris baru)"
+                                className="w-full bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary disabled:opacity-60 resize-y leading-snug"
+                              />
+                              {!isLockedPrimary &&
+                                !row.isExtraRow &&
+                                getTeamNamePresets(row).length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                    {getTeamNamePresets(row).map((np) => {
+                                      const active = row.recipient_name.trim() === np.value.trim();
+                                      return (
+                                        <button
+                                          key={np.label}
+                                          type="button"
+                                          onClick={() =>
+                                            updateApplicantRow(row.rowKey, {
+                                              recipient_name: np.value,
+                                            })
+                                          }
+                                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                                            active
+                                              ? "bg-indigo-600 text-white"
+                                              : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                                          }`}
+                                        >
+                                          {np.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                            </div>
                             <input
                               type="text"
-                              disabled={cand.already_issued}
-                              value={edit.role_title}
+                              disabled={isLockedPrimary}
+                              value={row.role_title}
                               onChange={(e) =>
-                                setApplicantEdits((prev) => ({
-                                  ...prev,
-                                  [cand.application_id]: {
-                                    ...edit,
-                                    role_title: e.target.value,
-                                  },
-                                }))
+                                updateApplicantRow(row.rowKey, {
+                                  role_title: e.target.value,
+                                })
                               }
                               placeholder="Peran / Predikat"
-                              className="w-full bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary disabled:opacity-60"
+                              className="w-full self-start bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary disabled:opacity-60"
                             />
+                          </div>
+
+                          {!isLockedPrimary && isLombaAgenda && (
+                            <div className="flex flex-wrap gap-1">
+                              {LOMBA_QUICK_PRESETS.map((preset) => {
+                                const isActivePreset = row.role_title
+                                  .trim()
+                                  .toLowerCase()
+                                  .startsWith(preset.role.toLowerCase());
+                                return (
+                                  <button
+                                    key={preset.role}
+                                    type="button"
+                                    onClick={() =>
+                                      updateApplicantRow(row.rowKey, {
+                                        selected: true,
+                                        role_title: formatPresetRoleTitle(
+                                          preset.role,
+                                          row.item_name
+                                        ),
+                                      })
+                                    }
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                                      isActivePreset
+                                        ? "bg-primary text-white"
+                                        : "bg-surface-variant/40 hover:bg-primary/15 text-on-surface"
+                                    }`}
+                                  >
+                                    {preset.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            {isLockedPrimary && (
+                              <button
+                                type="button"
+                                onClick={() => handleAddExtraRow(row)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-[11px] font-bold hover:bg-primary/20 cursor-pointer"
+                              >
+                                <FiPlus size={12} /> Terbit Lagi
+                              </button>
+                            )}
+                            {showSplitTeam && (
+                              <button
+                                type="button"
+                                onClick={() => handleSplitTeamRow(row)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-bold hover:bg-indigo-100 cursor-pointer"
+                              >
+                                <FiUsers size={12} /> Buka {row.team_members.length} Anggota
+                              </button>
+                            )}
+                            {row.isExtraRow && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveExtraRow(row.rowKey)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 text-[11px] font-bold hover:bg-rose-100 cursor-pointer"
+                              >
+                                <FiX size={12} /> Hapus Baris
+                              </button>
+                            )}
                           </div>
                         </div>
                       );
@@ -837,93 +1555,257 @@ export default function TemplateDetailClient({
                   {/* Desktop Table */}
                   <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-surface-variant/25 text-on-surface-variant uppercase tracking-wider text-[11px]">
-                        <th className="p-3.5 border-b border-outline-variant/25 w-10 text-center">Pilih</th>
-                        <th className="p-3.5 border-b border-outline-variant/25">Nama di Sertifikat</th>
-                        <th className="p-3.5 border-b border-outline-variant/25">Peran / Predikat</th>
-                        <th className="p-3.5 border-b border-outline-variant/25 text-center">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-outline-variant/20">
-                      {acceptedCandidates.map((cand) => {
-                        const edit = applicantEdits[cand.application_id] || {
-                          selected: false,
-                          recipient_name: cand.recipient_name,
-                          role_title: cand.role_title,
-                        };
-                        return (
-                          <tr
-                            key={cand.application_id}
-                            className={cand.already_issued ? "bg-emerald-50/30 opacity-80" : ""}
-                          >
-                            <td className="p-3 text-center">
+                      <thead>
+                        <tr className="bg-surface-variant/25 text-on-surface-variant uppercase tracking-wider text-[11px]">
+                          <th className="p-3.5 border-b border-outline-variant/25 w-14 text-center">
+                            <label className="inline-flex items-center justify-center gap-1 cursor-pointer" title="Centang / hapus centang semua baris terlihat">
                               <input
                                 type="checkbox"
-                                disabled={cand.already_issued}
-                                checked={Boolean(edit.selected)}
-                                onChange={(e) =>
-                                  setApplicantEdits((prev) => ({
-                                    ...prev,
-                                    [cand.application_id]: {
-                                      ...edit,
+                                disabled={visibleEditableRows.length === 0}
+                                checked={isAllVisibleSelected}
+                                ref={(el) => {
+                                  if (el) el.indeterminate = isSomeVisibleSelected;
+                                }}
+                                onChange={handleToggleVisibleSelection}
+                              />
+                              <span>Pilih</span>
+                            </label>
+                          </th>
+                          <th className="p-3.5 border-b border-outline-variant/25">Nama di Sertifikat</th>
+                          {itemFilterOptions.length > 0 && (
+                            <th className="p-3.5 border-b border-outline-variant/25">
+                              {isLombaAgenda ? "Cabang" : "Posisi"}
+                            </th>
+                          )}
+                          <th className="p-3.5 border-b border-outline-variant/25">Peran / Predikat</th>
+                          <th className="p-3.5 border-b border-outline-variant/25 text-center">Status &amp; Opsi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline-variant/20">
+                        {filteredApplicantRows.map((row) => {
+                          const isLockedPrimary = row.already_issued && !row.isExtraRow;
+                          const showSplitTeam =
+                            !row.isExtraRow &&
+                            row.team_members.length > 1 &&
+                            !applicantRows.some(
+                              (other) =>
+                                other.isExtraRow && other.application_id === row.application_id
+                            );
+                          return (
+                            <tr
+                              key={row.rowKey}
+                              className={
+                                isLockedPrimary
+                                  ? "bg-emerald-50/30"
+                                  : row.isExtraRow
+                                    ? "bg-indigo-50/25"
+                                    : row.selected
+                                      ? "bg-primary/5"
+                                      : "opacity-75 hover:opacity-100"
+                              }
+                            >
+                              <td className="p-3 text-center">
+                                <input
+                                  type="checkbox"
+                                  disabled={isLockedPrimary}
+                                  checked={Boolean(row.selected)}
+                                  onChange={(e) =>
+                                    updateApplicantRow(row.rowKey, {
                                       selected: e.target.checked,
-                                    },
-                                  }))
-                                }
-                              />
-                            </td>
-                            <td className="p-2.5">
-                              <input
-                                type="text"
-                                disabled={cand.already_issued}
-                                value={edit.recipient_name}
-                                onChange={(e) =>
-                                  setApplicantEdits((prev) => ({
-                                    ...prev,
-                                    [cand.application_id]: {
-                                      ...edit,
+                                    })
+                                  }
+                                />
+                              </td>
+                              <td className="p-2.5 align-top">
+                                <textarea
+                                  rows={Math.max(1, Math.min(6, row.recipient_name.split("\n").length))}
+                                  disabled={isLockedPrimary}
+                                  value={row.recipient_name}
+                                  onChange={(e) =>
+                                    updateApplicantRow(row.rowKey, {
                                       recipient_name: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className="w-full min-w-[180px] bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary disabled:opacity-60"
-                              />
-                            </td>
-                            <td className="p-2.5">
-                              <input
-                                type="text"
-                                disabled={cand.already_issued}
-                                value={edit.role_title}
-                                onChange={(e) =>
-                                  setApplicantEdits((prev) => ({
-                                    ...prev,
-                                    [cand.application_id]: {
-                                      ...edit,
-                                      role_title: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className="w-full min-w-[160px] bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary disabled:opacity-60"
-                              />
-                            </td>
-                            <td className="p-3 text-center whitespace-nowrap">
-                              {cand.already_issued ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[11px]">
-                                  <FiCheckCircle size={12} /> {cand.existing_certificate_code}
-                                </span>
-                              ) : (
-                                <span className="px-2.5 py-1 rounded-full bg-surface-variant/50 text-on-surface-variant font-bold text-[11px]">
-                                  Siap Terbit
-                                </span>
+                                    })
+                                  }
+                                  placeholder="Nama di Sertifikat (Enter = baris baru)"
+                                  className="w-full min-w-[200px] bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary disabled:opacity-60 resize-y leading-snug"
+                                />
+                                {!isLockedPrimary &&
+                                  !row.isExtraRow &&
+                                  getTeamNamePresets(row).length > 0 && (
+                                    <div className="flex flex-wrap gap-1 mt-1.5">
+                                      {getTeamNamePresets(row).map((np) => {
+                                        const active = row.recipient_name.trim() === np.value.trim();
+                                        return (
+                                          <button
+                                            key={np.label}
+                                            type="button"
+                                            onClick={() =>
+                                              updateApplicantRow(row.rowKey, {
+                                                recipient_name: np.value,
+                                              })
+                                            }
+                                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                                              active
+                                                ? "bg-indigo-600 text-white"
+                                                : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                                            }`}
+                                          >
+                                            {np.label}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                  {row.isExtraRow && (
+                                    <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold">
+                                      Tambahan
+                                    </span>
+                                  )}
+                                  {row.team_name && (
+                                    <span className="px-1.5 py-0.5 rounded bg-surface-variant/50 text-on-surface text-[10px] font-semibold">
+                                      Tim: {row.team_name}
+                                    </span>
+                                  )}
+                                  {row.recipient_email && (
+                                    <span className="text-[10px] text-on-surface-variant font-mono">
+                                      {row.recipient_email}
+                                    </span>
+                                  )}
+                                </div>
+                                {!row.isExtraRow && row.team_members.length > 1 && (
+                                  <p className="text-[10px] text-indigo-700/90 mt-1 leading-snug">
+                                    Anggota ({row.team_members.length}):{" "}
+                                    {row.team_members.map((m) => m.name).join(", ")}
+                                  </p>
+                                )}
+                              </td>
+                              {itemFilterOptions.length > 0 && (
+                                <td className="p-2.5 align-top whitespace-nowrap">
+                                  {row.item_name ? (
+                                    <span className="inline-block px-2.5 py-1 rounded-lg bg-primary/10 text-primary font-bold text-[11px]">
+                                      {row.item_name}
+                                    </span>
+                                  ) : (
+                                    <span className="text-on-surface-variant">-</span>
+                                  )}
+                                </td>
                               )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                              <td className="p-2.5 align-top">
+                                <input
+                                  type="text"
+                                  disabled={isLockedPrimary}
+                                  value={row.role_title}
+                                  onChange={(e) =>
+                                    updateApplicantRow(row.rowKey, {
+                                      role_title: e.target.value,
+                                    })
+                                  }
+                                  className="w-full min-w-[180px] bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary disabled:opacity-60"
+                                />
+                                {!isLockedPrimary && isLombaAgenda && (
+                                  <div className="flex flex-wrap gap-1 mt-1.5">
+                                    {LOMBA_QUICK_PRESETS.map((preset) => {
+                                      const isActivePreset = row.role_title
+                                        .trim()
+                                        .toLowerCase()
+                                        .startsWith(preset.role.toLowerCase());
+                                      return (
+                                        <button
+                                          key={preset.role}
+                                          type="button"
+                                          onClick={() =>
+                                            updateApplicantRow(row.rowKey, {
+                                              selected: true,
+                                              role_title: formatPresetRoleTitle(
+                                                preset.role,
+                                                row.item_name
+                                              ),
+                                            })
+                                          }
+                                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                                            isActivePreset
+                                              ? "bg-primary text-white"
+                                              : "bg-surface-variant/40 hover:bg-primary/15 text-on-surface"
+                                          }`}
+                                        >
+                                          {preset.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                                {isLockedPrimary && row.existing_certificates.length > 0 && (
+                                  <div className="flex flex-wrap gap-1 mt-1.5">
+                                    {row.existing_certificates.map((ec) => (
+                                      <span
+                                        key={ec.id}
+                                        className="px-2 py-0.5 rounded bg-emerald-100/80 text-emerald-800 text-[10px] font-semibold"
+                                      >
+                                        {ec.recipient_name} — {ec.role_title} ({ec.certificate_code})
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="p-3 text-center align-top whitespace-nowrap">
+                                <div className="flex flex-col items-center gap-1.5">
+                                  {isLockedPrimary ? (
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[11px]">
+                                      <FiCheckCircle size={12} />
+                                      {row.existing_certificates.length > 1
+                                        ? `${row.existing_certificates.length} Terbit`
+                                        : row.existing_certificates[0]?.certificate_code || "Terbit"}
+                                    </span>
+                                  ) : (
+                                    <span className="px-2.5 py-1 rounded-full bg-surface-variant/50 text-on-surface-variant font-bold text-[11px]">
+                                      Siap Terbit
+                                    </span>
+                                  )}
+                                  {row.revoked_count > 0 && !isLockedPrimary && (
+                                    <span className="text-[10px] font-semibold text-amber-700">
+                                      Pernah dicabut ({row.revoked_count})
+                                    </span>
+                                  )}
+                                  <div className="flex flex-wrap items-center justify-center gap-1">
+                                    {isLockedPrimary && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleAddExtraRow(row)}
+                                        title="Terbitkan sertifikat lain untuk pendaftar ini (mis. Juara)"
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-primary/10 text-primary text-[10px] font-bold hover:bg-primary/20 cursor-pointer"
+                                      >
+                                        <FiPlus size={11} /> Terbit Lagi
+                                      </button>
+                                    )}
+                                    {showSplitTeam && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSplitTeamRow(row)}
+                                        title="Buat baris sertifikat terpisah untuk setiap anggota tim ini"
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[10px] font-bold hover:bg-indigo-100 cursor-pointer"
+                                      >
+                                        <FiUsers size={11} /> Buka {row.team_members.length} Anggota
+                                      </button>
+                                    )}
+                                    {row.isExtraRow && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveExtraRow(row.rowKey)}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-[10px] font-bold hover:bg-rose-100 cursor-pointer"
+                                      >
+                                        <FiX size={11} /> Hapus
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 </>
               )}
             </div>
@@ -947,15 +1829,15 @@ export default function TemplateDetailClient({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-on-surface">
-                    Nama Lengkap Penerima <span className="text-red-500">*</span>
+                    Nama Lengkap / Tim Penerima (Enter = baris baru) <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="text"
+                  <textarea
+                    rows={Math.max(1, Math.min(5, manualName.split("\n").length))}
                     required
                     value={manualName}
                     onChange={(e) => setManualName(e.target.value)}
-                    placeholder="Contoh: Ahmad Fauzan, S.Kom."
-                    className="w-full bg-background border border-outline-variant/50 rounded-xl px-3.5 py-2 text-sm outline-none focus:border-primary"
+                    placeholder={"Contoh: Ahmad Fauzan, S.Kom.\n(atau isi beberapa baris untuk nama tim)"}
+                    className="w-full bg-background border border-outline-variant/50 rounded-xl px-3.5 py-2 text-sm outline-none focus:border-primary resize-y leading-snug"
                   />
                 </div>
                 <div className="space-y-1">
@@ -1038,17 +1920,31 @@ export default function TemplateDetailClient({
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-on-surface">
-                  Catatan / Keterangan Khusus Penerima (Opsional)
-                </label>
-                <input
-                  type="text"
-                  value={manualDesc}
-                  onChange={(e) => setManualDesc(e.target.value)}
-                  placeholder="Contoh: Pembicara Sesi AI & Cyber Security"
-                  className="w-full bg-background border border-outline-variant/50 rounded-xl px-3.5 py-2 text-xs outline-none focus:border-primary"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-on-surface">
+                    Catatan / Keterangan Khusus Penerima (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={manualDesc}
+                    onChange={(e) => setManualDesc(e.target.value)}
+                    placeholder="Contoh: Pembicara Sesi AI & Cyber Security"
+                    className="w-full bg-background border border-outline-variant/50 rounded-xl px-3.5 py-2 text-xs outline-none focus:border-primary"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-on-surface">
+                    Email Akun Mahasiswa (Opsional)
+                  </label>
+                  <input
+                    type="email"
+                    value={manualEmail}
+                    onChange={(e) => setManualEmail(e.target.value)}
+                    placeholder="Agar otomatis muncul di Dashboard Mahasiswa"
+                    className="w-full bg-background border border-outline-variant/50 rounded-xl px-3.5 py-2 text-xs outline-none focus:border-primary"
+                  />
+                </div>
               </div>
 
               <div className="pt-2 flex flex-wrap justify-end gap-2">
@@ -1073,7 +1969,7 @@ export default function TemplateDetailClient({
                     Import Massal dari CSV / Copy-Paste Excel
                   </h2>
                   <p className="text-xs text-on-surface-variant mt-0.5">
-                    Format kolom yang dikenali otomatis: <code>nama; peran; nomor; keterangan</code> (dipisah koma <code>,</code>, titik koma <code>;</code>, atau Tab dari Excel). Kolom <code>nomor</code> &amp; <code>keterangan</code> bersifat opsional.
+                    Format kolom yang dikenali otomatis: <code>nama; peran; nomor; keterangan; email</code> (dipisah koma <code>,</code>, titik koma <code>;</code>, atau Tab dari Excel). Kolom <code>nomor</code>, <code>keterangan</code>, &amp; <code>email</code> bersifat opsional.
                   </p>
                 </div>
                 <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-outline-variant/50 bg-surface-variant/20 text-xs font-bold cursor-pointer hover:border-primary shrink-0">
@@ -1094,7 +1990,7 @@ export default function TemplateDetailClient({
                     rows={5}
                     value={csvRawText}
                     onChange={(e) => setCsvRawText(e.target.value)}
-                    placeholder={`nama;peran;nomor;keterangan\nLailatul Qodria;Panitia Div. PDD\nNazwa Azahra;Panitia Div. Logistik`}
+                    placeholder={`nama;peran;nomor;keterangan;email\nLailatul Qodria;Juara 1 — UI/UX;;;\nNazwa Azahra;Juara 1 — Web Design;;;nazwa@student.tazkia.ac.id`}
                     className="w-full bg-background border border-outline-variant/50 rounded-xl p-3 text-xs font-mono outline-none focus:border-primary"
                   />
                 </div>
@@ -1151,19 +2047,23 @@ export default function TemplateDetailClient({
                         <th className="p-2.5">Peran</th>
                         <th className="p-2.5">Nomor Kustom</th>
                         <th className="p-2.5">Keterangan</th>
+                        <th className="p-2.5">Email Akun</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-outline-variant/20">
                       {parsedCsv.rows.slice(0, 25).map((r, i) => (
                         <tr key={i}>
                           <td className="p-2.5 font-bold">{i + 1}</td>
-                          <td className="p-2.5 font-semibold">{r.recipient_name}</td>
+                          <td className="p-2.5 font-semibold whitespace-pre-line">{r.recipient_name}</td>
                           <td className="p-2.5 font-bold text-primary">{r.role_title}</td>
                           <td className="p-2.5 text-on-surface-variant font-mono">
                             {r.certificate_number || "Otomatis"}
                           </td>
                           <td className="p-2.5 text-on-surface-variant">
                             {r.description_override || "-"}
+                          </td>
+                          <td className="p-2.5 text-on-surface-variant font-mono">
+                            {r.recipient_email || "-"}
                           </td>
                         </tr>
                       ))}
@@ -1274,7 +2174,7 @@ export default function TemplateDetailClient({
                       </div>
 
                       <div>
-                        <p className="font-bold text-sm text-on-surface">{cert.recipient_name}</p>
+                        <p className="font-bold text-sm text-on-surface whitespace-pre-line">{cert.recipient_name}</p>
                         <div className="text-[11px] text-on-surface-variant flex flex-wrap gap-x-2">
                           <span className="font-bold text-primary">{cert.role_title}</span>
                           {cert.certificate_number && <span>• {cert.certificate_number}</span>}
@@ -1378,7 +2278,7 @@ export default function TemplateDetailClient({
                           </p>
                         </td>
                         <td className="p-3.5">
-                          <p className="font-bold text-on-surface text-sm">{cert.recipient_name}</p>
+                          <p className="font-bold text-on-surface text-sm whitespace-pre-line">{cert.recipient_name}</p>
                         </td>
                         <td className="p-3.5">
                           <span className="px-2.5 py-1 rounded-lg bg-primary/10 text-primary font-bold">
@@ -1510,13 +2410,13 @@ export default function TemplateDetailClient({
             </div>
             <form onSubmit={handleSaveEdit} className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto flex-1">
               <div className="space-y-1">
-                <label className="font-bold text-on-surface">Nama Lengkap *</label>
-                <input
-                  type="text"
+                <label className="font-bold text-on-surface">Nama Lengkap / Tim (Enter = baris baru) *</label>
+                <textarea
+                  rows={Math.max(2, Math.min(6, editName.split("\n").length))}
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full bg-background border border-outline-variant/50 rounded-xl px-3 py-2 text-sm outline-none focus:border-primary"
+                  className="w-full bg-background border border-outline-variant/50 rounded-xl px-3 py-2 text-sm outline-none focus:border-primary resize-y leading-snug"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

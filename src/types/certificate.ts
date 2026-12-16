@@ -160,6 +160,7 @@ export interface CertificateCsvRow {
   role_title: string;
   certificate_number?: string | null;
   description_override?: string | null;
+  recipient_email?: string | null;
 }
 
 export interface CertificateRenderData {

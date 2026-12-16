@@ -1675,13 +1675,13 @@ export default function CertificateDesignStudio({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <div>
               <label className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
-                Simulasi Nama Penerima
+                Simulasi Nama Penerima (Enter = baris baru)
               </label>
-              <input
-                type="text"
+              <textarea
+                rows={Math.max(1, Math.min(4, sampleName.split("\n").length))}
                 value={sampleName}
                 onChange={(e) => setSampleName(e.target.value)}
-                className="w-full mt-0.5 bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                className="w-full mt-0.5 bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary resize-y leading-snug"
               />
             </div>
             <div>
