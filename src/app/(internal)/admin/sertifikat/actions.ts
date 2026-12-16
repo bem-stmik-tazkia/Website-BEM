@@ -925,7 +925,7 @@ export async function issueCertificatesBatch({
     const rowsToInsert: Record<string, unknown>[] = [];
     const rowHasCustomNumber: boolean[] = [];
     for (const r of recipients) {
-      const cleanName = sanitizeCertificateMultilineText(r.recipient_name, 320);
+      const cleanName = sanitizeCertificateMultilineText(r.recipient_name, 800, 16);
       if (!cleanName) {
         skippedCount++;
         continue;
@@ -1181,7 +1181,7 @@ export async function updateCertificateRecord(
     if (!UUID_REGEX.test(certId)) {
       return { ok: false, error: "ID sertifikat tidak valid." };
     }
-    const cleanName = sanitizeCertificateMultilineText(patch.recipient_name, 320);
+    const cleanName = sanitizeCertificateMultilineText(patch.recipient_name, 800, 16);
     const cleanNumber = sanitizeCertificateText(patch.certificate_number, 100);
     if (!cleanName || !cleanNumber) {
       return { ok: false, error: "Nama penerima dan nomor sertifikat wajib diisi." };

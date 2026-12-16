@@ -16,6 +16,7 @@ import {
   FiSearch,
   FiShield,
   FiStar,
+  FiUser,
 } from "react-icons/fi";
 import { createClient } from "@/utils/supabase/client";
 import { markStudentCategoryReadFromClient } from "@/lib/student-notifications";
@@ -44,6 +45,7 @@ export default function StudentCertificatesClient({
 }) {
   const t = useTranslations("StudentDashboard");
   const tFb = useTranslations("AgendaFeedback");
+  const tVerify = useTranslations("CertificateVerify");
   const locale = useLocale();
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -252,7 +254,16 @@ export default function StudentCertificatesClient({
                     </p>
                   </div>
 
-                  <div className="space-y-1 text-xs text-on-surface-variant bg-surface-variant/15 rounded-2xl p-3 border border-outline-variant/20">
+                  <div className="space-y-1.5 text-xs text-on-surface-variant bg-surface-variant/15 rounded-2xl p-3 border border-outline-variant/20">
+                    <div className="flex items-start gap-1.5">
+                      <FiUser size={12} className="shrink-0 mt-0.5 text-primary" />
+                      <div className="min-w-0">
+                        <span className="font-semibold">{tVerify("recipientLabel")}:</span>{" "}
+                        <span className="font-bold text-on-surface whitespace-pre-line break-words block sm:inline">
+                          {cert.recipient_name}
+                        </span>
+                      </div>
+                    </div>
                     <p className="break-all">
                       <span className="font-semibold">{t("certNumberLabel")}:</span>{" "}
                       <span className="font-mono text-on-surface">{cert.certificate_number}</span>

@@ -103,7 +103,7 @@ export function sanitizeCertificateText(raw: unknown, maxLength: number): string
 export function sanitizeCertificateMultilineText(
   raw: unknown,
   maxLength: number,
-  maxLines = 6
+  maxLines = 16
 ): string {
   if (typeof raw !== "string") return "";
   const lines = raw
@@ -114,6 +114,30 @@ export function sanitizeCertificateMultilineText(
     .filter(Boolean)
     .slice(0, Math.max(1, maxLines));
   return lines.join("\n").slice(0, maxLength).trim();
+}
+
+/**
+ * Collapses a multi-line team/recipient name into a readable single-line label
+ * for table cells, toast notifications, modal titles, filenames, and {PENERIMA}.
+ */
+export function formatRecipientInlineSummary(
+  raw: string | null | undefined,
+  options?: { maxNames?: number; separator?: string }
+): string {
+  if (typeof raw !== "string") return "";
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return "";
+  if (lines.length === 1) return lines[0];
+
+  const sep = options?.separator ?? ", ";
+  const maxNames = options?.maxNames;
+  if (typeof maxNames === "number" && maxNames > 0 && lines.length > maxNames) {
+    return `${lines.slice(0, maxNames).join(sep)} (+${lines.length - maxNames} lainnya)`;
+  }
+  return lines.join(sep);
 }
 
 export function sanitizeHexColor(raw: unknown): string | undefined {
@@ -346,7 +370,7 @@ function sanitizeBlockPositions(
     if (entry.scale !== undefined && entry.scale !== null) {
       const ns = Number(entry.scale);
       if (Number.isFinite(ns)) {
-        cleanEntry.scale = Math.max(0.55, Math.min(1.75, Number(ns.toFixed(2))));
+        cleanEntry.scale = Math.max(0.4, Math.min(1.75, Number(ns.toFixed(2))));
       }
     }
     if (entry.width !== undefined && entry.width !== null) {
@@ -458,7 +482,7 @@ export function resolveCertificateDescription(
     .replace(/\{TANGGAL\}/gi, (vars.activity_date_label || "").trim())
     .replace(/\{LOKASI\}/gi, (vars.location || "").trim())
     .replace(/\{PERAN\}/gi, (vars.role_title || "").trim())
-    .replace(/\{PENERIMA\}/gi, (vars.recipient_name || "").trim())
+    .replace(/\{PENERIMA\}/gi, formatRecipientInlineSummary(vars.recipient_name))
     .replace(/[ \t]{2,}/g, " ")
     .replace(/\s+([.,;:])/g, "$1")
     .trim();
@@ -950,7 +974,7 @@ export function parseCertificateCsvImport(
 
   for (let i = startIndex; i < lines.length; i++) {
     const cols = splitDelimitedLine(lines[i], delimiter);
-    const name = sanitizeCertificateMultilineText(cols[nameIdx] || "", 320);
+    const name = sanitizeCertificateMultilineText(cols[nameIdx] || "", 800, 16);
     if (!name) {
       errors.push(`Baris ${i + 1}: Kolom nama kosong, dilewati.`);
       continue;

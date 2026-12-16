@@ -73,13 +73,23 @@ const DEFAULT_EN_PARAGRAPH =
   "In recognition of their valuable participation and contribution to {ACARA} held on {TANGGAL} at {LOKASI}.";
 const ZOOM_STEPS = [1, 1.25, 1.5, 2, 2.5] as const;
 
+export interface CertificateStudioRecipientSample {
+  id: string;
+  label: string;
+  recipient_name: string;
+  role_title: string;
+  is_selected?: boolean;
+}
+
 export default function CertificateDesignStudio({
   template,
   agendas,
+  recipientSamples,
   onSaved,
 }: {
   template: CertificateTemplate;
   agendas: CertificateAgendaOption[];
+  recipientSamples?: CertificateStudioRecipientSample[];
   onSaved: (updated: CertificateTemplate) => void;
 }) {
   const { success, error: showError } = useToast();
@@ -123,8 +133,29 @@ export default function CertificateDesignStudio({
     setRequireFeedback(template.require_feedback !== false);
   }
 
-  const [sampleName, setSampleName] = useState("Nama Mahasiswa Contoh");
-  const [sampleRole, setSampleRole] = useState("Panitia — Divisi Acara");
+  const defaultSample = recipientSamples?.[0];
+  const [sampleName, setSampleName] = useState(
+    () => defaultSample?.recipient_name || "Nama Mahasiswa Contoh"
+  );
+  const [sampleRole, setSampleRole] = useState(
+    () => defaultSample?.role_title || "Panitia — Divisi Acara"
+  );
+  const [selectedSampleId, setSelectedSampleId] = useState<string>(
+    () => defaultSample?.id || ""
+  );
+  const [hasEditedSample, setHasEditedSample] = useState(false);
+  const currentDefaultSampleKey = defaultSample
+    ? `${defaultSample.id}::${defaultSample.recipient_name}::${defaultSample.role_title}`
+    : "";
+  const [prevDefaultSampleKey, setPrevDefaultSampleKey] = useState(currentDefaultSampleKey);
+  if (currentDefaultSampleKey !== prevDefaultSampleKey) {
+    setPrevDefaultSampleKey(currentDefaultSampleKey);
+    if (!hasEditedSample && defaultSample) {
+      setSampleName(defaultSample.recipient_name);
+      setSampleRole(defaultSample.role_title);
+      setSelectedSampleId(defaultSample.id);
+    }
+  }
   const [uploadingBg, setUploadingBg] = useState(false);
   const [uploadingSignerIdx, setUploadingSignerIdx] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
@@ -194,18 +225,22 @@ export default function CertificateDesignStudio({
     }));
   };
 
-  const handleSelectedBlockScale = (scaleVal: number) => {
-    if (!selectedBlockId) return;
+  const handleBlockScale = (id: CertificateDraggableBlockId, scaleVal: number) => {
     setLayoutConfig((prev) => ({
       ...prev,
       positions: {
         ...(prev.positions || {}),
-        [selectedBlockId]: {
-          ...(prev.positions?.[selectedBlockId] || {}),
+        [id]: {
+          ...(prev.positions?.[id] || {}),
           scale: scaleVal,
         },
       },
     }));
+  };
+
+  const handleSelectedBlockScale = (scaleVal: number) => {
+    if (!selectedBlockId) return;
+    handleBlockScale(selectedBlockId, scaleVal);
   };
 
   const handleResetBlockPosition = (id: CertificateDraggableBlockId) => {
@@ -1574,6 +1609,111 @@ export default function CertificateDesignStudio({
             </div>
           </div>
 
+          <div className="p-2.5 rounded-xl bg-surface-variant/35 border border-outline-variant/25 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {recipientSamples && recipientSamples.length > 0 ? (
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant shrink-0">
+                    Data Pratinjau
+                  </span>
+                  <select
+                    value={selectedSampleId}
+                    onChange={(e) => {
+                      const picked = recipientSamples.find((s) => s.id === e.target.value);
+                      setSelectedSampleId(e.target.value);
+                      if (picked) {
+                        setHasEditedSample(false);
+                        setSampleName(picked.recipient_name);
+                        setSampleRole(picked.role_title);
+                      }
+                    }}
+                    className="flex-1 min-w-[160px] max-w-xs bg-background border border-outline-variant/40 rounded-lg px-2 py-1 text-[11px] font-bold text-on-surface outline-none focus:border-primary truncate"
+                    aria-label="Pilih contoh data pendaftar atau tim"
+                  >
+                    {!selectedSampleId && <option value="">Kustom / Simulasi Manual</option>}
+                    {recipientSamples.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                  Simulasi Teks Nama
+                </span>
+              )}
+
+              <div className="flex flex-wrap items-center gap-1">
+                {[
+                  {
+                    label: "1 Nama",
+                    value:
+                      (layoutConfig.certificateLanguage || "id") === "en"
+                        ? "Sample Student Name"
+                        : "Nama Mahasiswa Contoh",
+                  },
+                  {
+                    label: "Tim + 4",
+                    value:
+                      "Tim Tazkia FC\nAbrar Danendra Kurnia\nMaulana Septian\nMufidah Aliyah\nZahrotul Mufidah",
+                  },
+                  {
+                    label: "Tim + 10",
+                    value:
+                      "Tim Futsal Tazkia\nAhmad Fauzi\nAbrar Danendra\nMaulana Septian\nRafi Akram\nBagus Aliyy\nDimas Pratama\nFajar Nugraha\nIlham Ramadhan\nRizky Hidayat\nNaufal Hakim",
+                  },
+                ].map((samplePreset) => (
+                  <button
+                    key={samplePreset.label}
+                    type="button"
+                    onClick={() => {
+                      setHasEditedSample(true);
+                      setSelectedSampleId("");
+                      setSampleName(samplePreset.value);
+                    }}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
+                      sampleName.trim() === samplePreset.value
+                        ? "bg-indigo-600 text-white border-indigo-600"
+                        : "bg-indigo-50/70 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                    }`}
+                  >
+                    {samplePreset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold text-on-surface-variant shrink-0">
+                Ukuran Nama:
+              </span>
+              <input
+                type="range"
+                min={0.4}
+                max={1.5}
+                step={0.05}
+                value={layoutConfig.positions?.recipient?.scale ?? 1}
+                onChange={(e) => handleBlockScale("recipient", Number(e.target.value))}
+                className="flex-1"
+                aria-label="Ukuran skala teks nama penerima"
+              />
+              <span className="text-[10px] font-mono font-bold text-primary w-9 text-right shrink-0">
+                {Math.round((layoutConfig.positions?.recipient?.scale ?? 1) * 100)}%
+              </span>
+              {Math.abs((layoutConfig.positions?.recipient?.scale ?? 1) - 1) > 0.01 && (
+                <button
+                  type="button"
+                  onClick={() => handleBlockScale("recipient", 1)}
+                  title="Kembalikan ukuran nama ke 100%"
+                  className="px-1.5 py-0.5 rounded bg-background border border-outline-variant/40 text-[10px] font-bold text-on-surface-variant hover:text-primary hover:border-primary cursor-pointer shrink-0"
+                >
+                  100%
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className={previewZoom > 1 ? "overflow-auto max-h-[65vh] rounded-2xl" : ""}>
             <div style={previewZoom > 1 ? { width: `${previewZoom * 100}%`, minWidth: "100%" } : undefined}>
               <CertificateCanvasPreview
@@ -1654,8 +1794,8 @@ export default function CertificateDesignStudio({
                   </div>
                   <input
                     type="range"
-                    min={0.6}
-                    max={1.6}
+                    min={0.4}
+                    max={1.5}
                     step={0.05}
                     value={layoutConfig.positions?.[selectedBlockId]?.scale ?? 1}
                     onChange={(e) => handleSelectedBlockScale(Number(e.target.value))}
@@ -1672,16 +1812,20 @@ export default function CertificateDesignStudio({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div className="space-y-1.5">
               <label className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
-                Simulasi Nama Penerima (Enter = baris baru)
+                Simulasi Nama (Enter = baris baru)
               </label>
               <textarea
-                rows={Math.max(1, Math.min(4, sampleName.split("\n").length))}
+                rows={Math.max(1, Math.min(6, sampleName.split("\n").length))}
                 value={sampleName}
-                onChange={(e) => setSampleName(e.target.value)}
-                className="w-full mt-0.5 bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary resize-y leading-snug"
+                onChange={(e) => {
+                  setHasEditedSample(true);
+                  setSelectedSampleId("");
+                  setSampleName(e.target.value);
+                }}
+                className="w-full bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary resize-y leading-snug"
               />
             </div>
             <div>
@@ -1691,9 +1835,15 @@ export default function CertificateDesignStudio({
               <input
                 type="text"
                 value={sampleRole}
-                onChange={(e) => setSampleRole(e.target.value)}
-                className="w-full mt-0.5 bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                onChange={(e) => {
+                  setHasEditedSample(true);
+                  setSampleRole(e.target.value);
+                }}
+                className="w-full mt-1.5 bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
               />
+              <p className="text-[10px] text-on-surface-variant mt-1.5 leading-snug">
+                Saat nama &gt; 2 anggota (atau <strong>Tim + Nama</strong>), tata letak otomatis mengecil rapi menjadi 2–3 kolom agar muat pada area sertifikat.
+              </p>
             </div>
           </div>
         </div>

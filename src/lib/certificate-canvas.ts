@@ -9,6 +9,7 @@ import type {
 } from "@/types/certificate";
 import { buildA4LandscapePdfFromJpeg, dataUrlToUint8Array } from "./certificate-pdf";
 import {
+  formatRecipientInlineSummary,
   resolveCertificateDescription,
   sanitizeCertificateFilename,
   stripWhitePaperFromRgbaPixels,
@@ -613,7 +614,7 @@ export async function renderCertificateToCanvas(
   const imageStampPrefix = isEnglish ? "VALID" : "SAH";
 
   const getScale = (id: CertificateDraggableBlockId) =>
-    Math.max(0.55, Math.min(1.75, Number(positions[id]?.scale ?? 1) || 1));
+    Math.max(0.4, Math.min(1.75, Number(positions[id]?.scale ?? 1) || 1));
 
   const getCustomWidth = (id: CertificateDraggableBlockId, fallbackW: number) => {
     const w = positions[id]?.width;
@@ -919,7 +920,7 @@ export async function renderCertificateToCanvas(
     curY += 20;
   }
 
-  // 5. Recipient Block (Intro + Name [single or multi-line] + Underline)
+  // 5. Recipient Block (Intro + Team Header/Multi-column Member List + Underline)
   {
     const recScale = getScale("recipient");
     const hasRecIntro = Boolean(showIntro && recipientIntro);
@@ -927,40 +928,71 @@ export async function renderCertificateToCanvas(
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean)
-      .slice(0, 6);
+      .slice(0, 16);
     const nameLines = rawNameLines.length > 0 ? rawNameLines : ["Nama Penerima"];
-    const isMultiLineName = nameLines.length > 1;
+    const hasTeamHeader =
+      nameLines.length >= 2 &&
+      /^(?:tim|team|regu|klub|club|squad|kelompok|grup|group)\b/i.test(nameLines[0]);
+    const teamHeaderLine = hasTeamHeader ? nameLines[0] : null;
+    const memberLines = hasTeamHeader ? nameLines.slice(1) : nameLines;
+
     const defaultRecAreaW = maxContentWidth;
     const recBoxW = getCustomWidth("recipient", defaultRecAreaW);
-    const availableNameW = Math.max(280, recBoxW - 60);
+    const availableNameW = Math.max(300, recBoxW - 60);
 
-    const maxNameSize = !isMultiLineName
-      ? fonts.isCalligraphy
-        ? 116
-        : 94
-      : nameLines.length === 2
-        ? fonts.isCalligraphy
-          ? 78
-          : 66
-        : nameLines.length <= 4
+    const memberCount = memberLines.length;
+    const colCount = memberCount <= 2 ? 1 : memberCount <= 8 ? 2 : 3;
+    const colGap = colCount === 1 ? 0 : colCount === 2 ? 44 : 32;
+    const colW = Math.max(180, (availableNameW - colGap * (colCount - 1)) / colCount);
+    const rowCount = Math.ceil(memberCount / colCount);
+    const isMultiLineName = Boolean(teamHeaderLine) || memberCount > 1;
+
+    const maxNameSize =
+      colCount === 1
+        ? !isMultiLineName
           ? fonts.isCalligraphy
-            ? 60
-            : 52
+            ? 116
+            : 94
+          : teamHeaderLine && memberCount === 1
+            ? fonts.isCalligraphy
+              ? 82
+              : 68
+            : memberCount + (teamHeaderLine ? 1 : 0) === 2
+              ? fonts.isCalligraphy
+                ? 70
+                : 58
+              : fonts.isCalligraphy
+                ? 54
+                : 46
+        : colCount === 2
+          ? rowCount <= 2
+            ? fonts.isCalligraphy
+              ? 48
+              : 40
+            : fonts.isCalligraphy
+              ? 36
+              : 30
           : fonts.isCalligraphy
-            ? 48
-            : 42;
-    const minNameSize = !isMultiLineName
-      ? fonts.isCalligraphy
-        ? 56
-        : 42
-      : 22;
+            ? 28
+            : 23;
+
+    const minNameSize =
+      colCount === 1
+        ? !isMultiLineName
+          ? fonts.isCalligraphy
+            ? 56
+            : 42
+          : 20
+        : colCount === 2
+          ? 14
+          : 12;
 
     let nameSize = maxNameSize;
-    for (const line of nameLines) {
+    for (const line of memberLines) {
       const fitted = fitTextFontSize(
         ctx,
         line,
-        availableNameW,
+        colW,
         (s) => `${fonts.nameWeight} ${s}px ${fonts.name}`,
         nameSize,
         minNameSize
@@ -968,22 +1000,51 @@ export async function renderCertificateToCanvas(
       if (fitted < nameSize) nameSize = fitted;
     }
 
+    let teamHeaderSize = 0;
+    if (teamHeaderLine) {
+      const maxTeamHeader =
+        memberCount === 1 ? Math.min(44, Math.max(26, Math.round(nameSize * 0.65))) : Math.min(44, Math.max(26, nameSize + 10));
+      teamHeaderSize = fitTextFontSize(
+        ctx,
+        teamHeaderLine,
+        availableNameW,
+        (s) => `bold ${s}px ${fonts.body}`,
+        maxTeamHeader,
+        18
+      );
+    }
+
     ctx.font = `${fonts.nameWeight} ${nameSize}px ${fonts.name}`;
-    const widestLineW = Math.max(
-      ...nameLines.map((line) => ctx.measureText(line).width)
+    const widestMemberW = Math.max(
+      ...memberLines.map((line) => Math.min(colW, ctx.measureText(line).width))
     );
-    const underlineHalf = Math.min(420, recBoxW * 0.42);
+    const measuredGridW =
+      colCount === 1
+        ? widestMemberW
+        : Math.min(availableNameW, widestMemberW * colCount + colGap * (colCount - 1));
+    ctx.font = teamHeaderLine ? `bold ${teamHeaderSize}px ${fonts.body}` : ctx.font;
+    const widestTeamW = teamHeaderLine
+      ? Math.min(availableNameW, ctx.measureText(teamHeaderLine).width)
+      : 0;
+    const widestLineW = Math.max(measuredGridW, widestTeamW);
+
+    const underlineHalf = Math.min(460, Math.max(260, Math.min(recBoxW * 0.44, widestLineW * 0.56 + 40)));
     const recW = positions.recipient?.width
       ? recBoxW
       : Math.max(underlineHalf * 2 + 60, Math.min(maxContentWidth, widestLineW + 100));
+
     const singleLineAdvance = fonts.isCalligraphy ? 62 : 54;
-    const multiLineAdvance = Math.round(nameSize * 1.24);
-    const nameBlockSpan = isMultiLineName
-      ? (nameLines.length - 1) * multiLineAdvance + Math.round(nameSize * 0.72) + 22
-      : singleLineAdvance;
-    const recH = isMultiLineName
-      ? (hasRecIntro ? 74 : 0) + nameBlockSpan + 48
-      : (hasRecIntro ? 74 : 0) + (fonts.isCalligraphy ? 124 : 110);
+    const rowAdvance = Math.round(nameSize * (colCount >= 2 ? 1.28 : 1.22));
+    const teamHeaderAdvance = teamHeaderLine ? Math.round(teamHeaderSize * 1.32) : 0;
+    const memberBlockSpan =
+      isMultiLineName || colCount > 1
+        ? (rowCount - 1) * rowAdvance + Math.round(nameSize * 0.72) + 18
+        : singleLineAdvance;
+    const recH =
+      (hasRecIntro ? 74 : Math.round(nameSize * 0.35) + 16) +
+      teamHeaderAdvance +
+      memberBlockSpan +
+      44;
 
     const pinnedRec = positions.recipient;
     const recAnchorX = pinnedRec?.x ?? centerX;
@@ -1009,19 +1070,33 @@ export async function renderCertificateToCanvas(
       ctx.fillText(recipientIntro, recAnchorX, yPtr);
       yPtr += 70;
     } else {
-      yPtr += isMultiLineName ? Math.round(nameSize * 0.42) + 8 : 22;
+      yPtr += Math.round(nameSize * 0.36) + 10;
+    }
+
+    if (teamHeaderLine) {
+      ctx.fillStyle = palette.primary;
+      ctx.font = `bold ${teamHeaderSize}px ${fonts.body}`;
+      ctx.fillText(teamHeaderLine, recAnchorX, yPtr, availableNameW);
+      yPtr += teamHeaderAdvance;
     }
 
     ctx.fillStyle = palette.primary;
     ctx.font = `${fonts.nameWeight} ${nameSize}px ${fonts.name}`;
-    if (isMultiLineName) {
-      nameLines.forEach((line, idx) => {
-        ctx.fillText(line, recAnchorX, yPtr, availableNameW);
-        yPtr += idx < nameLines.length - 1 ? multiLineAdvance : Math.round(nameSize * 0.65) + 18;
-      });
-    } else {
-      ctx.fillText(nameLines[0], recAnchorX, yPtr, availableNameW);
+    if (colCount === 1 && rowCount === 1 && !teamHeaderLine) {
+      ctx.fillText(memberLines[0], recAnchorX, yPtr, availableNameW);
       yPtr += singleLineAdvance;
+    } else {
+      for (let r = 0; r < rowCount; r++) {
+        const rowSlice = memberLines.slice(r * colCount, (r + 1) * colCount);
+        const rowSpanW = rowSlice.length * colW + Math.max(0, rowSlice.length - 1) * colGap;
+        const rowStartX = recAnchorX - rowSpanW / 2 + colW / 2;
+        rowSlice.forEach((line, cIdx) => {
+          const cellX =
+            rowSlice.length === 1 ? recAnchorX : rowStartX + cIdx * (colW + colGap);
+          ctx.fillText(line, cellX, yPtr, colW);
+        });
+        yPtr += r < rowCount - 1 ? rowAdvance : Math.round(nameSize * 0.65) + 18;
+      }
     }
 
     ctx.strokeStyle = palette.accent;
@@ -1424,8 +1499,10 @@ export async function downloadCertificatePng(
     );
   });
 
+  const recipientFilenamePart =
+    formatRecipientInlineSummary(data.recipient_name, { maxNames: 1 }) || "Penerima";
   const safeName = sanitizeCertificateFilename(
-    baseFilename || `E-Sertifikat_${data.recipient_name}_${data.certificate_code}`
+    baseFilename || `E-Sertifikat_${recipientFilenamePart}_${data.certificate_code}`
   );
   triggerBlobDownload(blob, `${safeName}.png`);
 }
@@ -1440,12 +1517,14 @@ export async function downloadCertificatePdf(
   const canvas = await renderCertificateToCanvas(data, { scale: 1 });
   const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.94);
   const jpegBytes = dataUrlToUint8Array(jpegDataUrl);
+  const pdfRecipientSummary =
+    formatRecipientInlineSummary(data.recipient_name, { maxNames: 3 }) || "Penerima";
   const pdfBytes = buildA4LandscapePdfFromJpeg(
     jpegBytes,
     canvas.width,
     canvas.height,
     {
-      title: `E-Sertifikat - ${data.recipient_name}`,
+      title: `E-Sertifikat - ${pdfRecipientSummary}`,
       author: "BEM STMIK Tazkia",
       subject: `${data.activity_title} (${data.certificate_number})`,
       keywords: [
@@ -1461,8 +1540,10 @@ export async function downloadCertificatePdf(
   const pdfBuffer = new Uint8Array(pdfBytes).buffer;
   const blob = new Blob([pdfBuffer], { type: "application/pdf" });
 
+  const recipientFilenamePart =
+    formatRecipientInlineSummary(data.recipient_name, { maxNames: 1 }) || "Penerima";
   const safeName = sanitizeCertificateFilename(
-    baseFilename || `E-Sertifikat_${data.recipient_name}_${data.certificate_code}`
+    baseFilename || `E-Sertifikat_${recipientFilenamePart}_${data.certificate_code}`
   );
   triggerBlobDownload(blob, `${safeName}.pdf`);
 }

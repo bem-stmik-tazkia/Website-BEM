@@ -17,6 +17,7 @@ import {
 import type { CertificateRecord, CertificateTemplate } from "@/types/certificate";
 import {
   certificateRecordToRenderData,
+  formatRecipientInlineSummary,
   getCertificateVerifyUrl,
   sanitizeCertificateAssetUrl,
   stepCertificateZoom,
@@ -117,7 +118,8 @@ export default function CertificatePreviewModal({
               </span>
             </div>
             <h3 className="text-sm sm:text-lg font-extrabold text-on-surface line-clamp-2 sm:truncate mt-1">
-              {certificate.recipient_name} — {certificate.activity_title}
+              {formatRecipientInlineSummary(certificate.recipient_name, { maxNames: 2 })} —{" "}
+              {certificate.activity_title}
             </h3>
           </div>
           <button
@@ -194,7 +196,15 @@ export default function CertificatePreviewModal({
           </div>
 
           {/* Info Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 text-xs">
+            <div className="p-3 rounded-2xl bg-surface-variant/20 border border-outline-variant/25 min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant block">
+                Nama Penerima
+              </span>
+              <span className="font-bold text-on-surface whitespace-pre-line break-words mt-0.5 block">
+                {certificate.recipient_name}
+              </span>
+            </div>
             <div className="p-3 rounded-2xl bg-surface-variant/20 border border-outline-variant/25 min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant block">
                 Nomor Sertifikat

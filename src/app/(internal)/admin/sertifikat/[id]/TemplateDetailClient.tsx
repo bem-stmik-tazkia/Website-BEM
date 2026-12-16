@@ -43,13 +43,16 @@ import {
 } from "../actions";
 import {
   formatIndonesianLongDate,
+  formatRecipientInlineSummary,
   parseCertificateCsvImport,
   sanitizeCertificateFilename,
   type ExtractedTeamMember,
 } from "@/lib/certificate-utils";
 import { downloadCsvFile } from "@/lib/excel-export";
 import { useToast } from "@/components/ui/Toast";
-import CertificateDesignStudio from "@/components/certificates/CertificateDesignStudio";
+import CertificateDesignStudio, {
+  type CertificateStudioRecipientSample,
+} from "@/components/certificates/CertificateDesignStudio";
 import CertificatePreviewModal from "@/components/certificates/CertificatePreviewModal";
 import AdminFeedbackPanel from "@/components/feedback/AdminFeedbackPanel";
 
@@ -109,6 +112,23 @@ function formatTeamDisplayName(teamName: string): string {
 
 function getTeamNamePresets(row: CandidateDraftRow): Array<{ label: string; value: string }> {
   const presets: Array<{ label: string; value: string }> = [];
+  if (row.isExtraRow) {
+    if (!row.team_name) return presets;
+    const personLine =
+      row.recipient_name
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .find((line) => !/^(?:tim|team|regu|klub|club)\b/i.test(line)) ||
+      row.default_recipient_name;
+    presets.push({ label: "Nama Saja", value: personLine });
+    presets.push({
+      label: "Tim + Nama",
+      value: `${formatTeamDisplayName(row.team_name)}\n${personLine}`,
+    });
+    return presets;
+  }
+
   if (row.team_members.length <= 1 && !row.team_name) return presets;
 
   presets.push({ label: "Ketua", value: row.default_recipient_name });
@@ -121,13 +141,39 @@ function getTeamNamePresets(row: CandidateDraftRow): Array<{ label: string; valu
       value: row.team_members.map((m) => m.name).join("\n"),
     });
   }
-  if (row.team_name && row.team_members.length > 1) {
+  if (row.team_name) {
+    const membersList =
+      row.team_members.length > 0
+        ? row.team_members.map((m) => m.name)
+        : [row.default_recipient_name];
     presets.push({
       label: "Tim + Nama",
-      value: `${formatTeamDisplayName(row.team_name)}\n${row.team_members.map((m) => m.name).join("\n")}`,
+      value: `${formatTeamDisplayName(row.team_name)}\n${membersList.join("\n")}`,
     });
   }
   return presets;
+}
+
+type BulkTeamNameFormat = "leader" | "team_only" | "members_only" | "team_and_members";
+
+function resolveTeamNameByFormat(
+  row: CandidateDraftRow,
+  mode: BulkTeamNameFormat
+): string {
+  const membersList =
+    row.team_members.length > 0
+      ? row.team_members.map((m) => m.name)
+      : [row.default_recipient_name];
+  if (mode === "leader") return row.default_recipient_name;
+  if (mode === "team_only") {
+    return row.team_name ? formatTeamDisplayName(row.team_name) : row.default_recipient_name;
+  }
+  if (mode === "members_only") {
+    return row.team_members.length > 1 ? membersList.join("\n") : row.default_recipient_name;
+  }
+  return row.team_name
+    ? `${formatTeamDisplayName(row.team_name)}\n${membersList.join("\n")}`
+    : membersList.join("\n");
 }
 
 function formatPresetRoleTitle(baseRole: string, itemName?: string | null): string {
@@ -572,6 +618,12 @@ export default function TemplateDetailClient({
     ).length;
   }, [applicantRows]);
 
+  const editableVisibleTeamCount = useMemo(() => {
+    return visibleEditableRows.filter(
+      (r) => !r.isExtraRow && (Boolean(r.team_name) || r.team_members.length > 1)
+    ).length;
+  }, [visibleEditableRows]);
+
   const unissuedCount = useMemo(
     () => acceptedCandidates.filter((c) => !c.already_issued).length,
     [acceptedCandidates]
@@ -698,6 +750,21 @@ export default function TemplateDetailClient({
     });
   };
 
+  const handleApplyBulkTeamFormat = (mode: BulkTeamNameFormat) => {
+    const visibleKeys = new Set(visibleEditableRows.map((r) => r.rowKey));
+    setApplicantRows((prev) =>
+      prev.map((row) => {
+        if (row.isExtraRow || row.already_issued) return row;
+        if (!visibleKeys.has(row.rowKey)) return row;
+        if (!row.team_name && row.team_members.length <= 1) return row;
+        return {
+          ...row,
+          recipient_name: resolveTeamNameByFormat(row, mode),
+        };
+      })
+    );
+  };
+
   const handleRemoveExtraRow = (rowKey: string) => {
     setApplicantRows((prev) => prev.filter((r) => r.rowKey !== rowKey));
   };
@@ -814,7 +881,9 @@ export default function TemplateDetailClient({
         return;
       }
 
-      success(`E-sertifikat untuk ${manualName.trim()} berhasil diterbitkan!`);
+      success(
+        `E-sertifikat untuk ${formatRecipientInlineSummary(manualName, { maxNames: 2 })} berhasil diterbitkan!`
+      );
       setManualName("");
       setManualEmail("");
       setManualNumber("");
@@ -1007,6 +1076,118 @@ export default function TemplateDetailClient({
     }
   };
 
+  const designPreviewSamples = useMemo<CertificateStudioRecipientSample[]>(() => {
+    const seen = new Set<string>();
+    const out: CertificateStudioRecipientSample[] = [];
+    const pushSample = (
+      id: string,
+      label: string,
+      recipientName: string,
+      roleTitle: string,
+      isSelected?: boolean
+    ) => {
+      const cleanName = recipientName.trim();
+      if (!cleanName) return;
+      const key = `${cleanName}__${roleTitle.trim()}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({
+        id,
+        label,
+        recipient_name: cleanName,
+        role_title: roleTitle.trim() || "Peserta",
+        is_selected: isSelected,
+      });
+    };
+
+    if (applicantRows.length > 0) {
+      const ranked = [...applicantRows].sort((a, b) => {
+        const score = (row: CandidateDraftRow) =>
+          (row.selected ? 100 : 0) +
+          (row.recipient_name.includes("\n") ? 20 : 0) +
+          (row.team_members.length > 1 ? 10 : 0) +
+          (row.team_name ? 5 : 0);
+        return score(b) - score(a);
+      });
+
+      const pushRowSample = (row: CandidateDraftRow) => {
+        const lineCount = row.recipient_name.split("\n").filter((l) => l.trim()).length;
+        const baseTitle = row.team_name
+          ? formatTeamDisplayName(row.team_name)
+          : row.recipient_name.split("\n")[0]?.trim() || "Pendaftar";
+        const prefix = row.selected ? "✓ " : "";
+        const countSuffix =
+          lineCount > 1
+            ? ` (${lineCount} nama)`
+            : row.team_members.length > 1
+              ? ` (ketua / ${row.team_members.length} anggota)`
+              : "";
+        pushSample(
+          row.rowKey,
+          `${prefix}${baseTitle}${countSuffix}`,
+          row.recipient_name,
+          row.role_title,
+          row.selected
+        );
+      };
+
+      const pushFirstTeamVariants = () => {
+        const firstTeamWithMultiple = ranked.find((r) => r.team_members.length > 1);
+        if (!firstTeamWithMultiple) return;
+        const allMemberNames = firstTeamWithMultiple.team_members
+          .map((m) => m.name.trim())
+          .filter(Boolean)
+          .join("\n");
+        if (!allMemberNames.includes("\n")) return;
+        const teamTitle = firstTeamWithMultiple.team_name
+          ? formatTeamDisplayName(firstTeamWithMultiple.team_name)
+          : "Tim Pendaftar";
+        pushSample(
+          `${firstTeamWithMultiple.rowKey}::all-members`,
+          `${teamTitle} — Semua Nama (${firstTeamWithMultiple.team_members.length} anggota)`,
+          allMemberNames,
+          firstTeamWithMultiple.role_title
+        );
+        if (firstTeamWithMultiple.team_name) {
+          pushSample(
+            `${firstTeamWithMultiple.rowKey}::team-and-members`,
+            `${teamTitle} — Tim + Nama`,
+            `${teamTitle}\n${allMemberNames}`,
+            firstTeamWithMultiple.role_title
+          );
+        }
+      };
+
+      // 1-2. Prioritaskan baris yg dicentang / multi-baris terlebih dahulu
+      for (const row of ranked) {
+        if (row.recipient_name.includes("\n")) {
+          pushRowSample(row);
+        }
+      }
+
+      // 3. Tawarkan variasi Semua Nama & Tim + Nama dari tim beranggota >1
+      pushFirstTeamVariants();
+
+      // 4. Baris pendaftar lainnya
+      for (const row of ranked.slice(0, 20)) {
+        pushRowSample(row);
+      }
+    }
+
+    for (const cert of certificates) {
+      if (cert.status !== "issued") continue;
+      pushSample(
+        `cert-${cert.id}`,
+        `Terbit: ${cert.recipient_name.split("\n")[0]?.trim() || cert.certificate_code}`,
+        cert.recipient_name,
+        cert.role_title
+      );
+      if (out.length >= 25) break;
+    }
+
+    return out;
+  }, [applicantRows, certificates]);
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -1125,6 +1306,7 @@ export default function TemplateDetailClient({
         <CertificateDesignStudio
           template={template}
           agendas={initialDetail.agendas}
+          recipientSamples={designPreviewSamples}
           onSaved={(updated) => {
             const agendaChanged = updated.agenda_id !== template.agenda_id;
             setTemplate(updated);
@@ -1319,6 +1501,33 @@ export default function TemplateDetailClient({
                     </div>
                   </div>
                 )}
+
+                {editableVisibleTeamCount > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant/20 text-[11px]">
+                    <span className="font-bold text-indigo-900/90">
+                      Format Tim ({editableVisibleTeamCount} tim terlihat) — 1 sertifikat akun ketua, otomatis rapi 2–3 kolom hingga 16 nama:
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          ["leader", "Ketua"],
+                          ["team_only", "Nama Tim"],
+                          ["members_only", "Semua Nama"],
+                          ["team_and_members", "Tim + Nama Lengkap"],
+                        ] as const
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => handleApplyBulkTeamFormat(mode)}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold hover:bg-indigo-600 hover:text-white hover:border-indigo-600 transition-colors cursor-pointer"
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {acceptedCandidates.length === 0 ? (
@@ -1423,7 +1632,8 @@ export default function TemplateDetailClient({
                                     key={ec.id}
                                     className="px-2 py-0.5 rounded bg-emerald-100/80 text-emerald-800 font-semibold"
                                   >
-                                    {ec.recipient_name}: {ec.role_title} ({ec.certificate_code})
+                                    {formatRecipientInlineSummary(ec.recipient_name, { maxNames: 2 })}:{" "}
+                                    {ec.role_title} ({ec.certificate_code})
                                   </span>
                                 ))}
                             </div>
@@ -1432,7 +1642,7 @@ export default function TemplateDetailClient({
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                             <div className="space-y-1">
                               <textarea
-                                rows={Math.max(1, Math.min(6, row.recipient_name.split("\n").length))}
+                                rows={Math.max(1, Math.min(8, row.recipient_name.split("\n").length))}
                                 disabled={isLockedPrimary}
                                 value={row.recipient_name}
                                 onChange={(e) =>
@@ -1444,7 +1654,6 @@ export default function TemplateDetailClient({
                                 className="w-full bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary disabled:opacity-60 resize-y leading-snug"
                               />
                               {!isLockedPrimary &&
-                                !row.isExtraRow &&
                                 getTeamNamePresets(row).length > 0 && (
                                   <div className="flex flex-wrap gap-1">
                                     {getTeamNamePresets(row).map((np) => {
@@ -1618,7 +1827,7 @@ export default function TemplateDetailClient({
                               </td>
                               <td className="p-2.5 align-top">
                                 <textarea
-                                  rows={Math.max(1, Math.min(6, row.recipient_name.split("\n").length))}
+                                  rows={Math.max(1, Math.min(8, row.recipient_name.split("\n").length))}
                                   disabled={isLockedPrimary}
                                   value={row.recipient_name}
                                   onChange={(e) =>
@@ -1630,7 +1839,6 @@ export default function TemplateDetailClient({
                                   className="w-full min-w-[200px] bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary disabled:opacity-60 resize-y leading-snug"
                                 />
                                 {!isLockedPrimary &&
-                                  !row.isExtraRow &&
                                   getTeamNamePresets(row).length > 0 && (
                                     <div className="flex flex-wrap gap-1 mt-1.5">
                                       {getTeamNamePresets(row).map((np) => {
@@ -1742,7 +1950,10 @@ export default function TemplateDetailClient({
                                         key={ec.id}
                                         className="px-2 py-0.5 rounded bg-emerald-100/80 text-emerald-800 text-[10px] font-semibold"
                                       >
-                                        {ec.recipient_name} — {ec.role_title} ({ec.certificate_code})
+                                        {formatRecipientInlineSummary(ec.recipient_name, {
+                                          maxNames: 2,
+                                        })}{" "}
+                                        — {ec.role_title} ({ec.certificate_code})
                                       </span>
                                     ))}
                                   </div>
@@ -1832,7 +2043,7 @@ export default function TemplateDetailClient({
                     Nama Lengkap / Tim Penerima (Enter = baris baru) <span className="text-red-500">*</span>
                   </label>
                   <textarea
-                    rows={Math.max(1, Math.min(5, manualName.split("\n").length))}
+                    rows={Math.max(1, Math.min(8, manualName.split("\n").length))}
                     required
                     value={manualName}
                     onChange={(e) => setManualName(e.target.value)}
@@ -2412,7 +2623,7 @@ export default function TemplateDetailClient({
               <div className="space-y-1">
                 <label className="font-bold text-on-surface">Nama Lengkap / Tim (Enter = baris baru) *</label>
                 <textarea
-                  rows={Math.max(2, Math.min(6, editName.split("\n").length))}
+                  rows={Math.max(2, Math.min(8, editName.split("\n").length))}
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}

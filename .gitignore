@@ -50,6 +50,5 @@ DOKUMENTASI_SISTEM.md
 # Pentest reports and documents
 *.pdf
 docs
-supabase
-sql
+supabase/.temp/
 .md

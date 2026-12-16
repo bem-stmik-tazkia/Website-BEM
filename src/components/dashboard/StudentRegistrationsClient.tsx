@@ -39,6 +39,7 @@ import {
   isAgendaFeedbackWindowOpen,
   isCertificateFeedbackUnlocked,
 } from "@/lib/feedback-utils";
+import { formatRecipientInlineSummary } from "@/lib/certificate-utils";
 import { getOwnRegistrationSignedUrls } from "@/app/[locale]/dashboard/kegiatan/actions";
 import {
   getRegistrationImagePreviewUrl,
@@ -617,7 +618,13 @@ export default function StudentRegistrationsClient({
                             ).size > 1;
                           const multiSuffix =
                             matchedCertificates.length > 1
-                              ? ` (${hasDistinctNames ? certItem.recipient_name : certItem.role_title})`
+                              ? ` (${
+                                  hasDistinctNames
+                                    ? formatRecipientInlineSummary(certItem.recipient_name, {
+                                        maxNames: 1,
+                                      })
+                                    : certItem.role_title
+                                })`
                               : "";
 
                           return (

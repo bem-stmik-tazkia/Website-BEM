@@ -8,6 +8,7 @@ import {
   extractApplicantInfoForCertificate,
   extractSequenceFromCertificateNumber,
   formatCertificateNumber,
+  formatRecipientInlineSummary,
   generateCertificateCode,
   getCertificateVerifyUrl,
   isValidCertificateCodeFormat,
@@ -406,6 +407,7 @@ test("clampCertificateLayoutConfig validates draggable positions, scale bounds, 
     showActivityTitle: false,
     positions: {
       recipient: { x: 9999, y: -50, scale: 3 },
+      role: { scale: 0.4 },
       qr: { x: 1800, y: 1400, scale: 0.8 },
       // @ts-expect-error testing runtime filtering of invalid block id
       unknown_block: { x: 500, y: 500 },
@@ -419,6 +421,7 @@ test("clampCertificateLayoutConfig validates draggable positions, scale bounds, 
   assert.equal(cfg.showActivityTitle, false);
   assert.deepEqual(cfg.positions, {
     recipient: { x: 2400, y: 60, scale: 1.75 },
+    role: { scale: 0.4 },
     qr: { x: 1800, y: 1400, scale: 0.8 },
   });
 });
@@ -578,4 +581,51 @@ test("sanitizeCertificateMultilineText preserves line breaks for team member lis
 
   const capped = sanitizeCertificateMultilineText("A\nB\nC\nD\nE\nF\nG", 320, 6);
   assert.equal(capped, "A\nB\nC\nD\nE\nF");
+
+  // Tim besar (Nama Tim + 11 pemain = 12 baris) tersimpan utuh sampai 16 baris & 800 karakter
+  const largeTeamInput = [
+    "Tim Futsal Tazkia",
+    "Pemain Satu",
+    "Pemain Dua",
+    "Pemain Tiga",
+    "Pemain Empat",
+    "Pemain Lima",
+    "Pemain Enam",
+    "Pemain Tujuh",
+    "Pemain Delapan",
+    "Pemain Sembilan",
+    "Pemain Sepuluh",
+    "Pemain Sebelas",
+  ].join("\n");
+  const largeClean = sanitizeCertificateMultilineText(largeTeamInput, 800);
+  assert.equal(largeClean.split("\n").length, 12);
+  assert.equal(largeClean, largeTeamInput);
+});
+
+test("formatRecipientInlineSummary collapses multi-line team names neatly and supports CSV >320 chars", () => {
+  assert.equal(formatRecipientInlineSummary("Budi Santoso"), "Budi Santoso");
+  assert.equal(
+    formatRecipientInlineSummary("Abrar Danendra\nMaulana Septian", { maxNames: 2 }),
+    "Abrar Danendra, Maulana Septian"
+  );
+  assert.equal(
+    formatRecipientInlineSummary("Tim Futsal\nPemain 1\nPemain 2\nPemain 3", { maxNames: 1 }),
+    "Tim Futsal (+3 lainnya)"
+  );
+
+  const descWithTeam = resolveCertificateDescription(
+    "Kepada {PENERIMA} sebagai {PERAN}.",
+    {
+      recipient_name: "Abrar Danendra\nMaulana Septian",
+      role_title: "Juara 1",
+    }
+  );
+  assert.equal(descWithTeam, "Kepada Abrar Danendra, Maulana Septian sebagai Juara 1.");
+
+  const longSingleRowCsv =
+    "nama;peran\n" +
+    `${"Nama Anggota Tim Panjang Sekali ".repeat(14).trim()};Juara 1`;
+  const parsedLong = parseCertificateCsvImport(longSingleRowCsv, "Peserta");
+  assert.equal(parsedLong.rows.length, 1);
+  assert.ok(parsedLong.rows[0].recipient_name.length > 320);
 });
