@@ -7,11 +7,14 @@ import { createBypassCookieToken } from "@/lib/bypass-token";
 // POST /api/maintenance/bypass
 // Dipanggil setelah Konami code diinput di halaman publik atau maintenance.
 function isPinValid(input: unknown): boolean {
-  const expected = process.env.MAINTENANCE_BYPASS_PIN;
-  if (!expected) return false // pin blm diatur = tolak semua
-  if (typeof input !== "string" || input.length === 0 || input.length > 100) return false;
+  const expected = process.env.MAINTENANCE_BYPASS_PIN?.trim();
+  if (!expected) return false; // pin blm diatur = tolak semua
+  if (typeof input !== "string") return false;
 
-  const a = createHash("sha256").update(input).digest();
+  const trimmedInput = input.trim();
+  if (trimmedInput.length === 0 || trimmedInput.length > 100) return false;
+
+  const a = createHash("sha256").update(trimmedInput).digest();
   const b = createHash("sha256").update(expected).digest();
   return timingSafeEqual(a, b);
 }
