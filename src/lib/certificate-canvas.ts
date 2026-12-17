@@ -10,6 +10,7 @@ import type {
 import { buildA4LandscapePdfFromJpeg, dataUrlToUint8Array } from "./certificate-pdf";
 import {
   formatRecipientInlineSummary,
+  getRecipientSlotBlockId,
   resolveCertificateDescription,
   sanitizeCertificateFilename,
   stripWhitePaperFromRgbaPixels,
@@ -618,7 +619,7 @@ export async function renderCertificateToCanvas(
 
   const getCustomWidth = (id: CertificateDraggableBlockId, fallbackW: number) => {
     const w = positions[id]?.width;
-    return w ? Math.max(320, Math.min(1920, w)) : fallbackW;
+    return w ? Math.max(220, Math.min(1920, w)) : fallbackW;
   };
 
   const pushBlockBox = (
@@ -920,50 +921,128 @@ export async function renderCertificateToCanvas(
     curY += 20;
   }
 
-  // 5. Recipient Block (Intro + Team Header/Multi-column Member List)
-  {
+  // 5A. Recipient Intro Block (Dipisah dari Nama Penerima agar bebas diatur posisinya)
+  const rawNameLines = (data.recipient_name || "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 16);
+  const nameLines = rawNameLines.length > 0 ? rawNameLines : ["Nama Penerima"];
+  const pinnedRecZero = positions.recipient;
+
+  if (showIntro && recipientIntro) {
+    const introScale = getScale("intro");
+    const introW = getCustomWidth("intro", Math.min(maxContentWidth, 1280));
+    const introFontSize = fitTextFontSize(
+      ctx,
+      recipientIntro,
+      Math.max(260, introW - 40),
+      (s) => `${s}px ${fonts.intro}`,
+      28,
+      16
+    );
+    const introH = 46;
+    const pinnedIntro = positions.intro;
+    const introAnchorX = pinnedIntro?.x ?? centerX;
+    const introAnchorY = pinnedIntro?.y ?? curY + 20;
+
+    ctx.save();
+    ctx.translate(introAnchorX, introAnchorY);
+    ctx.scale(introScale, introScale);
+    ctx.translate(-introAnchorX, -introAnchorY);
+    ctx.fillStyle = palette.muted;
+    ctx.font = `${introFontSize}px ${fonts.intro}`;
+    ctx.fillText(recipientIntro, introAnchorX, introAnchorY, Math.max(240, introW - 32));
+    ctx.restore();
+
+    pushBlockBox(
+      "intro",
+      "Pengantar Penerima",
+      introAnchorX,
+      introAnchorY,
+      introW,
+      introH,
+      introScale
+    );
+    if (pinnedIntro?.y === undefined) {
+      curY += introH + 14;
+    }
+  }
+
+  // 5B. Recipient Name Block(s) (1 blok untuk nama tunggal, atau dipisah per baris saat > 1 nama)
+  if (nameLines.length === 1) {
+    const singleName = nameLines[0];
     const recScale = getScale("recipient");
-    const hasRecIntro = Boolean(showIntro && recipientIntro);
-    const rawNameLines = (data.recipient_name || "")
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .slice(0, 16);
-    const nameLines = rawNameLines.length > 0 ? rawNameLines : ["Nama Penerima"];
-    const hasTeamHeader =
-      nameLines.length >= 2 &&
-      /^(?:tim|team|regu|klub|club|squad|kelompok|grup|group)\b/i.test(nameLines[0]);
+    const recBoxW = getCustomWidth("recipient", maxContentWidth);
+    const availableNameW = Math.max(260, recBoxW - 60);
+    const maxSingleSize = fonts.isCalligraphy ? 116 : 94;
+    const minSingleSize = fonts.isCalligraphy ? 56 : 42;
+    const nameSize = fitTextFontSize(
+      ctx,
+      singleName,
+      availableNameW,
+      (s) => `${fonts.nameWeight} ${s}px ${fonts.name}`,
+      maxSingleSize,
+      minSingleSize
+    );
+
+    ctx.font = `${fonts.nameWeight} ${nameSize}px ${fonts.name}`;
+    const measuredW = Math.min(availableNameW, ctx.measureText(singleName).width);
+    const recW = positions.recipient?.width
+      ? recBoxW
+      : Math.max(460, Math.min(maxContentWidth, measuredW + 100));
+    const recH = Math.max(64, Math.round(nameSize * 0.85) + 34);
+
+    const recAnchorX = pinnedRecZero?.x ?? centerX;
+    const recAnchorY = pinnedRecZero?.y ?? curY + recH / 2;
+
+    ctx.save();
+    ctx.translate(recAnchorX, recAnchorY);
+    ctx.scale(recScale, recScale);
+    ctx.translate(-recAnchorX, -recAnchorY);
+    ctx.fillStyle = palette.primary;
+    ctx.font = `${fonts.nameWeight} ${nameSize}px ${fonts.name}`;
+    ctx.fillText(singleName, recAnchorX, recAnchorY, Math.max(220, recW - 44));
+    ctx.restore();
+
+    pushBlockBox("recipient", "Nama Penerima", recAnchorX, recAnchorY, recW, recH, recScale);
+    if (pinnedRecZero?.y === undefined) {
+      curY += recH + 22;
+    }
+  } else {
+    const hasTeamHeader = /^(?:tim|team|regu|klub|club|squad|kelompok|grup|group)\b/i.test(
+      nameLines[0]
+    );
     const teamHeaderLine = hasTeamHeader ? nameLines[0] : null;
     const memberLines = hasTeamHeader ? nameLines.slice(1) : nameLines;
 
-    const defaultRecAreaW = maxContentWidth;
-    const recBoxW = getCustomWidth("recipient", defaultRecAreaW);
-    const availableNameW = Math.max(300, recBoxW - 60);
-
-    const memberCount = memberLines.length;
+    const gridCenterX = pinnedRecZero?.x ?? centerX;
+    const halfMarginW = Math.min(gridCenterX - 100, W - gridCenterX - 100);
+    const safeAreaW = Math.min(
+      maxContentWidth,
+      Math.max(680, halfMarginW * 2)
+    );
+    const availableNameW = Math.max(300, safeAreaW - 60);
+    const memberCount = Math.max(1, memberLines.length);
     const colCount = memberCount <= 2 ? 1 : memberCount <= 8 ? 2 : 3;
     const colGap = colCount === 1 ? 0 : colCount === 2 ? 44 : 32;
-    const colW = Math.max(180, (availableNameW - colGap * (colCount - 1)) / colCount);
+    const defaultColW = Math.max(180, (availableNameW - colGap * (colCount - 1)) / colCount);
     const rowCount = Math.ceil(memberCount / colCount);
     const isMultiLineName = Boolean(teamHeaderLine) || memberCount > 1;
 
     const maxNameSize =
       colCount === 1
-        ? !isMultiLineName
+        ? teamHeaderLine && memberCount === 1
           ? fonts.isCalligraphy
-            ? 116
-            : 94
-          : teamHeaderLine && memberCount === 1
+            ? 82
+            : 68
+          : memberCount + (teamHeaderLine ? 1 : 0) === 2
             ? fonts.isCalligraphy
-              ? 82
-              : 68
-            : memberCount + (teamHeaderLine ? 1 : 0) === 2
-              ? fonts.isCalligraphy
-                ? 70
-                : 58
-              : fonts.isCalligraphy
-                ? 54
-                : 46
+              ? 70
+              : 58
+            : fonts.isCalligraphy
+              ? 54
+              : 46
         : colCount === 2
           ? rowCount <= 2
             ? fonts.isCalligraphy
@@ -977,34 +1056,28 @@ export async function renderCertificateToCanvas(
             : 23;
 
     const minNameSize =
-      colCount === 1
-        ? !isMultiLineName
-          ? fonts.isCalligraphy
-            ? 56
-            : 42
-          : 20
-        : colCount === 2
-          ? 14
-          : 12;
+      colCount === 1 ? (isMultiLineName ? 20 : 42) : colCount === 2 ? 14 : 12;
 
-    let nameSize = maxNameSize;
+    let baseMemberFontSize = maxNameSize;
     for (const line of memberLines) {
       const fitted = fitTextFontSize(
         ctx,
         line,
-        colW,
+        defaultColW,
         (s) => `${fonts.nameWeight} ${s}px ${fonts.name}`,
-        nameSize,
+        baseMemberFontSize,
         minNameSize
       );
-      if (fitted < nameSize) nameSize = fitted;
+      if (fitted < baseMemberFontSize) baseMemberFontSize = fitted;
     }
 
-    let teamHeaderSize = 0;
+    let baseTeamHeaderSize = 0;
     if (teamHeaderLine) {
       const maxTeamHeader =
-        memberCount === 1 ? Math.min(44, Math.max(26, Math.round(nameSize * 0.65))) : Math.min(44, Math.max(26, nameSize + 10));
-      teamHeaderSize = fitTextFontSize(
+        memberCount === 1
+          ? Math.min(44, Math.max(26, Math.round(baseMemberFontSize * 0.65)))
+          : Math.min(44, Math.max(26, baseMemberFontSize + 10));
+      baseTeamHeaderSize = fitTextFontSize(
         ctx,
         teamHeaderLine,
         availableNameW,
@@ -1014,95 +1087,96 @@ export async function renderCertificateToCanvas(
       );
     }
 
-    ctx.font = `${fonts.nameWeight} ${nameSize}px ${fonts.name}`;
-    const widestMemberW = Math.max(
-      ...memberLines.map((line) => Math.min(colW, ctx.measureText(line).width))
+    const teamRowH = teamHeaderLine ? Math.max(42, Math.round(baseTeamHeaderSize * 1.1) + 22) : 0;
+    const baseMemberSlotH = Math.max(42, Math.round(baseMemberFontSize * 0.92) + 22);
+    const rowAdvance = Math.max(
+      baseMemberSlotH + 8,
+      Math.round(baseMemberFontSize * (colCount >= 2 ? 1.32 : 1.26))
     );
-    const measuredGridW =
-      colCount === 1
-        ? widestMemberW
-        : Math.min(availableNameW, widestMemberW * colCount + colGap * (colCount - 1));
-    ctx.font = teamHeaderLine ? `bold ${teamHeaderSize}px ${fonts.body}` : ctx.font;
-    const widestTeamW = teamHeaderLine
-      ? Math.min(availableNameW, ctx.measureText(teamHeaderLine).width)
-      : 0;
-    const widestLineW = Math.max(measuredGridW, widestTeamW);
+    const gridBaseY = pinnedRecZero?.y !== undefined
+      ? Math.max(120, pinnedRecZero.y - Math.round(rowAdvance / 2))
+      : curY;
+    const gridStartY =
+      gridBaseY + (teamHeaderLine ? teamRowH + 12 : 0) + baseMemberSlotH / 2 + 4;
 
-    const recW = positions.recipient?.width
-      ? recBoxW
-      : Math.max(520, Math.min(maxContentWidth, widestLineW + 100));
+    let hasUnpinnedSlot = false;
+    let maxUnpinnedBottomY = curY;
 
-    const singleLineAdvance = fonts.isCalligraphy ? 62 : 54;
-    const rowAdvance = Math.round(nameSize * (colCount >= 2 ? 1.28 : 1.22));
-    const teamHeaderAdvance = teamHeaderLine ? Math.round(teamHeaderSize * 1.32) : 0;
-    const memberBlockSpan =
-      isMultiLineName || colCount > 1
-        ? (rowCount - 1) * rowAdvance + Math.round(nameSize * 0.72) + 8
-        : singleLineAdvance;
-    const recH =
-      (hasRecIntro ? 74 : Math.round(nameSize * 0.35) + 16) +
-      teamHeaderAdvance +
-      memberBlockSpan +
-      24;
+    for (let lineIndex = 0; lineIndex < nameLines.length; lineIndex++) {
+      const lineText = nameLines[lineIndex];
+      const slotId = getRecipientSlotBlockId(lineIndex);
+      const isTeamHeaderSlot = Boolean(teamHeaderLine) && lineIndex === 0;
+      const slotLabel = isTeamHeaderSlot
+        ? "Nama Tim"
+        : `Nama ${teamHeaderLine ? lineIndex : lineIndex + 1}`;
 
-    const pinnedRec = positions.recipient;
-    const recAnchorX = pinnedRec?.x ?? centerX;
-    const recAnchorY = pinnedRec?.y ?? curY + recH / 2;
+      let defaultX = gridCenterX;
+      let defaultY = gridBaseY + teamRowH / 2 + 4;
+      let defaultMaxW = availableNameW;
+      let defaultFontSize = baseTeamHeaderSize;
 
-    ctx.save();
-    ctx.translate(recAnchorX, recAnchorY);
-    ctx.scale(recScale, recScale);
-    ctx.translate(-recAnchorX, -recAnchorY);
+      if (!isTeamHeaderSlot) {
+        const memberIdx = teamHeaderLine ? lineIndex - 1 : lineIndex;
+        const r = Math.floor(memberIdx / colCount);
+        const rowSliceLen = Math.min(colCount, memberCount - r * colCount);
+        const cIdx = memberIdx % colCount;
+        const rowSpanW =
+          rowSliceLen * defaultColW + Math.max(0, rowSliceLen - 1) * colGap;
+        defaultX =
+          rowSliceLen === 1
+            ? gridCenterX
+            : gridCenterX - rowSpanW / 2 + defaultColW / 2 + cIdx * (defaultColW + colGap);
+        defaultY = gridStartY + r * rowAdvance;
+        defaultMaxW = colCount === 1 ? availableNameW : defaultColW;
+        defaultFontSize = baseMemberFontSize;
+      }
 
-    let yPtr = recAnchorY - recH / 2 + 24;
-    if (hasRecIntro) {
-      const introSize = fitTextFontSize(
-        ctx,
-        recipientIntro,
-        Math.max(280, recW - 40),
-        (s) => `${s}px ${fonts.intro}`,
-        28,
-        16
-      );
-      ctx.fillStyle = palette.muted;
-      ctx.font = `${introSize}px ${fonts.intro}`;
-      ctx.fillText(recipientIntro, recAnchorX, yPtr);
-      yPtr += 70;
-    } else {
-      yPtr += Math.round(nameSize * 0.36) + 10;
-    }
+      const pinnedSlot = positions[slotId];
+      const slotScale = getScale(slotId);
+      const getFontSpec = (s: number) =>
+        isTeamHeaderSlot ? `bold ${s}px ${fonts.body}` : `${fonts.nameWeight} ${s}px ${fonts.name}`;
 
-    if (teamHeaderLine) {
+      let slotFontSize = defaultFontSize;
+      let slotW: number;
+      if (pinnedSlot?.width) {
+        slotW = getCustomWidth(slotId, defaultMaxW);
+        slotFontSize = fitTextFontSize(
+          ctx,
+          lineText,
+          Math.max(180, slotW - 36),
+          getFontSpec,
+          defaultFontSize,
+          12
+        );
+      } else {
+        ctx.font = getFontSpec(slotFontSize);
+        const measuredW = Math.min(defaultMaxW, ctx.measureText(lineText).width);
+        slotW = Math.max(240, Math.min(defaultMaxW, measuredW + 76));
+      }
+
+      const slotH = Math.max(40, Math.round(slotFontSize * 0.92) + 22);
+      const slotAnchorX = pinnedSlot?.x ?? defaultX;
+      const slotAnchorY = pinnedSlot?.y ?? defaultY;
+
+      ctx.save();
+      ctx.translate(slotAnchorX, slotAnchorY);
+      ctx.scale(slotScale, slotScale);
+      ctx.translate(-slotAnchorX, -slotAnchorY);
       ctx.fillStyle = palette.primary;
-      ctx.font = `bold ${teamHeaderSize}px ${fonts.body}`;
-      ctx.fillText(teamHeaderLine, recAnchorX, yPtr, availableNameW);
-      yPtr += teamHeaderAdvance;
-    }
+      ctx.font = getFontSpec(slotFontSize);
+      ctx.fillText(lineText, slotAnchorX, slotAnchorY, Math.max(180, slotW - 32));
+      ctx.restore();
 
-    ctx.fillStyle = palette.primary;
-    ctx.font = `${fonts.nameWeight} ${nameSize}px ${fonts.name}`;
-    if (colCount === 1 && rowCount === 1 && !teamHeaderLine) {
-      ctx.fillText(memberLines[0], recAnchorX, yPtr, availableNameW);
-    } else {
-      for (let r = 0; r < rowCount; r++) {
-        const rowSlice = memberLines.slice(r * colCount, (r + 1) * colCount);
-        const rowSpanW = rowSlice.length * colW + Math.max(0, rowSlice.length - 1) * colGap;
-        const rowStartX = recAnchorX - rowSpanW / 2 + colW / 2;
-        rowSlice.forEach((line, cIdx) => {
-          const cellX =
-            rowSlice.length === 1 ? recAnchorX : rowStartX + cIdx * (colW + colGap);
-          ctx.fillText(line, cellX, yPtr, colW);
-        });
-        if (r < rowCount - 1) {
-          yPtr += rowAdvance;
-        }
+      pushBlockBox(slotId, slotLabel, slotAnchorX, slotAnchorY, slotW, slotH, slotScale);
+
+      if (pinnedSlot?.y === undefined) {
+        hasUnpinnedSlot = true;
+        maxUnpinnedBottomY = Math.max(maxUnpinnedBottomY, slotAnchorY + slotH / 2);
       }
     }
-    ctx.restore();
 
-    pushBlockBox("recipient", "Nama Penerima", recAnchorX, recAnchorY, recW, recH, recScale);
-    if (pinnedRec?.y === undefined) {
-      curY += recH + 26;
+    if (hasUnpinnedSlot) {
+      curY = maxUnpinnedBottomY + 24;
     }
   }
 

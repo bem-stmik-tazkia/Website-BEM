@@ -14,17 +14,18 @@ import {
   FiZoomIn,
   FiZoomOut,
 } from "react-icons/fi";
-import type {
-  CertificateDesignPreset,
-  CertificateDraggableBlockId,
-  CertificateFontFamily,
-  CertificateLanguage,
-  CertificateLayoutConfig,
-  CertificateQrPosition,
-  CertificateRenderData,
-  CertificateSigner,
-  CertificateSignerMode,
-  CertificateTemplate,
+import {
+  CERTIFICATE_RECIPIENT_SLOT_IDS,
+  type CertificateDesignPreset,
+  type CertificateDraggableBlockId,
+  type CertificateFontFamily,
+  type CertificateLanguage,
+  type CertificateLayoutConfig,
+  type CertificateQrPosition,
+  type CertificateRenderData,
+  type CertificateSigner,
+  type CertificateSignerMode,
+  type CertificateTemplate,
 } from "@/types/certificate";
 import {
   CERTIFICATE_DESIGN_PRESETS,
@@ -32,6 +33,8 @@ import {
   DEFAULT_CERTIFICATE_SIGNERS,
   formatCertificateNumber,
   formatIndonesianLongDate,
+  getRecipientSlotBlockId,
+  isRecipientSlotBlockId,
   stepCertificateZoom,
 } from "@/lib/certificate-utils";
 import { saveCertificateTemplate, type CertificateAgendaOption } from "@/app/(internal)/admin/sertifikat/actions";
@@ -176,15 +179,45 @@ export default function CertificateDesignStudio({
     return () => window.removeEventListener("keydown", handleEsc);
   }, [isFullscreenPreview]);
 
-  const BLOCK_LABELS: Record<CertificateDraggableBlockId, string> = {
+  const STATIC_BLOCK_LABELS: Record<string, string> = {
     header: "Header & Judul",
     number: "Nomor Sertifikat",
+    intro: "Pengantar Penerima",
     recipient: "Nama Penerima",
     role: "Peran / Predikat",
     activity: "Info Acara & Keterangan",
     qr: "QR Verifikasi",
     signers: "Tanggal & TTD",
   };
+
+  const getBlockLabel = (id: CertificateDraggableBlockId): string => {
+    const matched = layoutBoxes.find((b) => b.id === id);
+    if (matched?.label) return matched.label;
+    if (STATIC_BLOCK_LABELS[id]) return STATIC_BLOCK_LABELS[id];
+    if (id.startsWith("recipient_")) {
+      const idx = Number.parseInt(id.replace("recipient_", ""), 10);
+      return Number.isFinite(idx) ? `Nama ${idx + 1}` : "Nama Penerima";
+    }
+    return id;
+  };
+
+  const activeNameLines = useMemo(
+    () =>
+      sampleName
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .slice(0, CERTIFICATE_RECIPIENT_SLOT_IDS.length),
+    [sampleName]
+  );
+
+  const activeRecipientSlotIds = useMemo(
+    () =>
+      Array.from({ length: Math.max(1, activeNameLines.length) }, (_, idx) =>
+        getRecipientSlotBlockId(idx)
+      ),
+    [activeNameLines.length]
+  );
 
   const selectedBox = useMemo(
     () => layoutBoxes.find((b) => b.id === selectedBlockId) || null,
@@ -265,8 +298,101 @@ export default function CertificateDesignStudio({
     setSelectedBlockId(null);
   };
 
+  const handleAllRecipientNamesScale = (scaleVal: number) => {
+    setLayoutConfig((prev) => {
+      const nextPos = { ...(prev.positions || {}) };
+      for (const slotId of CERTIFICATE_RECIPIENT_SLOT_IDS) {
+        if (activeRecipientSlotIds.includes(slotId) || nextPos[slotId]) {
+          nextPos[slotId] = {
+            ...(nextPos[slotId] || {}),
+            scale: scaleVal,
+          };
+        }
+      }
+      return {
+        ...prev,
+        positions: nextPos,
+      };
+    });
+  };
+
+  const handleArrangeSplitNamesSideBySide = () => {
+    if (activeNameLines.length < 2) return;
+    const hasTeamHeader =
+      /^(?:tim|team|regu|klub|club|squad|kelompok|grup|group)\b/i.test(
+        activeNameLines[0]
+      );
+    const introBox = layoutBoxes.find((b) => b.id === "intro");
+    const firstRecBox = layoutBoxes.find((b) => b.id === "recipient");
+    const baseAnchorX = Math.max(
+      620,
+      Math.min(1860, firstRecBox?.anchorX ?? 1240 + (layoutConfig.contentOffsetX || 0))
+    );
+    const baseAnchorY =
+      firstRecBox?.anchorY ?? (introBox ? introBox.anchorY + 74 : 610);
+    const memberCount = hasTeamHeader
+      ? activeNameLines.length - 1
+      : activeNameLines.length;
+    const cols = memberCount <= 4 ? 2 : 3;
+    const maxSafeHalfW = Math.min(baseAnchorX - 110, 2370 - baseAnchorX);
+    const maxSpanW = Math.min(1480, Math.max(560, maxSafeHalfW * 2 - 220));
+    const colGap = cols === 2 ? Math.min(640, Math.round(maxSpanW * 0.65)) : Math.min(480, Math.round(maxSpanW / 2));
+    const slotW = cols === 2 ? Math.min(600, Math.max(360, colGap - 40)) : Math.min(450, Math.max(280, colGap - 30));
+    const rowGap = 96;
+
+    setLayoutConfig((prev) => {
+      const nextPos = { ...(prev.positions || {}) };
+      if (hasTeamHeader) {
+        nextPos.recipient = {
+          ...(nextPos.recipient || {}),
+          x: Math.round(baseAnchorX),
+          y: Math.max(180, Math.round(baseAnchorY - 24)),
+        };
+      }
+      const memberStartY = hasTeamHeader ? baseAnchorY + 62 : baseAnchorY;
+      for (let i = 0; i < activeNameLines.length; i++) {
+        if (hasTeamHeader && i === 0) continue;
+        const slotId = getRecipientSlotBlockId(i);
+        const memberIdx = hasTeamHeader ? i - 1 : i;
+        const row = Math.floor(memberIdx / cols);
+        const rowLen = Math.min(cols, memberCount - row * cols);
+        const col = memberIdx % cols;
+        const rowSpan = (rowLen - 1) * colGap;
+        const targetX = Math.max(
+          200,
+          Math.min(2280, Math.round(baseAnchorX - rowSpan / 2 + col * colGap))
+        );
+        const targetY = Math.round(memberStartY + row * rowGap);
+        nextPos[slotId] = {
+          ...(nextPos[slotId] || {}),
+          x: targetX,
+          y: targetY,
+          width: slotW,
+        };
+      }
+      return { ...prev, positions: nextPos };
+    });
+  };
+
+  const handleResetAllRecipientPositions = () => {
+    setLayoutConfig((prev) => {
+      if (!prev.positions) return prev;
+      const nextPos = { ...prev.positions };
+      for (const slotId of CERTIFICATE_RECIPIENT_SLOT_IDS) {
+        delete nextPos[slotId];
+      }
+      return {
+        ...prev,
+        positions: Object.keys(nextPos).length > 0 ? nextPos : undefined,
+      };
+    });
+    if (isRecipientSlotBlockId(selectedBlockId)) {
+      setSelectedBlockId(null);
+    }
+  };
+
   const handleHideBlock = (id: CertificateDraggableBlockId) => {
-    if (id === "recipient") return;
+    if (isRecipientSlotBlockId(id)) return;
     setLayoutConfig((prev) => {
       const next = { ...prev };
       if (id === "header") {
@@ -274,6 +400,8 @@ export default function CertificateDesignStudio({
         next.showLogo = false;
       } else if (id === "number") {
         next.showNumber = false;
+      } else if (id === "intro") {
+        next.showIntro = false;
       } else if (id === "role") {
         next.showRole = false;
       } else if (id === "activity") {
@@ -607,8 +735,50 @@ export default function CertificateDesignStudio({
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const serializedCurrentDraft = useMemo(
+    () =>
+      JSON.stringify({
+        agendaId: agendaId || null,
+        title: title.trim(),
+        subtitle: subtitle.trim(),
+        description: description || null,
+        eventDateLabel: eventDateLabel || null,
+        location: location || null,
+        numberPrefix,
+        designPreset,
+        backgroundImageUrl: backgroundImageUrl || null,
+        layoutConfig,
+        signers,
+        issuedCity,
+        issuedDateLabel: issuedDateLabel || null,
+        requireFeedback,
+      }),
+    [
+      agendaId,
+      title,
+      subtitle,
+      description,
+      eventDateLabel,
+      location,
+      numberPrefix,
+      designPreset,
+      backgroundImageUrl,
+      layoutConfig,
+      signers,
+      issuedCity,
+      issuedDateLabel,
+      requireFeedback,
+    ]
+  );
+
+  const [savedSnapshotJson, setSavedSnapshotJson] = useState(serializedCurrentDraft);
+  const hasUnsavedChanges = serializedCurrentDraft !== savedSnapshotJson;
+
+  const saveDesignTemplate = async (): Promise<boolean> => {
+    if (!title.trim()) {
+      showError("Nama Acara di Sertifikat wajib diisi sebelum menyimpan desain.");
+      return false;
+    }
     setSaving(true);
     try {
       const res = await saveCertificateTemplate({
@@ -631,10 +801,10 @@ export default function CertificateDesignStudio({
 
       if (!res.ok) {
         showError(res.error || "Gagal menyimpan template sertifikat.");
-        return;
+        return false;
       }
 
-      onSaved({
+      const persisted: CertificateTemplate = res.template || {
         ...template,
         agenda_id: agendaId || null,
         title,
@@ -650,11 +820,38 @@ export default function CertificateDesignStudio({
         issued_city: issuedCity,
         issued_date_label: issuedDateLabel || null,
         require_feedback: requireFeedback,
+      };
+      if (res.template?.layout_config) {
+        setLayoutConfig(res.template.layout_config);
+      }
+      const nextSavedJson = JSON.stringify({
+        agendaId: persisted.agenda_id || null,
+        title: (persisted.title || "").trim(),
+        subtitle: (persisted.subtitle || "").trim(),
+        description: persisted.description || null,
+        eventDateLabel: persisted.event_date_label || null,
+        location: persisted.location || null,
+        numberPrefix: persisted.number_prefix || "SERT/BEM-TAZKIA",
+        designPreset: persisted.design_preset,
+        backgroundImageUrl: persisted.background_image_url || null,
+        layoutConfig: persisted.layout_config || {},
+        signers: persisted.signers || signers,
+        issuedCity: persisted.issued_city || "Bogor",
+        issuedDateLabel: persisted.issued_date_label || null,
+        requireFeedback: persisted.require_feedback !== false,
       });
+      setSavedSnapshotJson(nextSavedJson);
+      onSaved(persisted);
       success("Desain & pengaturan sertifikat berhasil disimpan dan disinkronkan!");
+      return true;
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveDesignTemplate();
   };
 
   return (
@@ -1595,6 +1792,25 @@ export default function CertificateDesignStudio({
               >
                 <FiMaximize2 size={11} /> Perbesar
               </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={saveDesignTemplate}
+                className={`inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer disabled:opacity-60 ${
+                  hasUnsavedChanges
+                    ? "bg-amber-600 text-white hover:bg-amber-700 shadow-xs"
+                    : "bg-primary text-white hover:bg-primary/90"
+                }`}
+              >
+                <FiSave size={11} />
+                <span>
+                  {saving
+                    ? "Menyimpan..."
+                    : hasUnsavedChanges
+                      ? "Simpan Perubahan*"
+                      : "Simpan Desain"}
+                </span>
+              </button>
               {(Boolean(layoutConfig.positions && Object.keys(layoutConfig.positions).length > 0) ||
                 Boolean(layoutConfig.contentOffsetX) ||
                 Boolean(layoutConfig.contentOffsetY)) && (
@@ -1684,9 +1900,9 @@ export default function CertificateDesignStudio({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-[10px] font-bold text-on-surface-variant shrink-0">
-                Ukuran Nama:
+                Ukuran Nama{activeNameLines.length > 1 ? " (Semua)" : ""}:
               </span>
               <input
                 type="range"
@@ -1694,8 +1910,8 @@ export default function CertificateDesignStudio({
                 max={1.5}
                 step={0.05}
                 value={layoutConfig.positions?.recipient?.scale ?? 1}
-                onChange={(e) => handleBlockScale("recipient", Number(e.target.value))}
-                className="flex-1"
+                onChange={(e) => handleAllRecipientNamesScale(Number(e.target.value))}
+                className="flex-1 min-w-[90px]"
                 aria-label="Ukuran skala teks nama penerima"
               />
               <span className="text-[10px] font-mono font-bold text-primary w-9 text-right shrink-0">
@@ -1704,12 +1920,32 @@ export default function CertificateDesignStudio({
               {Math.abs((layoutConfig.positions?.recipient?.scale ?? 1) - 1) > 0.01 && (
                 <button
                   type="button"
-                  onClick={() => handleBlockScale("recipient", 1)}
+                  onClick={() => handleAllRecipientNamesScale(1)}
                   title="Kembalikan ukuran nama ke 100%"
                   className="px-1.5 py-0.5 rounded bg-background border border-outline-variant/40 text-[10px] font-bold text-on-surface-variant hover:text-primary hover:border-primary cursor-pointer shrink-0"
                 >
                   100%
                 </button>
+              )}
+              {activeNameLines.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleArrangeSplitNamesSideBySide}
+                    title="Susun nama bersebelahan kiri-kanan lalu seret sesuai selera"
+                    className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100 cursor-pointer shrink-0"
+                  >
+                    Susun Sejajar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetAllRecipientPositions}
+                    title="Kembalikan susunan & ukuran semua nama ke default"
+                    className="px-2 py-0.5 rounded bg-background border border-outline-variant/40 text-[10px] font-bold text-on-surface-variant hover:text-primary hover:border-primary cursor-pointer shrink-0"
+                  >
+                    Reset Nama
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -1733,7 +1969,7 @@ export default function CertificateDesignStudio({
             <div className="p-3 rounded-xl bg-primary/5 border border-primary/25 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-extrabold text-primary truncate">
-                  Blok Terpilih: {BLOCK_LABELS[selectedBlockId]}
+                  Blok Terpilih: {getBlockLabel(selectedBlockId)}
                 </span>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
@@ -1743,7 +1979,7 @@ export default function CertificateDesignStudio({
                   >
                     <FiRotateCcw size={11} /> Reset Blok
                   </button>
-                  {selectedBlockId !== "recipient" && (
+                  {!isRecipientSlotBlockId(selectedBlockId) && (
                     <button
                       type="button"
                       onClick={() => handleHideBlock(selectedBlockId)}
@@ -1769,7 +2005,7 @@ export default function CertificateDesignStudio({
                     </div>
                     <input
                       type="range"
-                      min={320}
+                      min={220}
                       max={1900}
                       step={20}
                       value={
@@ -1842,7 +2078,7 @@ export default function CertificateDesignStudio({
                 className="w-full mt-1.5 bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
               />
               <p className="text-[10px] text-on-surface-variant mt-1.5 leading-snug">
-                Saat nama &gt; 2 anggota (atau <strong>Tim + Nama</strong>), tata letak otomatis mengecil rapi menjadi 2–3 kolom agar muat pada area sertifikat.
+                Saat nama &gt; 1 baris, <strong>Pengantar Penerima</strong> dan setiap nama (<strong>Nama 1</strong>, <strong>Nama 2</strong>, dst.) otomatis menjadi kotak terpisah yang bisa digeser &amp; diatur ukurannya masing-masing.
               </p>
             </div>
           </div>
@@ -1909,6 +2145,26 @@ export default function CertificateDesignStudio({
                     <FiZoomIn size={14} />
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={saveDesignTemplate}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer disabled:opacity-60 ${
+                    hasUnsavedChanges
+                      ? "bg-amber-600 text-white hover:bg-amber-700 shadow-xs"
+                      : "bg-primary text-white hover:bg-primary/90"
+                  }`}
+                >
+                  <FiSave size={14} />
+                  <span>
+                    {saving
+                      ? "Menyimpan..."
+                      : hasUnsavedChanges
+                        ? "Simpan Perubahan*"
+                        : "Simpan Desain"}
+                  </span>
+                </button>
 
                 <button
                   type="button"

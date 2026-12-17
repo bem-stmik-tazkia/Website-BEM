@@ -13,16 +13,20 @@ import {
   FiExternalLink,
   FiEye,
   FiFilePlus,
+  FiLink,
   FiLock,
   FiMessageSquare,
   FiPlus,
   FiRotateCcw,
+  FiSave,
   FiSearch,
+  FiSend,
   FiShield,
   FiSliders,
   FiTrash2,
   FiUnlock,
   FiUpload,
+  FiUserMinus,
   FiUsers,
   FiX,
   FiXCircle,
@@ -33,17 +37,18 @@ import type {
   CertificateTemplate,
 } from "@/types/certificate";
 import {
-  deleteCertificateRecord,
   issueCertificatesBatch,
+  publishDraftCertificates,
   setCertificateStatus,
-  updateCertificateRecord,
   updateTemplateFeedbackRequirement,
   type AcceptedApplicantCandidate,
   type CertificateTemplateDetailData,
 } from "../actions";
 import {
+  buildTemplateSnapshot,
   formatIndonesianLongDate,
   formatRecipientInlineSummary,
+  getCertificateUserLinkState,
   parseCertificateCsvImport,
   sanitizeCertificateFilename,
   type ExtractedTeamMember,
@@ -54,6 +59,11 @@ import CertificateDesignStudio, {
   type CertificateStudioRecipientSample,
 } from "@/components/certificates/CertificateDesignStudio";
 import CertificatePreviewModal from "@/components/certificates/CertificatePreviewModal";
+import {
+  CertificateAccountActionModals,
+  CertificateAccountEmailPicker,
+  CertificateUserLinkBadge,
+} from "@/components/certificates/CertificateAccountModals";
 import AdminFeedbackPanel from "@/components/feedback/AdminFeedbackPanel";
 
 type ActiveTab = "issue" | "list" | "feedback" | "design";
@@ -497,37 +507,21 @@ export default function TemplateDetailClient({
   const [issuing, setIssuing] = useState(false);
 
   // List filter & modals
+  const registeredAccounts = initialDetail.registeredAccounts || [];
   const [listSearch, setListSearch] = useState("");
-  const [listStatusFilter, setListStatusFilter] = useState<"all" | "issued" | "revoked">("all");
+  const [listStatusFilter, setListStatusFilter] = useState<
+    "all" | "draft" | "issued" | "linked" | "unlinked" | "revoked"
+  >("all");
+  const [confirmPublishAllDrafts, setConfirmPublishAllDrafts] = useState(false);
   const [previewCert, setPreviewCert] = useState<CertificateRecord | null>(null);
   const [editingCert, setEditingCert] = useState<CertificateRecord | null>(null);
+  const [linkingCert, setLinkingCert] = useState<CertificateRecord | null>(null);
+  const [unlinkingCert, setUnlinkingCert] = useState<CertificateRecord | null>(null);
   const [revokingCert, setRevokingCert] = useState<CertificateRecord | null>(null);
-  const [revokeReason, setRevokeReason] = useState("");
   const [deletingCertId, setDeletingCertId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [togglingFeedbackGate, setTogglingFeedbackGate] = useState(false);
-
-  // Edit form fields
-  const [editName, setEditName] = useState("");
-  const [editRole, setEditRole] = useState("");
-  const [editNumber, setEditNumber] = useState("");
-  const [editIssuedDate, setEditIssuedDate] = useState("");
-  const [editDescOverride, setEditDescOverride] = useState("");
-  const [editCustomFileUrl, setEditCustomFileUrl] = useState("");
-  const [uploadingEditFile, setUploadingEditFile] = useState(false);
-
-  const openEditModal = (cert: CertificateRecord) => {
-    setEditingCert(cert);
-    setEditName(cert.recipient_name);
-    setEditRole(cert.role_title);
-    setEditNumber(cert.certificate_number);
-    setEditIssuedDate(
-      cert.issued_date_label || formatIndonesianLongDate(cert.issued_at)
-    );
-    setEditDescOverride(cert.description_override || "");
-    setEditCustomFileUrl(cert.custom_file_url || "");
-  };
 
   const uploadCustomCertFile = async (
     file: File,
@@ -798,23 +792,37 @@ export default function TemplateDetailClient({
     return parseCertificateCsvImport(csvRawText, csvDefaultRole || "Peserta");
   }, [csvRawText, csvDefaultRole]);
 
+  const draftCertificates = useMemo(
+    () => certificates.filter((c) => c.status === "draft"),
+    [certificates]
+  );
+
   const filteredCertificates = useMemo(() => {
     const q = listSearch.trim().toLowerCase();
     return certificates.filter((c) => {
-      if (listStatusFilter !== "all" && c.status !== listStatusFilter) return false;
+      if (listStatusFilter === "linked") {
+        if (!c.user_id && !c.recipient_email) return false;
+      } else if (listStatusFilter === "unlinked") {
+        if (c.user_id || c.recipient_email) return false;
+      } else if (listStatusFilter !== "all" && c.status !== listStatusFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         c.recipient_name.toLowerCase().includes(q) ||
         c.certificate_code.toLowerCase().includes(q) ||
         c.certificate_number.toLowerCase().includes(q) ||
-        c.role_title.toLowerCase().includes(q)
+        c.role_title.toLowerCase().includes(q) ||
+        (c.recipient_email || "").toLowerCase().includes(q) ||
+        (c.linked_user_email || "").toLowerCase().includes(q) ||
+        (c.linked_user_name || "").toLowerCase().includes(q)
       );
     });
   }, [certificates, listSearch, listStatusFilter]);
 
-  const handleIssueApplicants = async () => {
+  const handleIssueApplicants = async (mode: "draft" | "issued" = "issued") => {
     if (selectedApplicantRows.length === 0) {
-      showError("Pilih minimal 1 baris penerima untuk diterbitkan.");
+      showError("Pilih minimal 1 baris penerima.");
       return;
     }
     setIssuing(true);
@@ -834,18 +842,28 @@ export default function TemplateDetailClient({
       const res = await issueCertificatesBatch({
         templateId: template.id,
         recipients,
+        initialStatus: mode,
       });
 
       if (!res.ok) {
-        showError(res.error || "Gagal menerbitkan sertifikat.");
+        showError(res.error || "Gagal memproses sertifikat.");
         return;
       }
 
-      success(
-        res.skippedCount > 0
-          ? `${res.insertedCount} e-sertifikat berhasil diterbitkan (${res.skippedCount} dilewati karena sudah terbit).`
-          : `${res.insertedCount} e-sertifikat berhasil diterbitkan!`
-      );
+      if (mode === "draft") {
+        success(
+          res.skippedCount > 0
+            ? `${res.insertedCount} draf sertifikat tersimpan di Admin, belum terkirim ke pendaftar (${res.skippedCount} dilewati).`
+            : `${res.insertedCount} draf sertifikat tersimpan di Admin (belum terkirim ke pendaftar).`
+        );
+      } else {
+        success(
+          res.skippedCount > 0
+            ? `${res.insertedCount} e-sertifikat berhasil diterbitkan & dikirim (${res.skippedCount} dilewati karena sudah ada).`
+            : `${res.insertedCount} e-sertifikat berhasil diterbitkan & dikirim ke pendaftar!`
+        );
+      }
+      setListStatusFilter(mode === "draft" ? "draft" : "all");
       router.refresh();
       setActiveTab("list");
     } finally {
@@ -853,8 +871,11 @@ export default function TemplateDetailClient({
     }
   };
 
-  const handleIssueManual = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleIssueManualWithStatus = async (
+    mode: "draft" | "issued",
+    e?: React.FormEvent
+  ) => {
+    if (e) e.preventDefault();
     if (!manualName.trim()) {
       showError("Nama penerima wajib diisi.");
       return;
@@ -874,21 +895,29 @@ export default function TemplateDetailClient({
             custom_file_url: manualCustomFileUrl.trim() || null,
           },
         ],
+        initialStatus: mode,
       });
 
       if (!res.ok) {
-        showError(res.error || "Gagal menerbitkan sertifikat manual.");
+        showError(res.error || "Gagal memproses sertifikat manual.");
         return;
       }
 
+      const inlineName = formatRecipientInlineSummary(manualName, { maxNames: 2 });
       success(
-        `E-sertifikat untuk ${formatRecipientInlineSummary(manualName, { maxNames: 2 })} berhasil diterbitkan!`
+        mode === "draft"
+          ? `Draf sertifikat untuk ${inlineName} tersimpan di Admin (belum terkirim).`
+          : `E-sertifikat untuk ${inlineName} berhasil diterbitkan & dikirim!`
       );
       setManualName("");
       setManualEmail("");
       setManualNumber("");
       setManualDesc("");
       setManualCustomFileUrl("");
+      if (mode === "draft") {
+        setListStatusFilter("draft");
+        setActiveTab("list");
+      }
       router.refresh();
     } finally {
       setIssuing(false);
@@ -903,9 +932,9 @@ export default function TemplateDetailClient({
     setCsvRawText(text);
   };
 
-  const handleIssueCsv = async () => {
+  const handleIssueCsv = async (mode: "draft" | "issued" = "issued") => {
     if (parsedCsv.rows.length === 0) {
-      showError("Tidak ada baris valid untuk diterbitkan.");
+      showError("Tidak ada baris valid untuk diproses.");
       return;
     }
     setIssuing(true);
@@ -913,17 +942,27 @@ export default function TemplateDetailClient({
       const res = await issueCertificatesBatch({
         templateId: template.id,
         recipients: parsedCsv.rows,
+        initialStatus: mode,
       });
       if (!res.ok) {
         showError(res.error || "Gagal import sertifikat CSV.");
         return;
       }
-      success(
-        res.skippedCount > 0
-          ? `${res.insertedCount} e-sertifikat berhasil diterbitkan dari CSV (${res.skippedCount} baris dilewati).`
-          : `${res.insertedCount} e-sertifikat berhasil diterbitkan dari CSV!`
-      );
+      if (mode === "draft") {
+        success(
+          res.skippedCount > 0
+            ? `${res.insertedCount} draf sertifikat dari CSV tersimpan di Admin (${res.skippedCount} baris dilewati).`
+            : `${res.insertedCount} draf sertifikat dari CSV tersimpan di Admin (belum terkirim)!`
+        );
+      } else {
+        success(
+          res.skippedCount > 0
+            ? `${res.insertedCount} e-sertifikat berhasil diterbitkan dari CSV (${res.skippedCount} baris dilewati).`
+            : `${res.insertedCount} e-sertifikat berhasil diterbitkan dari CSV!`
+        );
+      }
       setCsvRawText("");
+      setListStatusFilter(mode === "draft" ? "draft" : "all");
       router.refresh();
       setActiveTab("list");
     } finally {
@@ -931,48 +970,24 @@ export default function TemplateDetailClient({
     }
   };
 
-  const handleSaveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingCert) return;
+  const handlePublishDrafts = async (certIds: string[]) => {
     setBusyAction(true);
     try {
-      const res = await updateCertificateRecord(editingCert.id, {
-        recipient_name: editName,
-        role_title: editRole,
-        certificate_number: editNumber,
-        issued_date_label: editIssuedDate || null,
-        description_override: editDescOverride || null,
-        custom_file_url: editCustomFileUrl || null,
-      });
+      const res = await publishDraftCertificates(certIds);
       if (!res.ok) {
-        showError(res.error || "Gagal memperbarui data sertifikat.");
+        showError(res.error || "Gagal mengirim sertifikat ke pendaftar.");
         return;
       }
-      success("Data sertifikat berhasil diperbarui!");
-      setEditingCert(null);
-      router.refresh();
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
-  const handleConfirmRevoke = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!revokingCert) return;
-    setBusyAction(true);
-    try {
-      const res = await setCertificateStatus(
-        revokingCert.id,
-        "revoked",
-        revokeReason
+      setConfirmPublishAllDrafts(false);
+      success(
+        `${res.publishedCount} sertifikat berhasil dikirim ke pendaftar dan diaktifkan di QR verifikasi!`
       );
-      if (!res.ok) {
-        showError(res.error || "Gagal mencabut sertifikat.");
-        return;
+      if (
+        listStatusFilter === "draft" &&
+        res.publishedCount >= draftCertificates.length
+      ) {
+        setListStatusFilter("all");
       }
-      success("Status sertifikat diubah menjadi Dicabut.");
-      setRevokingCert(null);
-      setRevokeReason("");
       router.refresh();
     } finally {
       setBusyAction(false);
@@ -994,22 +1009,6 @@ export default function TemplateDetailClient({
     }
   };
 
-  const handleDeleteCert = async (certId: string) => {
-    setBusyAction(true);
-    try {
-      const res = await deleteCertificateRecord(certId);
-      if (!res.ok) {
-        showError(res.error || "Gagal menghapus sertifikat.");
-        return;
-      }
-      setDeletingCertId(null);
-      success("Sertifikat berhasil dihapus.");
-      router.refresh();
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
   const handleExportCertificatesCsv = () => {
     const headers = [
       "No",
@@ -1017,21 +1016,42 @@ export default function TemplateDetailClient({
       "Nomor Sertifikat",
       "Nama Penerima",
       "Peran / Predikat",
+      "Email Akun Tujuan",
+      "Tautan Dashboard User",
       "Status",
       "Tanggal Terbit",
       "Link Verifikasi",
     ];
     const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const rows = filteredCertificates.map((c, idx) => [
-      idx + 1,
-      c.certificate_code,
-      c.certificate_number,
-      c.recipient_name,
-      c.role_title,
-      c.status === "revoked" ? "Dicabut" : "Sah",
-      c.issued_date_label || formatIndonesianLongDate(c.issued_at),
-      `${origin}/sertifikat/${c.certificate_code}`,
-    ]);
+    const rows = filteredCertificates.map((c, idx) => {
+      const linkState = getCertificateUserLinkState(c);
+      const linkLabel =
+        linkState === "active_user"
+          ? "Tampil di User"
+          : linkState === "revoked_user"
+            ? "Masih di User (Dicabut)"
+            : linkState === "draft_linked"
+              ? "Draft Siap ke User"
+              : linkState === "pending_email"
+                ? "Menunggu Login Pertama"
+                : "Tidak di User";
+      return [
+        idx + 1,
+        c.certificate_code,
+        c.certificate_number,
+        c.recipient_name,
+        c.role_title,
+        c.linked_user_email || c.recipient_email || "-",
+        linkLabel,
+        c.status === "revoked"
+          ? "Dicabut"
+          : c.status === "draft"
+            ? "Draft (Belum Kirim)"
+            : "Sah",
+        c.issued_date_label || formatIndonesianLongDate(c.issued_at),
+        `${origin}/sertifikat/${c.certificate_code}`,
+      ];
+    });
     downloadCsvFile(
       `Daftar_Sertifikat_${sanitizeCertificateFilename(template.title)}`,
       headers,
@@ -1175,7 +1195,7 @@ export default function TemplateDetailClient({
     }
 
     for (const cert of certificates) {
-      if (cert.status !== "issued") continue;
+      if (cert.status === "revoked") continue;
       pushSample(
         `cert-${cert.id}`,
         `Terbit: ${cert.recipient_name.split("\n")[0]?.trim() || cert.certificate_code}`,
@@ -1309,7 +1329,21 @@ export default function TemplateDetailClient({
           recipientSamples={designPreviewSamples}
           onSaved={(updated) => {
             const agendaChanged = updated.agenda_id !== template.agenda_id;
+            const nextSnapshot = buildTemplateSnapshot(updated);
             setTemplate(updated);
+            setCertificates((prev) =>
+              prev.map((c) =>
+                c.template_id === updated.id
+                  ? {
+                      ...c,
+                      agenda_id: updated.agenda_id,
+                      activity_title: updated.title,
+                      activity_date_label: updated.event_date_label,
+                      render_snapshot: nextSnapshot,
+                    }
+                  : c
+              )
+            );
             if (agendaChanged) {
               setIssueMode(updated.agenda_id ? "applicants" : "manual");
               setActiveTab("issue");
@@ -1348,7 +1382,7 @@ export default function TemplateDetailClient({
               }`}
             >
               <FiPlus size={14} />
-              <span>Tambah Manual (Pembicara / Panitia / Juara)</span>
+              <span>Tambah Manual (Email &amp; Nama / Tanpa Daftar)</span>
             </button>
             <button
               type="button"
@@ -1412,14 +1446,28 @@ export default function TemplateDetailClient({
                     <button
                       type="button"
                       disabled={issuing || selectedApplicantRows.length === 0}
-                      onClick={handleIssueApplicants}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                      onClick={() => handleIssueApplicants("draft")}
+                      title="Simpan dulu di daftar Admin (belum muncul di akun pendaftar maupun QR publik)"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
                     >
-                      <FiCheckCircle size={14} />
+                      <FiSave size={14} />
                       <span>
                         {issuing
-                          ? "Menerbitkan..."
-                          : `Terbitkan Terpilih (${selectedApplicantRows.length})`}
+                          ? "Menyimpan..."
+                          : `Simpan Draft (${selectedApplicantRows.length})`}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={issuing || selectedApplicantRows.length === 0}
+                      onClick={() => handleIssueApplicants("issued")}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      <FiSend size={14} />
+                      <span>
+                        {issuing
+                          ? "Mengirim..."
+                          : `Terbitkan & Kirim (${selectedApplicantRows.length})`}
                       </span>
                     </button>
                   </div>
@@ -1576,7 +1624,9 @@ export default function TemplateDetailClient({
                               />
                               <span>
                                 {isLockedPrimary
-                                  ? "Sudah Terbit"
+                                  ? row.existing_certificates.every((ec) => ec.status === "draft")
+                                    ? "Tersimpan Draft"
+                                    : "Sudah Terbit"
                                   : row.isExtraRow
                                     ? "Sertifikat Tambahan"
                                     : "Pilih Penerima"}
@@ -1589,12 +1639,21 @@ export default function TemplateDetailClient({
                                 </span>
                               )}
                               {isLockedPrimary ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px]">
-                                  <FiCheckCircle size={11} />{" "}
-                                  {row.existing_certificates.length > 1
-                                    ? `${row.existing_certificates.length} Terbit`
-                                    : row.existing_certificates[0]?.certificate_code || "Terbit"}
-                                </span>
+                                row.existing_certificates.every((ec) => ec.status === "draft") ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                                    <FiSave size={11} />{" "}
+                                    {row.existing_certificates.length > 1
+                                      ? `${row.existing_certificates.length} Draft`
+                                      : `Draft • ${row.existing_certificates[0]?.certificate_code || ""}`}
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px]">
+                                    <FiCheckCircle size={11} />{" "}
+                                    {row.existing_certificates.length > 1
+                                      ? `${row.existing_certificates.length} Terbit`
+                                      : row.existing_certificates[0]?.certificate_code || "Terbit"}
+                                  </span>
+                                )
                               ) : (
                                 <span className="px-2 py-0.5 rounded-full bg-surface-variant/50 text-on-surface-variant font-bold text-[10px]">
                                   Siap Terbit
@@ -1616,7 +1675,7 @@ export default function TemplateDetailClient({
                                   {row.team_members.map((m) => m.name).join(", ")}
                                 </span>
                               )}
-                              {row.recipient_email && (
+                              {row.recipient_email && isLockedPrimary && (
                                 <span className="text-on-surface-variant font-mono break-all">
                                   {row.recipient_email}
                                 </span>
@@ -1692,6 +1751,19 @@ export default function TemplateDetailClient({
                               placeholder="Peran / Predikat"
                               className="w-full self-start bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-primary disabled:opacity-60"
                             />
+                            {!isLockedPrimary && (
+                              <input
+                                type="email"
+                                value={row.recipient_email || ""}
+                                onChange={(e) =>
+                                  updateApplicantRow(row.rowKey, {
+                                    recipient_email: e.target.value || null,
+                                  })
+                                }
+                                placeholder="Email akun user (opsional)"
+                                className="sm:col-span-2 w-full bg-background border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-[11px] font-mono outline-none focus:border-primary"
+                              />
+                            )}
                           </div>
 
                           {!isLockedPrimary && isLombaAgenda && (
@@ -1875,10 +1947,24 @@ export default function TemplateDetailClient({
                                       Tim: {row.team_name}
                                     </span>
                                   )}
-                                  {row.recipient_email && (
-                                    <span className="text-[10px] text-on-surface-variant font-mono">
-                                      {row.recipient_email}
-                                    </span>
+                                  {isLockedPrimary ? (
+                                    row.recipient_email && (
+                                      <span className="text-[10px] text-on-surface-variant font-mono">
+                                        {row.recipient_email}
+                                      </span>
+                                    )
+                                  ) : (
+                                    <input
+                                      type="email"
+                                      value={row.recipient_email || ""}
+                                      onChange={(e) =>
+                                        updateApplicantRow(row.rowKey, {
+                                          recipient_email: e.target.value || null,
+                                        })
+                                      }
+                                      placeholder="Email akun tujuan (opsional)"
+                                      className="w-full min-w-[200px] mt-1 bg-background border border-outline-variant/40 rounded-lg px-2 py-1 text-[11px] font-mono outline-none focus:border-primary"
+                                    />
                                   )}
                                 </div>
                                 {!row.isExtraRow && row.team_members.length > 1 && (
@@ -1962,12 +2048,21 @@ export default function TemplateDetailClient({
                               <td className="p-3 text-center align-top whitespace-nowrap">
                                 <div className="flex flex-col items-center gap-1.5">
                                   {isLockedPrimary ? (
-                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[11px]">
-                                      <FiCheckCircle size={12} />
-                                      {row.existing_certificates.length > 1
-                                        ? `${row.existing_certificates.length} Terbit`
-                                        : row.existing_certificates[0]?.certificate_code || "Terbit"}
-                                    </span>
+                                    row.existing_certificates.every((ec) => ec.status === "draft") ? (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold text-[11px]">
+                                        <FiSave size={12} />
+                                        {row.existing_certificates.length > 1
+                                          ? `${row.existing_certificates.length} Draft`
+                                          : `Draft • ${row.existing_certificates[0]?.certificate_code || ""}`}
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[11px]">
+                                        <FiCheckCircle size={12} />
+                                        {row.existing_certificates.length > 1
+                                          ? `${row.existing_certificates.length} Terbit`
+                                          : row.existing_certificates[0]?.certificate_code || "Terbit"}
+                                      </span>
+                                    )
                                   ) : (
                                     <span className="px-2.5 py-1 rounded-full bg-surface-variant/50 text-on-surface-variant font-bold text-[11px]">
                                       Siap Terbit
@@ -2022,22 +2117,22 @@ export default function TemplateDetailClient({
             </div>
           )}
 
-          {/* MODE B: MANUAL ADD */}
+          {/* MODE B: MANUAL ADD (TANPA DAFTAR) */}
           {issueMode === "manual" && (
             <form
-              onSubmit={handleIssueManual}
+              onSubmit={(e) => handleIssueManualWithStatus("issued", e)}
               className="bg-surface border border-outline-variant/30 rounded-2xl p-5 sm:p-6 shadow-sm space-y-4 max-w-3xl"
             >
               <div>
                 <h2 className="text-base font-extrabold text-on-surface">
-                  Tambah Penerima Sertifikat Manual
+                  Tambah Penerima Manual (Tanpa Daftar)
                 </h2>
                 <p className="text-xs text-on-surface-variant mt-0.5">
-                  Cocok untuk Narasumber, Panitia Inti, Dosen, Juara Lomba, atau peserta yang tidak mengisi form online.
+                  Cocok untuk Narasumber, Panitia, Dosen, Juara Lomba, atau mahasiswa yang tidak sempat mendaftar agenda. Isi Email &amp; Nama Lengkap supaya otomatis terkirim ke dashboard user tersebut.
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="grid grid-cols-1 gap-3.5 p-3.5 rounded-2xl bg-indigo-50/50 border border-indigo-200/70">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-on-surface">
                     Nama Lengkap / Tim Penerima (Enter = baris baru) <span className="text-red-500">*</span>
@@ -2051,6 +2146,18 @@ export default function TemplateDetailClient({
                     className="w-full bg-background border border-outline-variant/50 rounded-xl px-3.5 py-2 text-sm outline-none focus:border-primary resize-y leading-snug"
                   />
                 </div>
+
+                <CertificateAccountEmailPicker
+                  email={manualEmail}
+                  onEmailChange={setManualEmail}
+                  accounts={registeredAccounts}
+                  onPickAccountName={(fullName) => {
+                    if (!manualName.trim()) setManualName(fullName);
+                  }}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-on-surface">
                     Peran / Predikat <span className="text-red-500">*</span>
@@ -2074,6 +2181,18 @@ export default function TemplateDetailClient({
                       </button>
                     ))}
                   </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-on-surface">
+                    Catatan / Keterangan Khusus Penerima (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={manualDesc}
+                    onChange={(e) => setManualDesc(e.target.value)}
+                    placeholder="Contoh: Pembicara Sesi AI & Cyber Security"
+                    className="w-full bg-background border border-outline-variant/50 rounded-xl px-3.5 py-2 text-xs outline-none focus:border-primary"
+                  />
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-on-surface">
@@ -2131,41 +2250,23 @@ export default function TemplateDetailClient({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-on-surface">
-                    Catatan / Keterangan Khusus Penerima (Opsional)
-                  </label>
-                  <input
-                    type="text"
-                    value={manualDesc}
-                    onChange={(e) => setManualDesc(e.target.value)}
-                    placeholder="Contoh: Pembicara Sesi AI & Cyber Security"
-                    className="w-full bg-background border border-outline-variant/50 rounded-xl px-3.5 py-2 text-xs outline-none focus:border-primary"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-on-surface">
-                    Email Akun Mahasiswa (Opsional)
-                  </label>
-                  <input
-                    type="email"
-                    value={manualEmail}
-                    onChange={(e) => setManualEmail(e.target.value)}
-                    placeholder="Agar otomatis muncul di Dashboard Mahasiswa"
-                    className="w-full bg-background border border-outline-variant/50 rounded-xl px-3.5 py-2 text-xs outline-none focus:border-primary"
-                  />
-                </div>
-              </div>
-
               <div className="pt-2 flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={issuing}
+                  onClick={() => handleIssueManualWithStatus("draft")}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-60 cursor-pointer"
+                >
+                  <FiSave size={15} />
+                  <span>{issuing ? "Menyimpan..." : "Simpan Draft (Belum Kirim)"}</span>
+                </button>
                 <button
                   type="submit"
                   disabled={issuing}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 disabled:opacity-60 cursor-pointer"
                 >
-                  <FiCheckCircle size={15} />
-                  <span>{issuing ? "Menerbitkan..." : "Terbitkan E-Sertifikat"}</span>
+                  <FiSend size={15} />
+                  <span>{issuing ? "Mengirim..." : "Terbitkan & Kirim"}</span>
                 </button>
               </div>
             </form>
@@ -2227,16 +2328,34 @@ export default function TemplateDetailClient({
                       </p>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    disabled={issuing || parsedCsv.rows.length === 0}
-                    onClick={handleIssueCsv}
-                    className="w-full py-2.5 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
-                  >
-                    {issuing
-                      ? "Memproses..."
-                      : `Terbitkan ${parsedCsv.rows.length} Sertifikat`}
-                  </button>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={issuing || parsedCsv.rows.length === 0}
+                      onClick={() => handleIssueCsv("draft")}
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      <FiSave size={14} />
+                      <span>
+                        {issuing
+                          ? "Menyimpan..."
+                          : `Simpan Draft (${parsedCsv.rows.length})`}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={issuing || parsedCsv.rows.length === 0}
+                      onClick={() => handleIssueCsv("issued")}
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 disabled:opacity-50 cursor-pointer"
+                    >
+                      <FiSend size={14} />
+                      <span>
+                        {issuing
+                          ? "Memproses..."
+                          : `Terbitkan & Kirim (${parsedCsv.rows.length})`}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -2295,7 +2414,18 @@ export default function TemplateDetailClient({
               {(
                 [
                   ["all", "Semua", certificates.length],
+                  ["draft", "Draft", draftCertificates.length],
                   ["issued", "Sah", certificates.filter((c) => c.status === "issued").length],
+                  [
+                    "linked",
+                    "Tertaut Akun",
+                    certificates.filter((c) => Boolean(c.user_id || c.recipient_email)).length,
+                  ],
+                  [
+                    "unlinked",
+                    "Tidak di User",
+                    certificates.filter((c) => !c.user_id && !c.recipient_email).length,
+                  ],
                   ["revoked", "Dicabut", certificates.filter((c) => c.status === "revoked").length],
                 ] as const
               ).map(([key, label, count]) => (
@@ -2305,8 +2435,12 @@ export default function TemplateDetailClient({
                   onClick={() => setListStatusFilter(key)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                     listStatusFilter === key
-                      ? "bg-primary text-white"
-                      : "bg-surface-variant/30 text-on-surface-variant hover:text-on-surface"
+                      ? key === "draft"
+                        ? "bg-amber-600 text-white"
+                        : "bg-primary text-white"
+                      : key === "draft" && count > 0
+                        ? "bg-amber-100/80 text-amber-800 hover:bg-amber-200/80"
+                        : "bg-surface-variant/30 text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
                   {label} ({count})
@@ -2315,6 +2449,17 @@ export default function TemplateDetailClient({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {draftCertificates.length > 0 && (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => setConfirmPublishAllDrafts(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <FiSend size={13} />
+                  <span>Kirim Semua Draft ({draftCertificates.length})</span>
+                </button>
+              )}
               <div className="relative flex-1 sm:w-64">
                 <FiSearch
                   size={14}
@@ -2339,6 +2484,14 @@ export default function TemplateDetailClient({
             </div>
           </div>
 
+          {draftCertificates.length > 0 && (
+            <div className="px-4 sm:px-5 py-2.5 bg-amber-50/80 border-b border-amber-200/70 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Terdapat <strong>{draftCertificates.length} draft</strong> tersimpan di Admin yang <strong>belum terkirim ke akun pendaftar</strong> dan belum aktif pada QR verifikasi publik. Cek pratinjau dulu lalu tekan <strong>Kirim ke Pendaftar</strong>.
+              </span>
+            </div>
+          )}
+
           {filteredCertificates.length === 0 ? (
             <div className="p-12 text-center text-xs text-on-surface-variant">
               Belum ada e-sertifikat yang cocok dengan filter ini.
@@ -2349,25 +2502,33 @@ export default function TemplateDetailClient({
               <div className="md:hidden divide-y divide-outline-variant/25 text-xs">
                 {filteredCertificates.map((cert) => {
                   const isRevoked = cert.status === "revoked";
+                  const isDraft = cert.status === "draft";
                   return (
-                    <div key={cert.id} className={`p-4 space-y-2.5 ${isRevoked ? "bg-rose-50/40" : ""}`}>
+                    <div
+                      key={cert.id}
+                      className={`p-4 space-y-2.5 ${
+                        isRevoked ? "bg-rose-50/40" : isDraft ? "bg-amber-50/35" : ""
+                      }`}
+                    >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span className="font-mono font-bold text-primary break-all">
                               {cert.certificate_code}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => copyVerifyLink(cert.certificate_code)}
-                              className="p-1 rounded hover:bg-primary/10 text-on-surface-variant hover:text-primary cursor-pointer shrink-0"
-                            >
-                              {copiedId === cert.certificate_code ? (
-                                <FiCheckCircle size={12} className="text-emerald-600" />
-                              ) : (
-                                <FiCopy size={12} />
-                              )}
-                            </button>
+                            {!isDraft && (
+                              <button
+                                type="button"
+                                onClick={() => copyVerifyLink(cert.certificate_code)}
+                                className="p-1 rounded hover:bg-primary/10 text-on-surface-variant hover:text-primary cursor-pointer shrink-0"
+                              >
+                                {copiedId === cert.certificate_code ? (
+                                  <FiCheckCircle size={12} className="text-emerald-600" />
+                                ) : (
+                                  <FiCopy size={12} />
+                                )}
+                              </button>
+                            )}
                           </div>
                           <p className="text-[11px] font-mono text-on-surface-variant break-all">
                             {cert.certificate_number}
@@ -2376,6 +2537,10 @@ export default function TemplateDetailClient({
                         {isRevoked ? (
                           <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">
                             <FiXCircle size={12} /> Dicabut
+                          </span>
+                        ) : isDraft ? (
+                          <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
+                            <FiSave size={12} /> Sah • Draft
                           </span>
                         ) : (
                           <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">
@@ -2390,6 +2555,9 @@ export default function TemplateDetailClient({
                           <span className="font-bold text-primary">{cert.role_title}</span>
                           {cert.certificate_number && <span>• {cert.certificate_number}</span>}
                         </div>
+                        <div className="mt-1.5">
+                          <CertificateUserLinkBadge cert={cert} compact />
+                        </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -2400,41 +2568,72 @@ export default function TemplateDetailClient({
                         >
                           <FiEye size={13} /> Unduh / Lihat
                         </button>
-                        <a
-                          href={`/sertifikat/${encodeURIComponent(cert.certificate_code)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="p-2 rounded-lg border border-outline-variant/40 text-on-surface-variant hover:text-primary"
-                        >
-                          <FiExternalLink size={13} />
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(cert)}
-                          className="p-2 rounded-lg bg-blue-50 text-blue-600 cursor-pointer"
-                        >
-                          <FiEdit2 size={13} />
-                        </button>
-                        {isRevoked ? (
+                        {isDraft && (
                           <button
                             type="button"
                             disabled={busyAction}
-                            onClick={() => handleRestoreStatus(cert.id)}
-                            className="p-2 rounded-lg bg-emerald-50 text-emerald-600 cursor-pointer"
+                            onClick={() => handlePublishDrafts([cert.id])}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 font-bold disabled:opacity-60 cursor-pointer"
                           >
-                            <FiRotateCcw size={13} />
+                            <FiSend size={13} /> Kirim
+                          </button>
+                        )}
+                        {!isDraft && (
+                          <a
+                            href={`/sertifikat/${encodeURIComponent(cert.certificate_code)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="p-2 rounded-lg border border-outline-variant/40 text-on-surface-variant hover:text-primary"
+                          >
+                            <FiExternalLink size={13} />
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setEditingCert(cert)}
+                          className="p-2 rounded-lg bg-blue-50 text-blue-600 cursor-pointer"
+                          title="Edit Data & Email"
+                        >
+                          <FiEdit2 size={13} />
+                        </button>
+                        {cert.user_id || cert.recipient_email ? (
+                          <button
+                            type="button"
+                            onClick={() => setUnlinkingCert(cert)}
+                            className="p-2 rounded-lg bg-indigo-50 text-indigo-700 cursor-pointer"
+                            title="Cabut dari User (Tanpa Cabut Sertifikat)"
+                          >
+                            <FiUserMinus size={13} />
                           </button>
                         ) : (
                           <button
                             type="button"
-                            onClick={() => {
-                              setRevokingCert(cert);
-                              setRevokeReason("");
-                            }}
-                            className="p-2 rounded-lg bg-amber-50 text-amber-600 cursor-pointer"
+                            onClick={() => setLinkingCert(cert)}
+                            className="p-2 rounded-lg bg-indigo-50 text-indigo-700 cursor-pointer"
+                            title="Tautkan ke Email User"
                           >
-                            <FiAlertTriangle size={13} />
+                            <FiLink size={13} />
                           </button>
+                        )}
+                        {!isDraft && (
+                          isRevoked ? (
+                            <button
+                              type="button"
+                              disabled={busyAction}
+                              onClick={() => handleRestoreStatus(cert.id)}
+                              className="p-2 rounded-lg bg-emerald-50 text-emerald-600 cursor-pointer"
+                            >
+                              <FiRotateCcw size={13} />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setRevokingCert(cert)}
+                              className="p-2 rounded-lg bg-amber-50 text-amber-600 cursor-pointer"
+                            >
+                              <FiAlertTriangle size={13} />
+                            </button>
+                          )
                         )}
                         <button
                           type="button"
@@ -2457,6 +2656,7 @@ export default function TemplateDetailClient({
                     <th className="p-3.5 border-b border-outline-variant/25">Kode &amp; Nomor</th>
                     <th className="p-3.5 border-b border-outline-variant/25">Penerima</th>
                     <th className="p-3.5 border-b border-outline-variant/25">Peran</th>
+                    <th className="p-3.5 border-b border-outline-variant/25">Akses Akun User</th>
                     <th className="p-3.5 border-b border-outline-variant/25 text-center">Status</th>
                     <th className="p-3.5 border-b border-outline-variant/25 text-right">Aksi</th>
                   </tr>
@@ -2464,25 +2664,37 @@ export default function TemplateDetailClient({
                 <tbody className="divide-y divide-outline-variant/20">
                   {filteredCertificates.map((cert) => {
                     const isRevoked = cert.status === "revoked";
+                    const isDraft = cert.status === "draft";
                     return (
-                      <tr key={cert.id} className={isRevoked ? "bg-rose-50/40" : "hover:bg-surface-variant/10"}>
+                      <tr
+                        key={cert.id}
+                        className={
+                          isRevoked
+                            ? "bg-rose-50/40"
+                            : isDraft
+                              ? "bg-amber-50/35 hover:bg-amber-50/60"
+                              : "hover:bg-surface-variant/10"
+                        }
+                      >
                         <td className="p-3.5 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
                             <span className="font-mono font-bold text-primary">
                               {cert.certificate_code}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => copyVerifyLink(cert.certificate_code)}
-                              className="p-1 rounded hover:bg-primary/10 text-on-surface-variant hover:text-primary cursor-pointer"
-                              title="Salin Link Verifikasi"
-                            >
-                              {copiedId === cert.certificate_code ? (
-                                <FiCheckCircle size={12} className="text-emerald-600" />
-                              ) : (
-                                <FiCopy size={12} />
-                              )}
-                            </button>
+                            {!isDraft && (
+                              <button
+                                type="button"
+                                onClick={() => copyVerifyLink(cert.certificate_code)}
+                                className="p-1 rounded hover:bg-primary/10 text-on-surface-variant hover:text-primary cursor-pointer"
+                                title="Salin Link Verifikasi"
+                              >
+                                {copiedId === cert.certificate_code ? (
+                                  <FiCheckCircle size={12} className="text-emerald-600" />
+                                ) : (
+                                  <FiCopy size={12} />
+                                )}
+                              </button>
+                            )}
                           </div>
                           <p className="text-[11px] font-mono text-on-surface-variant mt-0.5">
                             {cert.certificate_number}
@@ -2501,10 +2713,17 @@ export default function TemplateDetailClient({
                             </span>
                           )}
                         </td>
+                        <td className="p-3.5">
+                          <CertificateUserLinkBadge cert={cert} />
+                        </td>
                         <td className="p-3.5 text-center">
                           {isRevoked ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 font-bold">
                               <FiXCircle size={12} /> Dicabut
+                            </span>
+                          ) : isDraft ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold">
+                              <FiSave size={12} /> Sah • Draft
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 font-bold">
@@ -2521,45 +2740,76 @@ export default function TemplateDetailClient({
                             >
                               <FiEye size={13} /> Unduh / Lihat
                             </button>
-                            <a
-                              href={`/sertifikat/${encodeURIComponent(cert.certificate_code)}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="p-1.5 rounded-lg border border-outline-variant/40 text-on-surface-variant hover:text-primary hover:border-primary"
-                              title="Buka Halaman Verifikasi Publik"
-                            >
-                              <FiExternalLink size={13} />
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(cert)}
-                              className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white cursor-pointer"
-                              title="Edit Data Penerima"
-                            >
-                              <FiEdit2 size={13} />
-                            </button>
-                            {isRevoked ? (
+                            {isDraft && (
                               <button
                                 type="button"
                                 disabled={busyAction}
-                                onClick={() => handleRestoreStatus(cert.id)}
-                                className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white cursor-pointer"
-                                title="Aktifkan Kembali"
+                                onClick={() => handlePublishDrafts([cert.id])}
+                                title="Kirim ke akun pendaftar & aktifkan QR verifikasi"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 font-bold disabled:opacity-60 cursor-pointer"
                               >
-                                <FiRotateCcw size={13} />
+                                <FiSend size={13} /> Kirim ke Pendaftar
+                              </button>
+                            )}
+                            {!isDraft && (
+                              <a
+                                href={`/sertifikat/${encodeURIComponent(cert.certificate_code)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="p-1.5 rounded-lg border border-outline-variant/40 text-on-surface-variant hover:text-primary hover:border-primary"
+                                title="Buka Halaman Verifikasi Publik"
+                              >
+                                <FiExternalLink size={13} />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setEditingCert(cert)}
+                              className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white cursor-pointer"
+                              title="Edit Data & Email Penerima"
+                            >
+                              <FiEdit2 size={13} />
+                            </button>
+                            {cert.user_id || cert.recipient_email ? (
+                              <button
+                                type="button"
+                                onClick={() => setUnlinkingCert(cert)}
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold cursor-pointer"
+                                title="Cabut dari User (Tanpa Cabut Sertifikat)"
+                              >
+                                <FiUserMinus size={13} /> Cabut User
                               </button>
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setRevokingCert(cert);
-                                  setRevokeReason("");
-                                }}
-                                className="p-1.5 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-600 hover:text-white cursor-pointer"
-                                title="Cabut Sertifikat"
+                                onClick={() => setLinkingCert(cert)}
+                                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-600 hover:text-white font-bold cursor-pointer"
+                                title="Tautkan / Kirim ke Email User"
                               >
-                                <FiAlertTriangle size={13} />
+                                <FiLink size={13} /> Tautkan Email
                               </button>
+                            )}
+                            {!isDraft && (
+                              isRevoked ? (
+                                <button
+                                  type="button"
+                                  disabled={busyAction}
+                                  onClick={() => handleRestoreStatus(cert.id)}
+                                  className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white cursor-pointer"
+                                  title="Aktifkan Kembali"
+                                >
+                                  <FiRotateCcw size={13} />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setRevokingCert(cert)}
+                                  className="p-1.5 rounded-lg bg-amber-50 text-amber-600 hover:bg-amber-600 hover:text-white cursor-pointer"
+                                  title="Cabut Keabsahan Sertifikat"
+                                >
+                                  <FiAlertTriangle size={13} />
+                                </button>
+                              )
                             )}
                             <button
                               type="button"
@@ -2603,188 +2853,35 @@ export default function TemplateDetailClient({
         onClose={() => setPreviewCert(null)}
       />
 
-      {/* Modal Edit Penerima */}
-      {editingCert && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-surface w-full max-w-lg max-h-[92dvh] flex flex-col rounded-2xl sm:rounded-3xl shadow-2xl border border-outline-variant/30 overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-outline-variant/25 flex items-center justify-between shrink-0">
-              <h3 className="text-sm sm:text-base font-extrabold text-on-surface truncate pr-2">
-                Edit Data Sertifikat ({editingCert.certificate_code})
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingCert(null)}
-                className="p-1.5 rounded-full hover:bg-surface-variant/40 cursor-pointer shrink-0"
-              >
-                <FiX size={18} />
-              </button>
-            </div>
-            <form onSubmit={handleSaveEdit} className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto flex-1">
-              <div className="space-y-1">
-                <label className="font-bold text-on-surface">Nama Lengkap / Tim (Enter = baris baru) *</label>
-                <textarea
-                  rows={Math.max(2, Math.min(8, editName.split("\n").length))}
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full bg-background border border-outline-variant/50 rounded-xl px-3 py-2 text-sm outline-none focus:border-primary resize-y leading-snug"
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-bold text-on-surface">Peran / Predikat *</label>
-                  <input
-                    type="text"
-                    required
-                    value={editRole}
-                    onChange={(e) => setEditRole(e.target.value)}
-                    className="w-full bg-background border border-outline-variant/50 rounded-xl px-3 py-2 outline-none focus:border-primary"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-on-surface">Nomor Sertifikat *</label>
-                  <input
-                    type="text"
-                    required
-                    value={editNumber}
-                    onChange={(e) => setEditNumber(e.target.value)}
-                    className="w-full bg-background border border-outline-variant/50 rounded-xl px-3 py-2 font-mono outline-none focus:border-primary"
-                  />
-                </div>
-              </div>
-              <div className="space-y-1">
-                <label className="font-bold text-on-surface">Tanggal Terbit</label>
-                <input
-                  type="text"
-                  value={editIssuedDate}
-                  onChange={(e) => setEditIssuedDate(e.target.value)}
-                  className="w-full bg-background border border-outline-variant/50 rounded-xl px-3 py-2 outline-none focus:border-primary"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-bold text-on-surface">Catatan Khusus (Override)</label>
-                <input
-                  type="text"
-                  value={editDescOverride}
-                  onChange={(e) => setEditDescOverride(e.target.value)}
-                  className="w-full bg-background border border-outline-variant/50 rounded-xl px-3 py-2 outline-none focus:border-primary"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-bold text-on-surface block">
-                  File Khusus PDF/PNG (Opsional)
-                </label>
-                <div className="flex items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline-variant/50 font-bold cursor-pointer hover:border-primary">
-                    <FiUpload size={13} />
-                    <span>
-                      {uploadingEditFile
-                        ? "Mengunggah..."
-                        : editCustomFileUrl
-                          ? "Ganti File"
-                          : "Upload File PDF/PNG"}
-                    </span>
-                    <input
-                      type="file"
-                      accept="application/pdf,image/png,image/jpeg,image/webp"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        e.target.value = "";
-                        if (f) {
-                          uploadCustomCertFile(
-                            f,
-                            setEditCustomFileUrl,
-                            setUploadingEditFile
-                          );
-                        }
-                      }}
-                      className="hidden"
-                    />
-                  </label>
-                  {editCustomFileUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setEditCustomFileUrl("")}
-                      className="text-rose-600 font-bold hover:underline cursor-pointer"
-                    >
-                      Hapus File
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingCert(null)}
-                  className="px-4 py-2 rounded-xl border border-outline-variant/50 font-bold cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={busyAction}
-                  className="px-5 py-2 rounded-xl bg-primary text-white font-bold hover:bg-primary/90 disabled:opacity-60 cursor-pointer"
-                >
-                  {busyAction ? "Menyimpan..." : "Simpan Perubahan"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <CertificateAccountActionModals
+        registeredAccounts={registeredAccounts}
+        editingCert={editingCert}
+        onCloseEdit={() => setEditingCert(null)}
+        linkingCert={linkingCert}
+        onCloseLink={() => setLinkingCert(null)}
+        unlinkingCert={unlinkingCert}
+        onCloseUnlink={() => setUnlinkingCert(null)}
+        revokingCert={revokingCert}
+        onCloseRevoke={() => setRevokingCert(null)}
+        deletingCertId={deletingCertId}
+        onCloseDelete={() => setDeletingCertId(null)}
+        onCompleted={() => router.refresh()}
+      />
 
-      {/* Modal Cabut Sertifikat */}
-      {revokingCert && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <form
-            onSubmit={handleConfirmRevoke}
-            className="bg-surface w-full max-w-md rounded-3xl p-6 shadow-2xl border border-outline-variant/30 space-y-4"
-          >
-            <h3 className="text-base font-extrabold text-on-surface">
-              Cabut Keabsahan Sertifikat?
-            </h3>
-            <p className="text-xs text-on-surface-variant leading-relaxed">
-              Sertifikat atas nama <strong>{revokingCert.recipient_name}</strong> ({revokingCert.certificate_code}) akan berstatus <strong>Dicabut</strong> saat dicek melalui QR verifikasi publik.
-            </p>
-            <textarea
-              rows={2}
-              value={revokeReason}
-              onChange={(e) => setRevokeReason(e.target.value)}
-              placeholder="Alasan pencabutan (opsional)..."
-              className="w-full bg-background border border-outline-variant/50 rounded-xl p-3 text-xs outline-none focus:border-primary"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setRevokingCert(null)}
-                className="px-4 py-2 rounded-xl border border-outline-variant/50 text-xs font-bold cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={busyAction}
-                className="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 disabled:opacity-60 cursor-pointer"
-              >
-                {busyAction ? "Memproses..." : "Ya, Cabut Sertifikat"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Modal Hapus Permanen */}
-      {deletingCertId && (
+      {/* Modal Konfirmasi Kirim Semua Draft */}
+      {confirmPublishAllDrafts && draftCertificates.length > 0 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
           <div className="bg-surface w-full max-w-md rounded-3xl p-6 shadow-2xl border border-outline-variant/30 space-y-4">
-            <h3 className="text-base font-extrabold text-on-surface">Hapus Sertifikat?</h3>
+            <h3 className="text-base font-extrabold text-on-surface">
+              Kirim {draftCertificates.length} Draft ke Pendaftar?
+            </h3>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Data sertifikat ini akan dihapus permanen. Gunakan fitur <strong>Cabut</strong> jika Anda hanya ingin menonaktifkan validitas sertifikat tanpa menghapus arsipnya.
+              Semua sertifikat berstatus <strong>Draft</strong> pada template ini akan diaktifkan menjadi <strong>Sah</strong>, otomatis tampil di dashboard mahasiswa tertaut, dan dapat diverifikasi melalui QR publik.
             </p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setDeletingCertId(null)}
+                onClick={() => setConfirmPublishAllDrafts(false)}
                 className="px-4 py-2 rounded-xl border border-outline-variant/50 text-xs font-bold cursor-pointer"
               >
                 Batal
@@ -2792,10 +2889,13 @@ export default function TemplateDetailClient({
               <button
                 type="button"
                 disabled={busyAction}
-                onClick={() => handleDeleteCert(deletingCertId)}
-                className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 disabled:opacity-60 cursor-pointer"
+                onClick={() =>
+                  handlePublishDrafts(draftCertificates.map((d) => d.id))
+                }
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
               >
-                {busyAction ? "Menghapus..." : "Hapus Permanen"}
+                <FiSend size={13} />
+                <span>{busyAction ? "Mengirim..." : "Ya, Kirim Sekarang"}</span>
               </button>
             </div>
           </div>

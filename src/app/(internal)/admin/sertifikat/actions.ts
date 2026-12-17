@@ -11,6 +11,7 @@ import type {
   CertificateDesignPreset,
   CertificateLayoutConfig,
   CertificateRecord,
+  CertificateRegisteredAccountOption,
   CertificateSigner,
   CertificateStatus,
   CertificateTemplate,
@@ -24,6 +25,7 @@ import {
 import {
   buildTemplateSnapshot,
   clampCertificateLayoutConfig,
+  computeCertificateAccountStats,
   DEFAULT_CERTIFICATE_SIGNERS,
   extractApplicantDetailForCertificate,
   extractOwnCertificateStoragePath,
@@ -31,6 +33,7 @@ import {
   formatCertificateNumber,
   formatIndonesianLongDate,
   generateCertificateCode,
+  normalizeCertificateRecipientEmail,
   sanitizeCertificateAssetUrl,
   sanitizeCertificateMultilineText,
   sanitizeCertificateText,
@@ -58,6 +61,123 @@ function isMissingCertificatesTableError(err: { code?: string; message?: string 
     msg.includes("does not exist") ||
     msg.includes("schema cache")
   );
+}
+
+function isMissingRecipientEmailColumnError(
+  err: { code?: string; message?: string } | null | undefined
+): boolean {
+  if (!err) return false;
+  const code = String(err.code || "");
+  const msg = (err.message || "").toLowerCase();
+  return (
+    (code === "42703" || code === "PGRST204" || msg.includes("column")) &&
+    msg.includes("recipient_email")
+  );
+}
+
+async function lookupProfilesByEmails(
+  service: ReturnType<typeof getServiceRoleClient>,
+  emails: string[]
+): Promise<Map<string, { id: string; email: string; full_name: string | null }>> {
+  const result = new Map<string, { id: string; email: string; full_name: string | null }>();
+  const cleanEmails = Array.from(
+    new Set(
+      emails
+        .map((e) => normalizeCertificateRecipientEmail(e))
+        .filter((r): r is { ok: true; email: string } => r.ok && Boolean(r.email))
+        .map((r) => r.email)
+    )
+  );
+  if (cleanEmails.length === 0) return result;
+
+  for (let i = 0; i < cleanEmails.length; i += 35) {
+    const chunk = cleanEmails.slice(i, i + 35);
+    const orFilter = chunk.map((em) => `email.ilike.${em}`).join(",");
+    const { data } = await service
+      .from("profiles")
+      .select("id, email, full_name")
+      .or(orFilter);
+    for (const p of (data || []) as Array<{
+      id: string;
+      email?: string | null;
+      full_name?: string | null;
+    }>) {
+      const norm = normalizeCertificateRecipientEmail(p.email);
+      if (norm.ok && norm.email && p.id) {
+        result.set(norm.email, {
+          id: p.id,
+          email: norm.email,
+          full_name: p.full_name || null,
+        });
+      }
+    }
+  }
+  return result;
+}
+
+async function hydrateCertificateLinkedAccounts(
+  service: ReturnType<typeof getServiceRoleClient>,
+  certs: CertificateRecord[]
+): Promise<CertificateRecord[]> {
+  const userIds = Array.from(
+    new Set(
+      certs
+        .map((c) => c.user_id)
+        .filter((id): id is string => typeof id === "string" && UUID_REGEX.test(id))
+    )
+  );
+
+  const profileMap = new Map<string, { email: string | null; full_name: string | null }>();
+  for (let i = 0; i < userIds.length; i += 100) {
+    const chunk = userIds.slice(i, i + 100);
+    const { data } = await service
+      .from("profiles")
+      .select("id, email, full_name")
+      .in("id", chunk);
+    for (const p of (data || []) as Array<{
+      id: string;
+      email?: string | null;
+      full_name?: string | null;
+    }>) {
+      profileMap.set(p.id, {
+        email: p.email || null,
+        full_name: p.full_name || null,
+      });
+    }
+  }
+
+  return certs.map((c) => {
+    const prof = c.user_id ? profileMap.get(c.user_id) : undefined;
+    return {
+      ...c,
+      recipient_email: c.recipient_email || null,
+      linked_user_name: prof?.full_name || null,
+      linked_user_email: prof?.email || null,
+    };
+  });
+}
+
+async function loadRegisteredAccountOptions(
+  service: ReturnType<typeof getServiceRoleClient>
+): Promise<CertificateRegisteredAccountOption[]> {
+  const { data } = await service
+    .from("profiles")
+    .select("id, email, full_name")
+    .not("email", "is", null)
+    .order("full_name", { ascending: true })
+    .limit(400);
+
+  return ((data || []) as Array<{
+    id: string;
+    email?: string | null;
+    full_name?: string | null;
+  }>)
+    .filter((row) => typeof row.email === "string" && row.email.trim() !== "")
+    .map((row) => ({
+      id: row.id,
+      email: row.email!.trim().toLowerCase(),
+      full_name: row.full_name || null,
+    }));
 }
 
 function revalidateCertificatePaths(templateId?: string | null) {
@@ -106,18 +226,23 @@ export interface CertificateAdminOverview {
   agendas: CertificateAgendaOption[];
   stats: {
     totalTemplates: number;
+    totalDraft: number;
     totalIssued: number;
     totalRevoked: number;
     linkedToAccountCount: number;
+    linkedDraftCount: number;
+    pendingEmailCount: number;
   };
+  certificates: CertificateRecord[];
   recentCertificates: CertificateRecord[];
+  registeredAccounts: CertificateRegisteredAccountOption[];
 }
 
 export async function getCertificateAdminOverview(): Promise<CertificateAdminOverview> {
   await requireAdmin();
   const service = getServiceRoleClient();
 
-  const [templatesRes, certsRes, agendasRes] = await Promise.all([
+  const [templatesRes, certsRes, agendasRes, registeredAccounts] = await Promise.all([
     service
       .from("certificate_templates")
       .select("*")
@@ -130,6 +255,7 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
       .from("agendas")
       .select("id, title, type, date, location")
       .order("created_at", { ascending: false }),
+    loadRegisteredAccountOptions(service),
   ]);
 
   if (isMissingCertificatesTableError(templatesRes.error) || isMissingCertificatesTableError(certsRes.error)) {
@@ -139,11 +265,16 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
       agendas: [],
       stats: {
         totalTemplates: 0,
+        totalDraft: 0,
         totalIssued: 0,
         totalRevoked: 0,
         linkedToAccountCount: 0,
+        linkedDraftCount: 0,
+        pendingEmailCount: 0,
       },
+      certificates: [],
       recentCertificates: [],
+      registeredAccounts: [],
     };
   }
 
@@ -180,12 +311,24 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
   }
 
   const certs = (certsRes.data || []) as CertificateRecord[];
-  const templateCountMap = new Map<string, { total: number; issued: number }>();
+  const hydratedCerts = await hydrateCertificateLinkedAccounts(
+    service,
+    attachDigitalSeals(certs)
+  );
+  const templateCountMap = new Map<
+    string,
+    { total: number; issued: number; draft: number }
+  >();
   for (const cert of certs) {
     if (!cert.template_id) continue;
-    const prev = templateCountMap.get(cert.template_id) || { total: 0, issued: 0 };
+    const prev = templateCountMap.get(cert.template_id) || {
+      total: 0,
+      issued: 0,
+      draft: 0,
+    };
     prev.total += 1;
     if (cert.status === "issued") prev.issued += 1;
+    if (cert.status === "draft") prev.draft += 1;
     templateCountMap.set(cert.template_id, prev);
   }
 
@@ -197,6 +340,7 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
       layout_config: tpl.layout_config || {},
       certificate_count: counts?.total || 0,
       issued_count: counts?.issued || 0,
+      draft_count: counts?.draft || 0,
     };
   });
 
@@ -209,17 +353,19 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
     accepted_count: acceptedCountMap.get(ag.id) || 0,
   }));
 
+  const accountStats = computeCertificateAccountStats(certs);
+
   return {
     schemaReady: true,
     templates,
     agendas,
     stats: {
       totalTemplates: templates.length,
-      totalIssued: certs.filter((c) => c.status === "issued").length,
-      totalRevoked: certs.filter((c) => c.status === "revoked").length,
-      linkedToAccountCount: certs.filter((c) => Boolean(c.user_id)).length,
+      ...accountStats,
     },
-    recentCertificates: attachDigitalSeals(certs.slice(0, 12)),
+    certificates: hydratedCerts.slice(0, 500),
+    recentCertificates: hydratedCerts.slice(0, 12),
+    registeredAccounts,
   };
 }
 
@@ -257,6 +403,7 @@ export interface CertificateTemplateDetailData {
   feedbacks: AdminFeedbackEntry[];
   feedbackStats: AgendaFeedbackAggregate;
   feedbackSchemaReady: boolean;
+  registeredAccounts: CertificateRegisteredAccountOption[];
 }
 
 export async function getCertificateTemplateDetail(
@@ -275,11 +422,12 @@ export async function getCertificateTemplateDetail(
       feedbacks: [],
       feedbackStats: emptyStats,
       feedbackSchemaReady: true,
+      registeredAccounts: [],
     };
   }
 
   const service = getServiceRoleClient();
-  const [tplRes, certsRes, agendasRes] = await Promise.all([
+  const [tplRes, certsRes, agendasRes, registeredAccounts] = await Promise.all([
     service
       .from("certificate_templates")
       .select("*")
@@ -294,6 +442,7 @@ export async function getCertificateTemplateDetail(
       .from("agendas")
       .select("id, title, type, date, location, form_schema")
       .order("created_at", { ascending: false }),
+    loadRegisteredAccountOptions(service),
   ]);
 
   if (isMissingCertificatesTableError(tplRes.error)) {
@@ -307,6 +456,7 @@ export async function getCertificateTemplateDetail(
       feedbacks: [],
       feedbackStats: emptyStats,
       feedbackSchemaReady: false,
+      registeredAccounts: [],
     };
   }
 
@@ -321,6 +471,7 @@ export async function getCertificateTemplateDetail(
       feedbacks: [],
       feedbackStats: emptyStats,
       feedbackSchemaReady: true,
+      registeredAccounts: [],
     };
   }
 
@@ -335,7 +486,10 @@ export async function getCertificateTemplateDetail(
       : DEFAULT_CERTIFICATE_SIGNERS,
     layout_config: (tplRes.data.layout_config || {}) as CertificateLayoutConfig,
   };
-  const certificates = attachDigitalSeals((certsRes.data || []) as CertificateRecord[]);
+  const certificates = await hydrateCertificateLinkedAccounts(
+    service,
+    attachDigitalSeals((certsRes.data || []) as CertificateRecord[])
+  );
 
   const agendasData = (agendasRes.data || []) as Array<
     Pick<AgendaKegiatan, "id" | "title" | "type" | "date" | "location" | "form_schema">
@@ -452,6 +606,7 @@ export async function getCertificateTemplateDetail(
     feedbacks,
     feedbackStats,
     feedbackSchemaReady,
+    registeredAccounts,
   };
 }
 
@@ -475,7 +630,12 @@ export interface SaveCertificateTemplateInput {
 
 export async function saveCertificateTemplate(
   input: SaveCertificateTemplateInput
-): Promise<{ ok: boolean; id?: string; error?: string }> {
+): Promise<{
+  ok: boolean;
+  id?: string;
+  template?: CertificateTemplate;
+  error?: string;
+}> {
   try {
     const { user } = await requireAdmin();
     const service = getServiceRoleClient();
@@ -559,10 +719,12 @@ export async function saveCertificateTemplate(
         .eq("id", input.id)
         .maybeSingle();
 
-      let { error } = await service
+      let { data: savedTplRow, error } = await service
         .from("certificate_templates")
         .update(payload)
-        .eq("id", input.id);
+        .eq("id", input.id)
+        .select("*")
+        .single();
 
       if (error && isMissingFeedbackSchemaError(error)) {
         const { require_feedback: _omit, ...fallbackPayload } = payload;
@@ -570,17 +732,23 @@ export async function saveCertificateTemplate(
         const retry = await service
           .from("certificate_templates")
           .update(fallbackPayload)
-          .eq("id", input.id);
+          .eq("id", input.id)
+          .select("*")
+          .single();
+        savedTplRow = retry.data;
         error = retry.error;
       }
 
-      if (error) {
-        return { ok: false, error: error.message };
+      if (error || !savedTplRow) {
+        return {
+          ok: false,
+          error: error?.message || "Gagal memperbarui template sertifikat.",
+        };
       }
 
-      // Sinkronkan render_snapshot & metadata acara pada sertifikat terhubung
+      // Sinkronkan render_snapshot & metadata acara pada seluruh sertifikat terhubung (termasuk Draft)
       const snapshot = buildTemplateSnapshot(payload);
-      await service
+      const { error: syncCertErr } = await service
         .from("certificates")
         .update({
           agenda_id: payload.agenda_id,
@@ -589,6 +757,13 @@ export async function saveCertificateTemplate(
           render_snapshot: snapshot,
         })
         .eq("template_id", input.id);
+
+      if (syncCertErr) {
+        return {
+          ok: false,
+          error: `Desain tersimpan, namun gagal menyinkronkan ke sertifikat terbit: ${syncCertErr.message}`,
+        };
+      }
 
       if (prevTpl) {
         const nextAssetSet = new Set<string>(
@@ -610,7 +785,17 @@ export async function saveCertificateTemplate(
       }
 
       revalidateCertificatePaths(input.id);
-      return { ok: true, id: input.id };
+      return {
+        ok: true,
+        id: input.id,
+        template: {
+          ...(savedTplRow as CertificateTemplate),
+          signers: Array.isArray(savedTplRow.signers)
+            ? (savedTplRow.signers as CertificateSigner[])
+            : cleanSigners,
+          layout_config: (savedTplRow.layout_config || payload.layout_config) as CertificateLayoutConfig,
+        },
+      };
     }
 
     let { data: inserted, error } = await service
@@ -729,12 +914,9 @@ export interface IssueRecipientPayload {
   issued_date_label?: string | null;
 }
 
-const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 function normalizeEmailForLookup(raw?: string | null): string | null {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim().toLowerCase();
-  return SIMPLE_EMAIL_REGEX.test(trimmed) ? trimmed : null;
+  const norm = normalizeCertificateRecipientEmail(raw);
+  return norm.ok ? norm.email : null;
 }
 
 function buildActiveIssueKey(appId: string, recipientName: string, roleTitle: string): string {
@@ -744,9 +926,11 @@ function buildActiveIssueKey(appId: string, recipientName: string, roleTitle: st
 export async function issueCertificatesBatch({
   templateId,
   recipients,
+  initialStatus = "issued",
 }: {
   templateId: string;
   recipients: IssueRecipientPayload[];
+  initialStatus?: "draft" | "issued";
 }): Promise<{
   ok: boolean;
   insertedCount: number;
@@ -835,6 +1019,21 @@ export async function issueCertificatesBatch({
       });
     }
 
+    // Validasi awal email eksplisit sebelum memproses batch
+    for (const r of recipients) {
+      if (r.recipient_email !== undefined && r.recipient_email !== null && r.recipient_email !== "") {
+        const emailCheck = normalizeCertificateRecipientEmail(r.recipient_email);
+        if (!emailCheck.ok) {
+          return {
+            ok: false,
+            insertedCount: 0,
+            skippedCount: 0,
+            error: `Email untuk "${sanitizeCertificateText(r.recipient_name, 80) || "Penerima"}": ${emailCheck.error}`,
+          };
+        }
+      }
+    }
+
     // Lookup email -> user_id di profiles untuk menautkan sertifikat manual/CSV maupun pendaftar tim/guest ke akun mahasiswa
     const lookupEmailsSet = new Set<string>();
     for (const r of recipients) {
@@ -843,18 +1042,12 @@ export async function issueCertificatesBatch({
     }
     for (const appRow of appRecordMap.values()) {
       const em = normalizeEmailForLookup(appRow.applicant_email);
-      if (em && !appRow.user_id) lookupEmailsSet.add(em);
+      if (em) lookupEmailsSet.add(em);
     }
+    const emailToUserMap = await lookupProfilesByEmails(service, Array.from(lookupEmailsSet));
     const emailToUserId = new Map<string, string>();
-    if (lookupEmailsSet.size > 0) {
-      const { data: matchedProfiles } = await service
-        .from("profiles")
-        .select("id, email")
-        .in("email", Array.from(lookupEmailsSet));
-      for (const p of (matchedProfiles || []) as Array<{ id: string; email?: string | null }>) {
-        const em = normalizeEmailForLookup(p.email);
-        if (em && p.id) emailToUserId.set(em, p.id);
-      }
+    for (const [em, prof] of emailToUserMap.entries()) {
+      emailToUserId.set(em, prof.id);
     }
 
     // Cek angka seri global untuk prefix yang sama agar antar-template ber-prefix sama tidak tabrakan nomor
@@ -876,11 +1069,16 @@ export async function issueCertificatesBatch({
       }
     }
 
-    // Deduplikasi aktif pada template ini saja berdasar (application_id, nama, peran) dengan status "issued"
+    // Deduplikasi aktif pada template ini berdasar (application_id, nama, peran) dengan status "issued" atau "draft"
+    const targetStatus: CertificateStatus =
+      initialStatus === "draft" ? "draft" : "issued";
     const existingActiveKeys = new Set<string>();
     for (const cert of existingCerts || []) {
       const row = cert as any;
-      if (row.status === "issued" && typeof row.application_id === "string") {
+      if (
+        (row.status === "issued" || row.status === "draft") &&
+        typeof row.application_id === "string"
+      ) {
         existingActiveKeys.add(
           buildActiveIssueKey(
             row.application_id,
@@ -964,14 +1162,12 @@ export async function issueCertificatesBatch({
 
       const recipientEmailNorm = normalizeEmailForLookup(r.recipient_email);
       const appEmailNorm = normalizeEmailForLookup(appRow?.applicant_email);
-      // Saat berasal dari pendaftaran agenda (rawAppId), otoritas user_id tetap ditentukan server dari appRow / email anggota tim
+      const effectiveRecipientEmail = recipientEmailNorm || appEmailNorm || null;
+      // Jika dari pendaftaran agenda dan admin menargetkan email anggota tim berbeda, JANGAN jatuh ke user_id ketua tim
       const resolvedUserId: string | null = rawAppId
-        ? (recipientEmailNorm && recipientEmailNorm !== appEmailNorm
-            ? emailToUserId.get(recipientEmailNorm) || null
-            : null) ||
-          appRow?.user_id ||
-          (appEmailNorm ? emailToUserId.get(appEmailNorm) || null : null) ||
-          null
+        ? recipientEmailNorm && recipientEmailNorm !== appEmailNorm
+          ? emailToUserId.get(recipientEmailNorm) || null
+          : appRow?.user_id || (appEmailNorm ? emailToUserId.get(appEmailNorm) || null : null) || null
         : (recipientEmailNorm ? emailToUserId.get(recipientEmailNorm) || null : null) ||
           (r.user_id && UUID_REGEX.test(r.user_id) ? r.user_id : null) ||
           null;
@@ -1025,6 +1221,7 @@ export async function issueCertificatesBatch({
         agenda_id: tpl.agenda_id || null,
         application_id: appId,
         user_id: resolvedUserId,
+        recipient_email: effectiveRecipientEmail,
         recipient_name: cleanName,
         role_title: cleanRole,
         activity_title: tpl.title,
@@ -1039,7 +1236,7 @@ export async function issueCertificatesBatch({
           allowPdf: true,
         }),
         render_snapshot: snapshot,
-        status: "issued",
+        status: targetStatus,
         created_by: user.id,
       });
     }
@@ -1121,7 +1318,16 @@ export async function issueCertificatesBatch({
       }
     }
 
-    const { error: insertErr } = await service.from("certificates").insert(rowsToInsert);
+    let { error: insertErr } = await service.from("certificates").insert(rowsToInsert);
+    if (insertErr && isMissingRecipientEmailColumnError(insertErr)) {
+      const fallbackRows = rowsToInsert.map((row) => {
+        const { recipient_email: _omit, ...rest } = row;
+        void _omit;
+        return rest;
+      });
+      const retryRes = await service.from("certificates").insert(fallbackRows);
+      insertErr = retryRes.error;
+    }
     if (insertErr) {
       const errMsg = (insertErr.message || "").toLowerCase();
       if (insertErr.code === "23505" && errMsg.includes("application_id")) {
@@ -1139,6 +1345,15 @@ export async function issueCertificatesBatch({
           insertedCount: 0,
           skippedCount,
           error: "Terdapat nomor sertifikat yang sudah terdaftar. Silakan coba lagi atau gunakan awalan nomor yang berbeda.",
+        };
+      }
+      if (insertErr.code === "23514" && errMsg.includes("status")) {
+        return {
+          ok: false,
+          insertedCount: 0,
+          skippedCount,
+          error:
+            "Database belum mengaktifkan status 'draft'. Jalankan file SQL 20261217160000_certificates_draft_status.sql di Supabase SQL Editor terlebih dahulu.",
         };
       }
       return {
@@ -1171,11 +1386,16 @@ export async function updateCertificateRecord(
     recipient_name: string;
     role_title: string;
     certificate_number: string;
+    recipient_email?: string | null;
     issued_date_label?: string | null;
     description_override?: string | null;
     custom_file_url?: string | null;
   }
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{
+  ok: boolean;
+  linkedImmediately?: boolean;
+  error?: string;
+}> {
   try {
     await requireAdmin();
     if (!UUID_REGEX.test(certId)) {
@@ -1198,7 +1418,35 @@ export async function updateCertificateRecord(
       };
     }
 
+    let emailUpdate:
+      | { provided: false }
+      | { provided: true; email: string | null; matchedUserId: string | null } = {
+      provided: false,
+    };
     const service = getServiceRoleClient();
+
+    if (patch.recipient_email !== undefined) {
+      const emailNorm = normalizeCertificateRecipientEmail(patch.recipient_email);
+      if (!emailNorm.ok) {
+        return { ok: false, error: emailNorm.error };
+      }
+      if (emailNorm.email) {
+        const profiles = await lookupProfilesByEmails(service, [emailNorm.email]);
+        const matched = profiles.get(emailNorm.email);
+        emailUpdate = {
+          provided: true,
+          email: emailNorm.email,
+          matchedUserId: matched?.id || null,
+        };
+      } else {
+        emailUpdate = {
+          provided: true,
+          email: null,
+          matchedUserId: null,
+        };
+      }
+    }
+
     const { data: existingCert } = await service
       .from("certificates")
       .select("custom_file_url")
@@ -1222,12 +1470,30 @@ export async function updateCertificateRecord(
       custom_file_url: nextCustomFileUrl,
     };
 
-    const { data: updated, error } = await service
+    if (emailUpdate.provided) {
+      updatePayload.recipient_email = emailUpdate.email;
+      updatePayload.user_id = emailUpdate.matchedUserId;
+    }
+
+    let { data: updated, error } = await service
       .from("certificates")
       .update(updatePayload)
       .eq("id", certId)
       .select("template_id")
       .single();
+
+    if (error && isMissingRecipientEmailColumnError(error)) {
+      const { recipient_email: _omit, ...fallbackPayload } = updatePayload;
+      void _omit;
+      const retry = await service
+        .from("certificates")
+        .update(fallbackPayload)
+        .eq("id", certId)
+        .select("template_id")
+        .single();
+      updated = retry.data;
+      error = retry.error;
+    }
 
     if (error) return { ok: false, error: error.message };
 
@@ -1239,38 +1505,225 @@ export async function updateCertificateRecord(
     }
 
     revalidateCertificatePaths(updated?.template_id);
-    return { ok: true };
+    return {
+      ok: true,
+      linkedImmediately: emailUpdate.provided ? Boolean(emailUpdate.matchedUserId) : undefined,
+    };
   } catch (err: any) {
     return { ok: false, error: err?.message || "Gagal memperbarui sertifikat." };
   }
 }
 
-export async function setCertificateStatus(
-  certId: string,
-  status: CertificateStatus,
-  reason?: string | null
+export async function unlinkCertificateFromUser(
+  certId: string
 ): Promise<{ ok: boolean; error?: string }> {
   try {
     await requireAdmin();
     if (!UUID_REGEX.test(certId)) {
       return { ok: false, error: "ID sertifikat tidak valid." };
     }
-    if (status !== "issued" && status !== "revoked") {
+    const service = getServiceRoleClient();
+    let { data: updated, error } = await service
+      .from("certificates")
+      .update({ user_id: null, recipient_email: null })
+      .eq("id", certId)
+      .select("template_id")
+      .single();
+
+    if (error && isMissingRecipientEmailColumnError(error)) {
+      const retry = await service
+        .from("certificates")
+        .update({ user_id: null })
+        .eq("id", certId)
+        .select("template_id")
+        .single();
+      updated = retry.data;
+      error = retry.error;
+    }
+
+    if (error) return { ok: false, error: error.message };
+
+    revalidateCertificatePaths(updated?.template_id);
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "Gagal mencabut sertifikat dari akun user." };
+  }
+}
+
+export async function linkCertificateToUserEmail(
+  certId: string,
+  email: string
+): Promise<{
+  ok: boolean;
+  linkedImmediately?: boolean;
+  linkedUserName?: string | null;
+  linkedUserEmail?: string | null;
+  recipientEmail?: string;
+  error?: string;
+}> {
+  try {
+    await requireAdmin();
+    if (!UUID_REGEX.test(certId)) {
+      return { ok: false, error: "ID sertifikat tidak valid." };
+    }
+    const emailNorm = normalizeCertificateRecipientEmail(email);
+    if (!emailNorm.ok || !emailNorm.email) {
+      return {
+        ok: false,
+        error: emailNorm.ok ? "Masukkan alamat email tujuan yang valid." : emailNorm.error,
+      };
+    }
+
+    const service = getServiceRoleClient();
+    const profiles = await lookupProfilesByEmails(service, [emailNorm.email]);
+    const matched = profiles.get(emailNorm.email) || null;
+
+    const payload: Record<string, unknown> = {
+      user_id: matched?.id || null,
+      recipient_email: emailNorm.email,
+    };
+
+    let { data: updated, error } = await service
+      .from("certificates")
+      .update(payload)
+      .eq("id", certId)
+      .select("template_id")
+      .single();
+
+    if (error && isMissingRecipientEmailColumnError(error)) {
+      if (!matched) {
+        return {
+          ok: false,
+          error:
+            "Email ini belum pernah login ke website dan kolom recipient_email belum aktif di database. Jalankan file SQL 20261218100000_certificates_recipient_email_and_user_link.sql terlebih dahulu agar email dapat disimpan.",
+        };
+      }
+      const retry = await service
+        .from("certificates")
+        .update({ user_id: matched.id })
+        .eq("id", certId)
+        .select("template_id")
+        .single();
+      updated = retry.data;
+      error = retry.error;
+    }
+
+    if (error) return { ok: false, error: error.message };
+
+    revalidateCertificatePaths(updated?.template_id);
+    return {
+      ok: true,
+      linkedImmediately: Boolean(matched),
+      linkedUserName: matched?.full_name || null,
+      linkedUserEmail: matched?.email || null,
+      recipientEmail: emailNorm.email,
+    };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "Gagal menautkan sertifikat ke akun user." };
+  }
+}
+
+export async function publishDraftCertificates(
+  certIds: string[]
+): Promise<{ ok: boolean; publishedCount: number; error?: string }> {
+  try {
+    await requireAdmin();
+    const validIds = Array.from(
+      new Set(
+        (certIds || []).filter((id) => typeof id === "string" && UUID_REGEX.test(id))
+      )
+    ).slice(0, MAX_BATCH_RECIPIENTS);
+
+    if (validIds.length === 0) {
+      return { ok: false, publishedCount: 0, error: "Pilih minimal 1 draft sertifikat." };
+    }
+
+    const service = getServiceRoleClient();
+    const nowIso = new Date().toISOString();
+    const { data: updatedRows, error } = await service
+      .from("certificates")
+      .update({
+        status: "issued",
+        issued_at: nowIso,
+        revoked_reason: null,
+        revoked_at: null,
+      })
+      .in("id", validIds)
+      .eq("status", "draft")
+      .select("id, template_id");
+
+    if (error) return { ok: false, publishedCount: 0, error: error.message };
+
+    const rows = (updatedRows || []) as Array<{ id: string; template_id?: string | null }>;
+    const touchedTemplates = Array.from(
+      new Set(rows.map((r) => r.template_id).filter((t): t is string => Boolean(t)))
+    );
+    for (const tplId of touchedTemplates) {
+      revalidateCertificatePaths(tplId);
+    }
+    if (touchedTemplates.length === 0) {
+      revalidateCertificatePaths();
+    }
+
+    return { ok: true, publishedCount: rows.length };
+  } catch (err: any) {
+    return {
+      ok: false,
+      publishedCount: 0,
+      error: err?.message || "Gagal mengirim draft sertifikat ke pendaftar.",
+    };
+  }
+}
+
+export async function setCertificateStatus(
+  certId: string,
+  status: CertificateStatus,
+  reason?: string | null,
+  options?: { unlinkFromUser?: boolean }
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await requireAdmin();
+    if (!UUID_REGEX.test(certId)) {
+      return { ok: false, error: "ID sertifikat tidak valid." };
+    }
+    if (status !== "draft" && status !== "issued" && status !== "revoked") {
       return { ok: false, error: "Status sertifikat tidak valid." };
     }
 
     const service = getServiceRoleClient();
     const cleanReason = reason ? sanitizeCertificateText(reason, 300) : null;
-    const { data: updated, error } = await service
+    const payload: Record<string, unknown> = {
+      status,
+      revoked_reason: status === "revoked" ? cleanReason || "Dicabut oleh admin." : null,
+      revoked_at: status === "revoked" ? new Date().toISOString() : null,
+    };
+    if (status === "issued") {
+      payload.issued_at = new Date().toISOString();
+    }
+    if (status === "revoked" && options?.unlinkFromUser) {
+      payload.user_id = null;
+      payload.recipient_email = null;
+    }
+
+    let { data: updated, error } = await service
       .from("certificates")
-      .update({
-        status,
-        revoked_reason: status === "revoked" ? cleanReason || "Dicabut oleh admin." : null,
-        revoked_at: status === "revoked" ? new Date().toISOString() : null,
-      })
+      .update(payload)
       .eq("id", certId)
       .select("template_id")
       .single();
+
+    if (error && isMissingRecipientEmailColumnError(error)) {
+      const { recipient_email: _omit, ...fallbackPayload } = payload;
+      void _omit;
+      const retry = await service
+        .from("certificates")
+        .update(fallbackPayload)
+        .eq("id", certId)
+        .select("template_id")
+        .single();
+      updated = retry.data;
+      error = retry.error;
+    }
 
     if (error) return { ok: false, error: error.message };
 

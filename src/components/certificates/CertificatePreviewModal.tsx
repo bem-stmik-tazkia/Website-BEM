@@ -52,6 +52,7 @@ export default function CertificatePreviewModal({
   if (!isOpen || !certificate || !renderData) return null;
 
   const isRevoked = certificate.status === "revoked";
+  const isDraft = certificate.status === "draft";
   const safeCustomFileHref = sanitizeCertificateAssetUrl(certificate.custom_file_url, {
     allowPdf: true,
   });
@@ -107,11 +108,17 @@ export default function CertificatePreviewModal({
                 className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-extrabold ${
                   isRevoked
                     ? "bg-rose-100 text-rose-700"
-                    : "bg-emerald-100 text-emerald-700"
+                    : isDraft
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-emerald-100 text-emerald-700"
                 }`}
               >
                 {isRevoked ? <FiAlertTriangle size={12} /> : <FiShield size={12} />}
-                {isRevoked ? "Sertifikat Dicabut" : "E-Sertifikat Resmi"}
+                {isRevoked
+                  ? "Sertifikat Dicabut"
+                  : isDraft
+                    ? "Draft (Belum Dikirim)"
+                    : "E-Sertifikat Resmi"}
               </span>
               <span className="font-mono text-[10px] sm:text-xs font-bold text-primary bg-primary/10 px-2 sm:px-2.5 py-0.5 rounded-full">
                 {certificate.certificate_code}
@@ -235,23 +242,31 @@ export default function CertificatePreviewModal({
         {/* Footer Actions */}
         <div className="p-3.5 sm:px-6 sm:py-4 border-t border-outline-variant/25 bg-surface flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={handleCopyVerifyLink}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant/50 text-[11px] sm:text-xs font-bold text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer"
-            >
-              {copiedCode ? <FiCheck size={14} className="text-emerald-600 shrink-0" /> : <FiCopy size={14} className="shrink-0" />}
-              <span className="truncate">{copiedCode ? "Link Disalin" : "Salin Link QR"}</span>
-            </button>
-            <a
-              href={verifyPathWithSeal}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant/50 text-[11px] sm:text-xs font-bold text-on-surface hover:border-primary hover:text-primary transition-colors"
-            >
-              <FiExternalLink size={14} className="shrink-0" />
-              <span className="truncate">Halaman QR</span>
-            </a>
+            {isDraft ? (
+              <span className="col-span-2 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
+                QR &amp; halaman verifikasi aktif setelah sertifikat dikirim ke pendaftar.
+              </span>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCopyVerifyLink}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant/50 text-[11px] sm:text-xs font-bold text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer"
+                >
+                  {copiedCode ? <FiCheck size={14} className="text-emerald-600 shrink-0" /> : <FiCopy size={14} className="shrink-0" />}
+                  <span className="truncate">{copiedCode ? "Link Disalin" : "Salin Link QR"}</span>
+                </button>
+                <a
+                  href={verifyPathWithSeal}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant/50 text-[11px] sm:text-xs font-bold text-on-surface hover:border-primary hover:text-primary transition-colors"
+                >
+                  <FiExternalLink size={14} className="shrink-0" />
+                  <span className="truncate">Halaman QR</span>
+                </a>
+              </>
+            )}
           </div>
 
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">

@@ -4,20 +4,22 @@ import {
   isRepeaterRowEmpty,
   parseRepeaterValue,
 } from "@/lib/registration-utils";
-import type {
-  CertificateBlockPosition,
-  CertificateCsvRow,
-  CertificateDesignPreset,
-  CertificateDraggableBlockId,
-  CertificateFontFamily,
-  CertificateLanguage,
-  CertificateLayoutConfig,
-  CertificateQrPosition,
-  CertificateRecord,
-  CertificateRenderData,
-  CertificateSigner,
-  CertificateSignerMode,
-  CertificateTemplate,
+import {
+  CERTIFICATE_RECIPIENT_SLOT_IDS,
+  type CertificateBlockPosition,
+  type CertificateCsvRow,
+  type CertificateDesignPreset,
+  type CertificateDraggableBlockId,
+  type CertificateFontFamily,
+  type CertificateLanguage,
+  type CertificateLayoutConfig,
+  type CertificateQrPosition,
+  type CertificateRecipientSlotId,
+  type CertificateRecord,
+  type CertificateRenderData,
+  type CertificateSigner,
+  type CertificateSignerMode,
+  type CertificateTemplate,
 } from "@/types/certificate";
 
 const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -334,12 +336,29 @@ export function sanitizeSignerMode(
 const VALID_DRAGGABLE_BLOCKS: CertificateDraggableBlockId[] = [
   "header",
   "number",
-  "recipient",
+  "intro",
+  ...CERTIFICATE_RECIPIENT_SLOT_IDS,
   "role",
   "activity",
   "qr",
   "signers",
 ];
+
+const RECIPIENT_SLOT_SET = new Set<string>(CERTIFICATE_RECIPIENT_SLOT_IDS);
+
+export function getRecipientSlotBlockId(index: number): CertificateRecipientSlotId {
+  const clamped = Math.max(
+    0,
+    Math.min(CERTIFICATE_RECIPIENT_SLOT_IDS.length - 1, Math.floor(index))
+  );
+  return CERTIFICATE_RECIPIENT_SLOT_IDS[clamped] || "recipient";
+}
+
+export function isRecipientSlotBlockId(
+  id: string | null | undefined
+): id is CertificateRecipientSlotId {
+  return typeof id === "string" && RECIPIENT_SLOT_SET.has(id);
+}
 
 function sanitizeBlockPositions(
   raw: unknown
@@ -376,7 +395,7 @@ function sanitizeBlockPositions(
     if (entry.width !== undefined && entry.width !== null) {
       const nw = Number(entry.width);
       if (Number.isFinite(nw)) {
-        cleanEntry.width = Math.max(320, Math.min(1920, Math.round(nw)));
+        cleanEntry.width = Math.max(220, Math.min(1920, Math.round(nw)));
       }
     }
 
@@ -1206,4 +1225,99 @@ export function stepCertificateZoom(
     if (steps[i] > current + 0.01) return steps[i];
   }
   return steps[steps.length - 1];
+}
+
+const RECIPIENT_EMAIL_REGEX = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
+
+/**
+ * Normalizes and validates an optional recipient account email for certificate linking.
+ */
+export function normalizeCertificateRecipientEmail(
+  raw: unknown
+): { ok: true; email: string | null } | { ok: false; error: string } {
+  if (raw === null || raw === undefined) {
+    return { ok: true, email: null };
+  }
+  if (typeof raw !== "string") {
+    return { ok: false, error: "Format email tujuan tidak valid." };
+  }
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F\s]+/g, "")
+    .trim()
+    .toLowerCase();
+  if (!cleaned) {
+    return { ok: true, email: null };
+  }
+  if (cleaned.length > 320 || !RECIPIENT_EMAIL_REGEX.test(cleaned)) {
+    return {
+      ok: false,
+      error: "Masukkan alamat email yang valid (contoh: nama@student.stmik.tazkia.ac.id).",
+    };
+  }
+  return { ok: true, email: cleaned };
+}
+
+export type CertificateUserLinkState =
+  | "active_user"
+  | "revoked_user"
+  | "draft_linked"
+  | "pending_email"
+  | "unlinked";
+
+export function getCertificateUserLinkState(
+  cert: Pick<CertificateRecord, "status" | "user_id" | "recipient_email">
+): CertificateUserLinkState {
+  if (cert.user_id) {
+    if (cert.status === "draft") return "draft_linked";
+    if (cert.status === "revoked") return "revoked_user";
+    return "active_user";
+  }
+  if (cert.recipient_email && cert.recipient_email.trim() !== "") {
+    return "pending_email";
+  }
+  return "unlinked";
+}
+
+export function computeCertificateAccountStats(
+  certs: Array<Pick<CertificateRecord, "status" | "user_id" | "recipient_email">>
+): {
+  totalDraft: number;
+  totalIssued: number;
+  totalRevoked: number;
+  linkedToAccountCount: number;
+  linkedDraftCount: number;
+  pendingEmailCount: number;
+} {
+  let totalDraft = 0;
+  let totalIssued = 0;
+  let totalRevoked = 0;
+  let linkedToAccountCount = 0;
+  let linkedDraftCount = 0;
+  let pendingEmailCount = 0;
+
+  for (const cert of certs) {
+    if (cert.status === "draft") {
+      totalDraft++;
+      if (cert.user_id) linkedDraftCount++;
+    } else if (cert.status === "revoked") {
+      totalRevoked++;
+      if (cert.user_id) linkedToAccountCount++;
+    } else {
+      totalIssued++;
+      if (cert.user_id) linkedToAccountCount++;
+    }
+
+    if (!cert.user_id && cert.recipient_email && cert.recipient_email.trim() !== "") {
+      pendingEmailCount++;
+    }
+  }
+
+  return {
+    totalDraft,
+    totalIssued,
+    totalRevoked,
+    linkedToAccountCount,
+    linkedDraftCount,
+    pendingEmailCount,
+  };
 }

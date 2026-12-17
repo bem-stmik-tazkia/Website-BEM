@@ -220,7 +220,7 @@ export default function CertificateCanvasPreview({
       deltaDomX * (CERTIFICATE_CANVAS_WIDTH / Math.max(1, state.rectW));
     const signedDelta = state.edge === "right" ? deltaCanvasX : -deltaCanvasX;
     return Math.max(
-      320,
+      220,
       Math.min(
         1920,
         Math.round(state.origRawWidth + (signedDelta * 2) / Math.max(0.55, state.origScale))

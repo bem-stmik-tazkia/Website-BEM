@@ -4,7 +4,7 @@ export type CertificateDesignPreset =
   | "modern-royal"
   | "custom-bg";
 
-export type CertificateStatus = "issued" | "revoked";
+export type CertificateStatus = "draft" | "issued" | "revoked";
 
 export type CertificateSignerMode = "qr-tte" | "image" | "none";
 
@@ -19,10 +19,35 @@ export type CertificateFontFamily =
 
 export type CertificateLanguage = "id" | "en";
 
+export const MAX_CERTIFICATE_NAME_LINES = 16;
+
+export const CERTIFICATE_RECIPIENT_SLOT_IDS = [
+  "recipient",
+  "recipient_1",
+  "recipient_2",
+  "recipient_3",
+  "recipient_4",
+  "recipient_5",
+  "recipient_6",
+  "recipient_7",
+  "recipient_8",
+  "recipient_9",
+  "recipient_10",
+  "recipient_11",
+  "recipient_12",
+  "recipient_13",
+  "recipient_14",
+  "recipient_15",
+] as const;
+
+export type CertificateRecipientSlotId =
+  (typeof CERTIFICATE_RECIPIENT_SLOT_IDS)[number];
+
 export type CertificateDraggableBlockId =
   | "header"
   | "number"
-  | "recipient"
+  | "intro"
+  | CertificateRecipientSlotId
   | "role"
   | "activity"
   | "qr"
@@ -104,6 +129,13 @@ export interface CertificateTemplate {
   updated_at: string;
   certificate_count?: number;
   issued_count?: number;
+  draft_count?: number;
+}
+
+export interface CertificateRegisteredAccountOption {
+  id: string;
+  email: string;
+  full_name: string | null;
 }
 
 export interface CertificateRecord {
@@ -114,6 +146,9 @@ export interface CertificateRecord {
   agenda_id: string | null;
   application_id: string | null;
   user_id: string | null;
+  recipient_email?: string | null;
+  linked_user_name?: string | null;
+  linked_user_email?: string | null;
   recipient_name: string;
   role_title: string;
   activity_title: string;

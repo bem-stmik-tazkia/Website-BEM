@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS public.certificates (
   custom_file_url       TEXT CHECK (custom_file_url IS NULL OR char_length(custom_file_url) <= 1000),
   render_snapshot       JSONB NOT NULL DEFAULT '{}'::jsonb,
   status                TEXT NOT NULL DEFAULT 'issued'
-                        CHECK (status IN ('issued', 'revoked')),
+                        CHECK (status IN ('draft', 'issued', 'revoked')),
   revoked_reason        TEXT CHECK (revoked_reason IS NULL OR char_length(revoked_reason) <= 300),
   revoked_at            TIMESTAMPTZ,
   created_by            UUID REFERENCES auth.users(id) ON DELETE SET NULL,
@@ -146,9 +146,13 @@ BEGIN
     E' \t\r\n'
   );
 
+  IF TG_OP = 'UPDATE' AND OLD.status = 'draft' AND NEW.status = 'issued' THEN
+    NEW.issued_at := now();
+  END IF;
+
   IF NEW.status = 'revoked' AND NEW.revoked_at IS NULL THEN
     NEW.revoked_at := now();
-  ELSIF NEW.status = 'issued' THEN
+  ELSIF NEW.status IN ('draft', 'issued') THEN
     NEW.revoked_at := NULL;
     NEW.revoked_reason := NULL;
   END IF;
@@ -201,7 +205,7 @@ CREATE POLICY "Users view own certificates"
   ON public.certificates
   FOR SELECT
   TO authenticated
-  USING (auth.uid() = user_id);
+  USING (auth.uid() = user_id AND status IN ('issued', 'revoked'));
 
 -- -----------------------------------------------------------------------
 -- 5. RPC Verifikasi Terkunci (HANYA service_role via server rate-limited)
@@ -249,6 +253,7 @@ BEGIN
   INTO v_cert
   FROM public.certificates c
   WHERE upper(c.certificate_code) = v_clean
+    AND c.status IN ('issued', 'revoked')
   LIMIT 1;
 
   IF NOT FOUND THEN

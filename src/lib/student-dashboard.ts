@@ -111,6 +111,31 @@ export async function getStudentDashboardData(): Promise<{
   try {
     const service = getServiceRoleClient();
 
+    // Auto-tautkan sertifikat yang memang disiapkan untuk email akun terverifikasi mahasiswa (tanpa daftar acara)
+    const verifiedUserEmail =
+      user.email &&
+      (Boolean(user.email_confirmed_at) ||
+        Boolean(user.user_metadata?.email_verified))
+        ? user.email.trim().toLowerCase()
+        : null;
+    if (verifiedUserEmail) {
+      const { error: claimErr } = await service
+        .from("certificates")
+        .update({ user_id: user.id })
+        .is("user_id", null)
+        .ilike("recipient_email", verifiedUserEmail);
+      if (claimErr) {
+        const msg = (claimErr.message || "").toLowerCase();
+        if (
+          claimErr.code !== "42703" &&
+          claimErr.code !== "PGRST204" &&
+          !msg.includes("recipient_email")
+        ) {
+          console.warn("[student-dashboard] Pending email claim warning:", claimErr.message);
+        }
+      }
+    }
+
     const [appsRes, articlesRes, certsRes, feedbacksRes] = await Promise.all([
       service
         .from("volunteer_applications")
@@ -127,6 +152,7 @@ export async function getStudentDashboardData(): Promise<{
         .from("certificates")
         .select("*")
         .eq("user_id", user.id)
+        .in("status", ["issued", "revoked"])
         .order("issued_at", { ascending: false }),
       service
         .from("agenda_feedbacks")

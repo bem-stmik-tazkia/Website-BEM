@@ -254,6 +254,20 @@ export default function StudentCertificatesClient({
                     </p>
                   </div>
 
+                  {isRevoked && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-medium flex items-start gap-2">
+                      <FiAlertTriangle size={14} className="shrink-0 mt-0.5 text-rose-600" />
+                      <div className="min-w-0">
+                        <p className="font-bold">Sertifikat berstatus dicabut oleh panitia/admin.</p>
+                        {cert.revoked_reason && (
+                          <p className="text-[11px] text-rose-700 mt-0.5 break-words">
+                            Alasan: {cert.revoked_reason}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="space-y-1.5 text-xs text-on-surface-variant bg-surface-variant/15 rounded-2xl p-3 border border-outline-variant/20">
                     <div className="flex items-start gap-1.5">
                       <FiUser size={12} className="shrink-0 mt-0.5 text-primary" />
@@ -323,12 +337,19 @@ export default function StudentCertificatesClient({
                       }
                     }}
                     className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-bold shadow-xs transition-colors cursor-pointer ${
-                      !isRevoked && !feedbackUnlocked
-                        ? "bg-amber-600 hover:bg-amber-700"
-                        : "bg-primary hover:bg-primary/90"
+                      isRevoked
+                        ? "bg-rose-600 hover:bg-rose-700"
+                        : !feedbackUnlocked
+                          ? "bg-amber-600 hover:bg-amber-700"
+                          : "bg-primary hover:bg-primary/90"
                     }`}
                   >
-                    {!isRevoked && !feedbackUnlocked ? (
+                    {isRevoked ? (
+                      <>
+                        <FiAlertTriangle size={14} />
+                        <span>Detail Pencabutan</span>
+                      </>
+                    ) : !feedbackUnlocked ? (
                       <>
                         <FiMessageSquare size={14} />
                         <span>{tFb("unlockCertBtn")}</span>

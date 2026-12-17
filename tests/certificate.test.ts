@@ -4,14 +4,19 @@ import {
   buildTemplateSnapshot,
   certificateRecordToRenderData,
   clampCertificateLayoutConfig,
+  computeCertificateAccountStats,
   extractApplicantDetailForCertificate,
   extractApplicantInfoForCertificate,
   extractSequenceFromCertificateNumber,
   formatCertificateNumber,
   formatRecipientInlineSummary,
   generateCertificateCode,
+  getCertificateUserLinkState,
   getCertificateVerifyUrl,
+  getRecipientSlotBlockId,
+  isRecipientSlotBlockId,
   isValidCertificateCodeFormat,
+  normalizeCertificateRecipientEmail,
   parseCertificateCsvImport,
   resolveCertificateDescription,
   safeDecodeURIComponent,
@@ -447,7 +452,7 @@ test("clampCertificateLayoutConfig validates fontFamily, recipientItalic default
   assert.equal(custom.showActivityMeta, false);
   assert.deepEqual(custom.positions, {
     activity: { x: 1580, y: 1000, width: 980 },
-    header: { width: 320 },
+    header: { width: 220 },
   });
 
   const invalid = clampCertificateLayoutConfig({
@@ -628,4 +633,97 @@ test("formatRecipientInlineSummary collapses multi-line team names neatly and su
   const parsedLong = parseCertificateCsvImport(longSingleRowCsv, "Peserta");
   assert.equal(parsedLong.rows.length, 1);
   assert.ok(parsedLong.rows[0].recipient_name.length > 320);
+});
+
+test("clampCertificateLayoutConfig preserves separated intro block and split multi-name slots", () => {
+  assert.equal(getRecipientSlotBlockId(0), "recipient");
+  assert.equal(getRecipientSlotBlockId(1), "recipient_1");
+  assert.equal(getRecipientSlotBlockId(99), "recipient_15");
+  assert.equal(isRecipientSlotBlockId("recipient"), true);
+  assert.equal(isRecipientSlotBlockId("recipient_4"), true);
+  assert.equal(isRecipientSlotBlockId("intro"), false);
+
+  const clamped = clampCertificateLayoutConfig({
+    positions: {
+      intro: { x: 1240, y: 500, scale: 0.9, width: 900 },
+      recipient: { x: 880, y: 610, scale: 0.8, width: 620 },
+      recipient_1: { x: 1600, y: 610, scale: 0.8, width: 200 },
+    },
+  });
+
+  assert.deepEqual(clamped.positions?.intro, { x: 1240, y: 500, scale: 0.9, width: 900 });
+  assert.deepEqual(clamped.positions?.recipient, { x: 880, y: 610, scale: 0.8, width: 620 });
+  // Width di bawah minimum 220px ter-clamp aman ke 220px
+  assert.deepEqual(clamped.positions?.recipient_1, { x: 1600, y: 610, scale: 0.8, width: 220 });
+});
+
+test("certificateRecordToRenderData keeps draft status intact", () => {
+  const draftRender = certificateRecordToRenderData({
+    id: "cert-draft-1",
+    certificate_code: "TZK-2026-DRAFT12345",
+    certificate_number: "001/SERT/BEM-TAZKIA/XII/2026",
+    template_id: "tpl-1",
+    agenda_id: null,
+    application_id: null,
+    user_id: null,
+    recipient_name: "Abrar Danendra\nMaulana Septian",
+    role_title: "Juara 1",
+    activity_title: "Badmin Dies Natalis 3",
+    activity_date_label: "16 Desember 2026",
+    description_override: null,
+    issued_at: "2026-12-17T09:00:00Z",
+    issued_date_label: "17 Desember 2026",
+    custom_file_url: null,
+    render_snapshot: {},
+    status: "draft",
+    revoked_reason: null,
+    revoked_at: null,
+    digital_seal: null,
+    created_at: "2026-12-17T09:00:00Z",
+    updated_at: "2026-12-17T09:00:00Z",
+  });
+
+  assert.equal(draftRender.status, "draft");
+  assert.equal(draftRender.recipient_name, "Abrar Danendra\nMaulana Septian");
+});
+
+test("normalizeCertificateRecipientEmail validates and normalizes optional emails", () => {
+  assert.deepEqual(normalizeCertificateRecipientEmail(null), { ok: true, email: null });
+  assert.deepEqual(normalizeCertificateRecipientEmail("   "), { ok: true, email: null });
+  assert.deepEqual(
+    normalizeCertificateRecipientEmail("  Ahmad.Fauzan@Student.STMIK.Tazkia.ac.id "),
+    { ok: true, email: "ahmad.fauzan@student.stmik.tazkia.ac.id" }
+  );
+  const invalid = normalizeCertificateRecipientEmail("bukan-email-valid");
+  assert.equal(invalid.ok, false);
+});
+
+test("getCertificateUserLinkState & computeCertificateAccountStats separate user link from validity", () => {
+  const certs = [
+    // Issued & visible on user dashboard
+    { status: "issued" as const, user_id: "u1", recipient_email: "a@student.tazkia.ac.id" },
+    // Issued, revoked from user ONLY -> stays valid on QR, removed from user dashboard
+    { status: "issued" as const, user_id: null, recipient_email: null },
+    // Revoked on QR, STILL linked to user dashboard
+    { status: "revoked" as const, user_id: "u2", recipient_email: "b@student.tazkia.ac.id" },
+    // Draft with user pre-linked
+    { status: "draft" as const, user_id: "u3", recipient_email: "c@student.tazkia.ac.id" },
+    // Issued waiting for recipient's first login (no user_id yet, email saved)
+    { status: "issued" as const, user_id: null, recipient_email: "baru@student.tazkia.ac.id" },
+  ];
+
+  assert.equal(getCertificateUserLinkState(certs[0]), "active_user");
+  assert.equal(getCertificateUserLinkState(certs[1]), "unlinked");
+  assert.equal(getCertificateUserLinkState(certs[2]), "revoked_user");
+  assert.equal(getCertificateUserLinkState(certs[3]), "draft_linked");
+  assert.equal(getCertificateUserLinkState(certs[4]), "pending_email");
+
+  assert.deepEqual(computeCertificateAccountStats(certs), {
+    totalDraft: 1,
+    totalIssued: 3,
+    totalRevoked: 1,
+    linkedToAccountCount: 2, // u1 (issued) + u2 (revoked, masih di user)
+    linkedDraftCount: 1,
+    pendingEmailCount: 1,
+  });
 });
