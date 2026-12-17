@@ -2855,6 +2855,7 @@ export default function TemplateDetailClient({
 
       <CertificateAccountActionModals
         registeredAccounts={registeredAccounts}
+        allCertificates={certificates}
         editingCert={editingCert}
         onCloseEdit={() => setEditingCert(null)}
         linkingCert={linkingCert}

@@ -7,6 +7,7 @@ import {
   FiClock,
   FiLink,
   FiMail,
+  FiRepeat,
   FiSearch,
   FiTrash2,
   FiUpload,
@@ -20,15 +21,18 @@ import type {
   CertificateRegisteredAccountOption,
 } from "@/types/certificate";
 import {
+  findCertificateNumberConflict,
   formatIndonesianLongDate,
   formatRecipientInlineSummary,
   getCertificateUserLinkState,
   normalizeCertificateRecipientEmail,
+  sortCertificatesForNumberSwap,
 } from "@/lib/certificate-utils";
 import {
   deleteCertificateRecord,
   linkCertificateToUserEmail,
   setCertificateStatus,
+  swapCertificateNumbers,
   unlinkCertificateFromUser,
   updateCertificateRecord,
 } from "@/app/(internal)/admin/sertifikat/actions";
@@ -282,6 +286,7 @@ export function CertificateAccountEmailPicker({
 
 export function CertificateAccountActionModals({
   registeredAccounts,
+  allCertificates = [],
   editingCert,
   onCloseEdit,
   linkingCert,
@@ -295,6 +300,7 @@ export function CertificateAccountActionModals({
   onCompleted,
 }: {
   registeredAccounts: CertificateRegisteredAccountOption[];
+  allCertificates?: CertificateRecord[];
   editingCert: CertificateRecord | null;
   onCloseEdit: () => void;
   linkingCert: CertificateRecord | null;
@@ -317,6 +323,7 @@ export function CertificateAccountActionModals({
         <EditCertificateModalInner
           key={editingCert.id}
           cert={editingCert}
+          allCertificates={allCertificates}
           registeredAccounts={registeredAccounts}
           busyAction={busyAction}
           setBusyAction={setBusyAction}
@@ -468,6 +475,7 @@ export function CertificateAccountActionModals({
 
 function EditCertificateModalInner({
   cert,
+  allCertificates,
   registeredAccounts,
   busyAction,
   setBusyAction,
@@ -475,6 +483,7 @@ function EditCertificateModalInner({
   onCompleted,
 }: {
   cert: CertificateRecord;
+  allCertificates: CertificateRecord[];
   registeredAccounts: CertificateRegisteredAccountOption[];
   busyAction: boolean;
   setBusyAction: (v: boolean) => void;
@@ -483,14 +492,13 @@ function EditCertificateModalInner({
 }) {
   const { success, error: showError } = useToast();
   const [editName, setEditName] = useState(cert.recipient_name);
-  const [editEmail, setEditEmail] = useState(
-    cert.linked_user_email || cert.recipient_email || ""
-  );
+  const initialEmail = cert.linked_user_email || cert.recipient_email || "";
+  const [editEmail, setEditEmail] = useState(initialEmail);
   const [editRole, setEditRole] = useState(cert.role_title);
   const [editNumber, setEditNumber] = useState(cert.certificate_number);
-  const [editIssuedDate, setEditIssuedDate] = useState(
-    cert.issued_date_label || formatIndonesianLongDate(cert.issued_at)
-  );
+  const initialIssuedDate =
+    cert.issued_date_label || formatIndonesianLongDate(cert.issued_at);
+  const [editIssuedDate, setEditIssuedDate] = useState(initialIssuedDate);
   const [editDescOverride, setEditDescOverride] = useState(
     cert.description_override || ""
   );
@@ -498,6 +506,68 @@ function EditCertificateModalInner({
     cert.custom_file_url || ""
   );
   const [uploadingEditFile, setUploadingEditFile] = useState(false);
+  const [selectedSwapId, setSelectedSwapId] = useState("");
+
+  const swappableCertificates = useMemo(
+    () =>
+      sortCertificatesForNumberSwap(allCertificates, cert).filter(
+        (c) => c.certificate_number.trim() !== cert.certificate_number.trim()
+      ),
+    [allCertificates, cert]
+  );
+
+  const conflictCert = useMemo(() => {
+    if (editNumber.trim() === cert.certificate_number.trim()) return null;
+    return findCertificateNumberConflict(
+      allCertificates,
+      cert.id,
+      editNumber,
+      cert.template_id
+    );
+  }, [allCertificates, cert.id, cert.certificate_number, cert.template_id, editNumber]);
+
+  const handleSwapWithTarget = async (targetCert: CertificateRecord) => {
+    setBusyAction(true);
+    try {
+      const hasOtherChanges =
+        editName !== cert.recipient_name ||
+        editEmail !== initialEmail ||
+        editRole !== cert.role_title ||
+        editIssuedDate !== initialIssuedDate ||
+        editDescOverride !== (cert.description_override || "") ||
+        editCustomFileUrl !== (cert.custom_file_url || "");
+
+      if (hasOtherChanges) {
+        const updateRes = await updateCertificateRecord(cert.id, {
+          recipient_name: editName,
+          role_title: editRole,
+          certificate_number: cert.certificate_number,
+          recipient_email: editEmail.trim() || null,
+          issued_date_label: editIssuedDate || null,
+          description_override: editDescOverride || null,
+          custom_file_url: editCustomFileUrl || null,
+        });
+        if (!updateRes.ok) {
+          showError(updateRes.error || "Gagal menyimpan perubahan data sertifikat.");
+          return;
+        }
+      }
+
+      const swapRes = await swapCertificateNumbers(cert.id, targetCert.id);
+      if (!swapRes.ok || !swapRes.swapped) {
+        showError(swapRes.error || "Gagal menukar nomor sertifikat.");
+        return;
+      }
+
+      const { aOldNumber, aNewNumber, aName, bName } = swapRes.swapped;
+      success(
+        `Nomor ditukar: ${aName} (${aOldNumber} → ${aNewNumber}) ↔ ${bName} (${aNewNumber} → ${aOldNumber}).`
+      );
+      onCompleted();
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
   const handleUploadCustomFile = async (file: File) => {
     setUploadingEditFile(true);
@@ -607,6 +677,69 @@ function EditCertificateModalInner({
               />
             </div>
           </div>
+
+          {conflictCert && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-[11px] text-amber-950 space-y-2">
+              <p className="leading-snug">
+                Nomor <code className="font-mono font-bold">{conflictCert.certificate_number}</code> sedang dipakai oleh{" "}
+                <strong>
+                  {formatRecipientInlineSummary(conflictCert.recipient_name, { maxNames: 2 })}
+                </strong>{" "}
+                ({conflictCert.certificate_code}).
+              </p>
+              <button
+                type="button"
+                disabled={busyAction || uploadingEditFile}
+                onClick={() => handleSwapWithTarget(conflictCert)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+              >
+                <FiRepeat size={12} />
+                <span>
+                  Tukar Nomor ({cert.certificate_number} ↔ {conflictCert.certificate_number})
+                </span>
+              </button>
+            </div>
+          )}
+
+          {swappableCertificates.length > 0 && (
+            <div className="p-3 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-1.5">
+              <label className="font-bold text-indigo-950 flex items-center gap-1.5">
+                <FiRepeat size={12} className="text-indigo-600" />
+                <span>Atau Tukar Nomor Langsung dengan Sertifikat Lain</span>
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <select
+                  value={selectedSwapId}
+                  onChange={(e) => setSelectedSwapId(e.target.value)}
+                  className="flex-1 min-w-0 bg-background border border-outline-variant/50 rounded-xl px-3 py-2 text-[11px] outline-none focus:border-primary"
+                >
+                  <option value="">-- Pilih penerima untuk ditukar nomornya --</option>
+                  {swappableCertificates.map((other) => (
+                    <option key={other.id} value={other.id}>
+                      {other.certificate_number} —{" "}
+                      {formatRecipientInlineSummary(other.recipient_name, { maxNames: 2 })}
+                      {other.template_id !== cert.template_id ? ` (${other.activity_title})` : ""}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={busyAction || uploadingEditFile || !selectedSwapId}
+                  onClick={() => {
+                    const target = swappableCertificates.find((c) => c.id === selectedSwapId);
+                    if (target) handleSwapWithTarget(target);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  <FiRepeat size={12} />
+                  <span>{busyAction ? "Menukar..." : "Tukar Nomor"}</span>
+                </button>
+              </div>
+              <p className="text-[10px] text-indigo-900/75 leading-snug">
+                Saat ini nomor sertifikat ini: <code className="font-mono font-bold">{cert.certificate_number}</code>. Kedua nomor akan saling bertukar otomatis (segel QR ikut diperbarui).
+              </p>
+            </div>
+          )}
 
           <div className="space-y-1">
             <label className="font-bold text-on-surface">Tanggal Terbit</label>

@@ -1321,3 +1321,52 @@ export function computeCertificateAccountStats(
     pendingEmailCount,
   };
 }
+
+/**
+ * Finds another certificate using the same certificate_number (prefers same template first).
+ */
+export function findCertificateNumberConflict<
+  T extends Pick<CertificateRecord, "id" | "template_id" | "certificate_number">
+>(
+  certificates: T[],
+  targetCertId: string,
+  candidateNumber: string,
+  preferredTemplateId?: string | null
+): T | null {
+  const normCandidate = candidateNumber.trim().toLowerCase();
+  if (!normCandidate) return null;
+
+  let fallbackMatch: T | null = null;
+  for (const cert of certificates) {
+    if (cert.id === targetCertId) continue;
+    if (cert.certificate_number.trim().toLowerCase() !== normCandidate) continue;
+    if (preferredTemplateId && cert.template_id === preferredTemplateId) {
+      return cert;
+    }
+    if (!fallbackMatch) fallbackMatch = cert;
+  }
+  return fallbackMatch;
+}
+
+/**
+ * Orders sibling certificates for swapping numbers: same template first, then natural numeric number order.
+ */
+export function sortCertificatesForNumberSwap<
+  T extends Pick<CertificateRecord, "id" | "template_id" | "certificate_number">
+>(
+  certificates: T[],
+  currentCert: Pick<CertificateRecord, "id" | "template_id">
+): T[] {
+  return certificates
+    .filter((c) => c.id !== currentCert.id)
+    .slice()
+    .sort((a, b) => {
+      const aSameTpl = a.template_id === currentCert.template_id ? 0 : 1;
+      const bSameTpl = b.template_id === currentCert.template_id ? 0 : 1;
+      if (aSameTpl !== bSameTpl) return aSameTpl - bSameTpl;
+      return a.certificate_number.localeCompare(b.certificate_number, "id", {
+        numeric: true,
+        sensitivity: "base",
+      });
+    });
+}

@@ -8,6 +8,7 @@ import {
   extractApplicantDetailForCertificate,
   extractApplicantInfoForCertificate,
   extractSequenceFromCertificateNumber,
+  findCertificateNumberConflict,
   formatCertificateNumber,
   formatRecipientInlineSummary,
   generateCertificateCode,
@@ -23,6 +24,7 @@ import {
   sanitizeCertificateAssetUrl,
   sanitizeCertificateMultilineText,
   sanitizeCertificateText,
+  sortCertificatesForNumberSwap,
   stepCertificateZoom,
   stripWhitePaperFromRgbaPixels,
   toSameOriginStorageUrl,
@@ -726,4 +728,30 @@ test("getCertificateUserLinkState & computeCertificateAccountStats separate user
     linkedDraftCount: 1,
     pendingEmailCount: 1,
   });
+});
+
+test("findCertificateNumberConflict & sortCertificatesForNumberSwap prioritize same template and numeric order", () => {
+  const list = [
+    { id: "c-other", template_id: "tpl-2", certificate_number: "001/SERT/BEM-TAZKIA/XII/2026" },
+    { id: "c-10", template_id: "tpl-1", certificate_number: "010/SERT/BEM-TAZKIA/XII/2026" },
+    { id: "c-1", template_id: "tpl-1", certificate_number: "001/SERT/BEM-TAZKIA/XII/2026" },
+    { id: "c-2", template_id: "tpl-1", certificate_number: "002/SERT/BEM-TAZKIA/XII/2026" },
+  ];
+
+  // Harus memprioritaskan c-1 dari tpl-1 dibanding c-other dari tpl-2, dan mengabaikan dirinya sendiri
+  const hit = findCertificateNumberConflict(
+    list,
+    "c-2",
+    " 001/sert/bem-tazkia/xii/2026 ",
+    "tpl-1"
+  );
+  assert.equal(hit?.id, "c-1");
+  assert.equal(findCertificateNumberConflict(list, "c-1", "001/SERT/BEM-TAZKIA/XII/2026", "tpl-1")?.id, "c-other");
+  assert.equal(findCertificateNumberConflict(list, "c-2", "999/SERT/BEM-TAZKIA/XII/2026", "tpl-1"), null);
+
+  const ordered = sortCertificatesForNumberSwap(list, { id: "c-2", template_id: "tpl-1" });
+  assert.deepEqual(
+    ordered.map((c) => c.id),
+    ["c-1", "c-10", "c-other"]
+  );
 });

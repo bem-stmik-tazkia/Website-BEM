@@ -1599,6 +1599,7 @@ export default function CertificatesAdminClient({
 
       <CertificateAccountActionModals
         registeredAccounts={registeredAccounts}
+        allCertificates={allCertificates}
         editingCert={editingCert}
         onCloseEdit={() => setEditingCert(null)}
         linkingCert={linkingCert}

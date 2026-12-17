@@ -32,6 +32,7 @@ import {
   extractSequenceFromCertificateNumber,
   formatCertificateNumber,
   formatIndonesianLongDate,
+  formatRecipientInlineSummary,
   generateCertificateCode,
   normalizeCertificateRecipientEmail,
   sanitizeCertificateAssetUrl,
@@ -1620,6 +1621,163 @@ export async function linkCertificateToUserEmail(
     };
   } catch (err: any) {
     return { ok: false, error: err?.message || "Gagal menautkan sertifikat ke akun user." };
+  }
+}
+
+export async function swapCertificateNumbers(
+  certIdA: string,
+  certIdB: string
+): Promise<{
+  ok: boolean;
+  swapped?: {
+    aOldNumber: string;
+    aNewNumber: string;
+    aName: string;
+    bOldNumber: string;
+    bNewNumber: string;
+    bName: string;
+  };
+  error?: string;
+}> {
+  try {
+    await requireAdmin();
+    if (!UUID_REGEX.test(certIdA) || !UUID_REGEX.test(certIdB)) {
+      return { ok: false, error: "ID sertifikat yang dipilih tidak valid." };
+    }
+    if (certIdA === certIdB) {
+      return { ok: false, error: "Pilih sertifikat lain yang berbeda untuk ditukar nomornya." };
+    }
+
+    const service = getServiceRoleClient();
+    const { data: rows, error: fetchErr } = await service
+      .from("certificates")
+      .select("id, certificate_number, recipient_name, template_id")
+      .in("id", [certIdA, certIdB]);
+
+    if (fetchErr || !Array.isArray(rows) || rows.length < 2) {
+      return {
+        ok: false,
+        error: fetchErr?.message || "Salah satu sertifikat tidak ditemukan di database.",
+      };
+    }
+
+    const rowA = rows.find((r: { id: string }) => r.id === certIdA) as
+      | {
+          id: string;
+          certificate_number: string;
+          recipient_name: string;
+          template_id?: string | null;
+        }
+      | undefined;
+    const rowB = rows.find((r: { id: string }) => r.id === certIdB) as
+      | {
+          id: string;
+          certificate_number: string;
+          recipient_name: string;
+          template_id?: string | null;
+        }
+      | undefined;
+
+    if (!rowA || !rowB) {
+      return { ok: false, error: "Data kedua sertifikat tidak lengkap." };
+    }
+
+    const numA = sanitizeCertificateText(rowA.certificate_number, 100);
+    const numB = sanitizeCertificateText(rowB.certificate_number, 100);
+    if (!numA || !numB) {
+      return { ok: false, error: "Nomor sertifikat asal atau tujuan tidak valid." };
+    }
+    if (numA === numB) {
+      return {
+        ok: false,
+        error: `Kedua sertifikat sudah memiliki nomor yang sama (${numA}).`,
+      };
+    }
+
+    // Coba update langsung; jika DB punya unique constraint pada certificate_number, pakai temp marker + rollback aman
+    const firstTryA = await service
+      .from("certificates")
+      .update({ certificate_number: numB })
+      .eq("id", certIdA);
+
+    if (firstTryA.error) {
+      if (firstTryA.error.code === "23505") {
+        const tempNum = `__SWAP_${certIdA.slice(0, 8)}_${Date.now().toString(36)}__`.slice(0, 95);
+        const step1 = await service
+          .from("certificates")
+          .update({ certificate_number: tempNum })
+          .eq("id", certIdA);
+        if (step1.error) {
+          return { ok: false, error: step1.error.message };
+        }
+
+        const step2 = await service
+          .from("certificates")
+          .update({ certificate_number: numA })
+          .eq("id", certIdB);
+        if (step2.error) {
+          await service
+            .from("certificates")
+            .update({ certificate_number: numA })
+            .eq("id", certIdA);
+          return { ok: false, error: step2.error.message };
+        }
+
+        const step3 = await service
+          .from("certificates")
+          .update({ certificate_number: numB })
+          .eq("id", certIdA);
+        if (step3.error) {
+          await service
+            .from("certificates")
+            .update({ certificate_number: numB })
+            .eq("id", certIdB);
+          await service
+            .from("certificates")
+            .update({ certificate_number: numA })
+            .eq("id", certIdA);
+          return { ok: false, error: step3.error.message };
+        }
+      } else {
+        return { ok: false, error: firstTryA.error.message };
+      }
+    } else {
+      const secondTryB = await service
+        .from("certificates")
+        .update({ certificate_number: numA })
+        .eq("id", certIdB);
+      if (secondTryB.error) {
+        await service
+          .from("certificates")
+          .update({ certificate_number: numA })
+          .eq("id", certIdA);
+        return { ok: false, error: secondTryB.error.message };
+      }
+    }
+
+    const touchedTpls = Array.from(
+      new Set([rowA.template_id, rowB.template_id].filter((t): t is string => Boolean(t)))
+    );
+    for (const tplId of touchedTpls) {
+      revalidateCertificatePaths(tplId);
+    }
+    if (touchedTpls.length === 0) {
+      revalidateCertificatePaths();
+    }
+
+    return {
+      ok: true,
+      swapped: {
+        aOldNumber: numA,
+        aNewNumber: numB,
+        aName: formatRecipientInlineSummary(rowA.recipient_name, { maxNames: 2 }),
+        bOldNumber: numB,
+        bNewNumber: numA,
+        bName: formatRecipientInlineSummary(rowB.recipient_name, { maxNames: 2 }),
+      },
+    };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || "Gagal menukar nomor sertifikat." };
   }
 }
 
