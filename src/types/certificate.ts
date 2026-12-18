@@ -183,10 +183,12 @@ export interface PublicCertificateVerification {
   issued_city?: string;
   issued_date_label?: string | null;
   issued_at?: string;
+  location?: string | null;
   status?: CertificateStatus;
   revoked_reason?: string | null;
   revoked_at?: string | null;
   signers_summary?: Array<{ name: string; role: string }>;
+  render_snapshot?: CertificateRenderSnapshot;
   seal_fingerprint?: string | null;
   seal_verified?: boolean | null;
   verified_signer?: { index: number; name: string; role: string } | null;

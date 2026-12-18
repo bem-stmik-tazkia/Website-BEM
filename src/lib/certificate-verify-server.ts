@@ -10,6 +10,7 @@ import {
   computeServerCertificateSeal,
   verifyCertificateSealMatch,
 } from "@/lib/certificate-seal";
+import { buildTemplateSnapshot } from "@/lib/certificate-utils";
 import type { PublicCertificateVerification } from "@/types/certificate";
 
 export async function verifyCertificateCode(
@@ -100,6 +101,27 @@ export async function verifyCertificateCode(
       parsed.seal_fingerprint = expectedSeal;
       parsed.seal_verified = sealVerified;
       parsed.verified_signer = verifiedSigner;
+
+      // Fetch sanitized visual-only render_snapshot without leaking recipient PII or drafts
+      const certCode = parsed.certificate_code || clean;
+      const { data: certVisualRow } = await service
+        .from("certificates")
+        .select("render_snapshot")
+        .eq("certificate_code", certCode)
+        .in("status", ["issued", "revoked"])
+        .maybeSingle();
+
+      if (certVisualRow && typeof certVisualRow === "object" && "render_snapshot" in certVisualRow) {
+        const sanitizedSnapshot = buildTemplateSnapshot(
+          (certVisualRow as { render_snapshot?: unknown }).render_snapshot as Parameters<typeof buildTemplateSnapshot>[0]
+        );
+        const { require_feedback: _omitFeedback, ...publicSnapshot } = sanitizedSnapshot;
+        void _omitFeedback;
+        parsed.render_snapshot = publicSnapshot;
+        if (publicSnapshot.location) {
+          parsed.location = publicSnapshot.location;
+        }
+      }
     }
 
     return {

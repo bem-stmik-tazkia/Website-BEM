@@ -543,6 +543,7 @@ export async function renderCertificateToCanvas(
   options?: {
     scale?: number;
     targetCanvas?: HTMLCanvasElement | null;
+    verificationWatermark?: string;
     onLayoutBoxes?: (boxes: CertificateCanvasBlockBox[]) => void;
   }
 ): Promise<HTMLCanvasElement> {
@@ -1636,6 +1637,38 @@ export async function renderCertificateToCanvas(
     ctx.fillStyle = "rgba(190, 18, 60, 0.78)";
     ctx.font = "900 84px 'Segoe UI', Arial, sans-serif";
     ctx.fillText("DICABUT • REVOKED", 0, 2);
+    ctx.restore();
+  }
+
+  const verificationWm = options?.verificationWatermark?.trim();
+  if (verificationWm) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, W, H);
+    ctx.clip();
+
+    ctx.translate(W / 2, H / 2);
+    ctx.rotate(-Math.PI / 7);
+    ctx.font = "700 28px 'Segoe UI', Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    const isRevokedWm = data.status === "revoked";
+    const stepY = 260;
+    const stepX = 880;
+
+    for (let y = -H; y <= H; y += stepY) {
+      const rowShift = Math.round(y / stepY) % 2 === 0 ? 0 : stepX / 2;
+      for (let x = -W; x <= W; x += stepX) {
+        const px = x + rowShift;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+        ctx.fillText(verificationWm, px + 1.5, y + 1.5);
+        ctx.fillStyle = isRevokedWm
+          ? "rgba(190, 18, 60, 0.22)"
+          : "rgba(15, 23, 42, 0.11)";
+        ctx.fillText(verificationWm, px, y);
+      }
+    }
     ctx.restore();
   }
 

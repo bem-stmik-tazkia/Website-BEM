@@ -467,29 +467,36 @@ export default function MaintenanceAndUpdatesWrapper({
             )}
           </AnimatePresence>
 
-          {/* Floating Pill Status Bypass Maintenance / Akses Admin (Hanya pada halaman publik) */}
-          {konamiUnlocked && !pathname?.includes('/dashboard') && !pathname?.includes('/admin') && (
+          {/* Floating Pill Status Bypass Maintenance / Akses Admin (Hanya pada halaman publik & /masuk) */}
+          {konamiUnlocked &&
+            !matchesRoutePrefix(pathname, "dashboard") &&
+            !matchesRoutePrefix(pathname, "admin") &&
+            !isAdminLoginPath(pathname) && (
             <aside
               aria-label={maintenanceMode ? "Status Bypass Maintenance" : "Akses Admin Terbuka"}
-              className="fixed bottom-24 md:bottom-6 left-3 md:left-6 z-[9999] bg-amber-500/95 backdrop-blur-md text-white shadow-2xl border border-amber-300/40 animate-fade-in transition-all max-w-[calc(100vw-1.5rem)] rounded-2xl"
+              className={`fixed left-3 right-3 sm:right-auto md:left-6 z-[9999] bg-amber-500/95 backdrop-blur-md text-white shadow-2xl border border-amber-300/40 animate-fade-in transition-all w-fit max-w-[calc(100vw-1.5rem)] rounded-2xl ${
+                matchesRoutePrefix(pathname, "masuk")
+                  ? "bottom-[max(0.875rem,env(safe-area-inset-bottom,0px))] mx-auto sm:mx-0"
+                  : "bottom-[max(5.75rem,calc(env(safe-area-inset-bottom,0px)+5.25rem))] md:bottom-6"
+              }`}
             >
               {isBannerMinimized ? (
                 <button
                   type="button"
                   onClick={() => setIsBannerMinimized(false)}
-                  className="flex items-center gap-2 px-3 py-1.5 text-xs font-bold cursor-pointer hover:bg-white/10 rounded-2xl"
+                  className="flex items-center gap-2 px-3 py-2 min-h-9 text-xs font-bold cursor-pointer hover:bg-white/10 rounded-2xl"
                   title="Perluas status bypass maintenance"
                 >
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                   <span className="whitespace-nowrap">{maintenanceMode ? "Bypass Aktif" : "Admin Terbuka"}</span>
-                  <FiChevronUp size={14} className="opacity-80" />
+                  <FiChevronUp size={14} className="opacity-80 shrink-0" />
                 </button>
               ) : (
-                <div className="px-3.5 py-2 sm:px-4 sm:py-2.5 flex items-center gap-2.5 sm:gap-3 text-xs md:text-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                    <div>
-                      <p className="font-bold leading-tight whitespace-nowrap">
+                <div className="px-3 py-2 sm:px-4 sm:py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-[11px] sm:text-xs md:text-sm">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-bold leading-tight truncate">
                         {maintenanceMode ? "Bypass Aktif" : "Akses Admin Terbuka"}
                       </p>
                       <p className="text-[11px] text-amber-100 hidden sm:block">
@@ -497,10 +504,10 @@ export default function MaintenanceAndUpdatesWrapper({
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 border-l border-white/20 pl-2">
+                  <div className="flex items-center gap-1 sm:gap-1.5 sm:border-l sm:border-white/20 sm:pl-2">
                     <NativeLink
                       href={bypassAdminPath}
-                      className="px-2.5 py-1 bg-white/20 hover:bg-white/30 rounded-lg text-xs font-bold transition-colors whitespace-nowrap"
+                      className="px-2.5 py-1.5 min-h-8 inline-flex items-center bg-white/20 hover:bg-white/30 rounded-lg text-[11px] sm:text-xs font-bold transition-colors whitespace-nowrap"
                     >
                       Masuk Admin
                     </NativeLink>
@@ -508,7 +515,7 @@ export default function MaintenanceAndUpdatesWrapper({
                       type="button"
                       onClick={handleExitBypass}
                       title={maintenanceMode ? "Kunci kembali dan aktifkan layar maintenance" : "Kunci kembali akses admin"}
-                      className="px-2 py-1 bg-black/20 hover:bg-black/40 rounded-lg text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
+                      className="px-2 py-1.5 min-h-8 inline-flex items-center bg-black/20 hover:bg-black/40 rounded-lg text-[11px] sm:text-xs font-bold transition-colors whitespace-nowrap cursor-pointer"
                     >
                       Kunci
                     </button>
@@ -516,7 +523,7 @@ export default function MaintenanceAndUpdatesWrapper({
                       type="button"
                       onClick={() => setIsBannerMinimized(true)}
                       title="Ciutkan tampilan banner"
-                      className="p-1 hover:bg-white/20 rounded-md text-white/80 hover:text-white transition-colors cursor-pointer"
+                      className="p-1.5 min-w-8 min-h-8 inline-flex items-center justify-center hover:bg-white/20 rounded-md text-white/80 hover:text-white transition-colors cursor-pointer"
                       aria-label="Ciutkan banner"
                     >
                       <FiMinus size={14} />

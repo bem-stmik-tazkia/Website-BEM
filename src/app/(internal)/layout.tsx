@@ -62,18 +62,26 @@ export const viewport: Viewport = {
   colorScheme: "light",
 };
 
+import { cookies } from 'next/headers';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
+import { routing } from '@/i18n/routing';
 
 export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const messages = await getMessages();
+  const cookieStore = await cookies();
+  const cookieLocale = cookieStore.get('NEXT_LOCALE')?.value;
+  const activeLocale =
+    cookieLocale && (routing.locales as readonly string[]).includes(cookieLocale)
+      ? cookieLocale
+      : routing.defaultLocale;
+  const messages = await getMessages({ locale: activeLocale });
 
   return (
-    <html lang="id" className={`light ${plusJakartaSans.variable} ${outfit.variable}`} suppressHydrationWarning>
+    <html lang={activeLocale} className={`light ${plusJakartaSans.variable} ${outfit.variable}`} suppressHydrationWarning>
       <head>
         <meta name="color-scheme" content="light only" />
         <meta name="supported-color-schemes" content="light only" />
@@ -88,7 +96,7 @@ export default async function RootLayout({
           speed={200}
           shadow="0 0 10px #1b4086,0 0 5px #1b4086"
         />
-        <NextIntlClientProvider messages={messages}>
+        <NextIntlClientProvider locale={activeLocale} messages={messages}>
             <ToastProvider>
               <LayoutClientWrapper>{children}</LayoutClientWrapper>
             </ToastProvider>

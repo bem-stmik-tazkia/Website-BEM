@@ -47,6 +47,8 @@ export default function CertificateCanvasPreview({
   data,
   scale = 0.5,
   className = "",
+  bare = false,
+  verificationWatermark,
   interactive = false,
   selectedBlockId = null,
   onSelectBlock,
@@ -57,6 +59,8 @@ export default function CertificateCanvasPreview({
   data: CertificateRenderData;
   scale?: number;
   className?: string;
+  bare?: boolean;
+  verificationWatermark?: string;
   interactive?: boolean;
   selectedBlockId?: CertificateDraggableBlockId | null;
   onSelectBlock?: (id: CertificateDraggableBlockId | null) => void;
@@ -89,6 +93,7 @@ export default function CertificateCanvasPreview({
       }
       renderCertificateToCanvas(data, {
         scale,
+        verificationWatermark,
         targetCanvas: canvasRef.current,
         onLayoutBoxes: (boxes) => {
           if (active) {
@@ -112,7 +117,7 @@ export default function CertificateCanvasPreview({
       active = false;
       clearTimeout(timer);
     };
-  }, [data, scale]);
+  }, [data, scale, verificationWatermark]);
 
   const computeSnappedCoords = (
     state: ActiveDragState,
@@ -290,7 +295,11 @@ export default function CertificateCanvasPreview({
       onClick={() => {
         if (interactive) onSelectBlock?.(null);
       }}
-      className={`relative w-full aspect-[2480/1754] rounded-2xl overflow-hidden bg-slate-100 border border-outline-variant/30 shadow-inner ${className}`}
+      className={`relative w-full aspect-[2480/1754] overflow-hidden bg-slate-100 ${
+        bare
+          ? ""
+          : "rounded-2xl border border-outline-variant/30 shadow-inner"
+      } ${className}`}
     >
       <canvas
         ref={canvasRef}

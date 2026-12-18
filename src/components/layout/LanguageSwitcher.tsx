@@ -128,6 +128,12 @@ export default function LanguageSwitcher({
     setIsOpen(false);
     if (newLocale === locale) return;
 
+    fetch('/api/set-locale', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ locale: newLocale }),
+    }).catch(() => {});
+
     startTransition(() => {
       router.replace(
         { pathname },
