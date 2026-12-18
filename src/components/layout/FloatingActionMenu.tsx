@@ -3,12 +3,13 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { useState, useEffect, useRef } from "react";
 import { SiWhatsapp } from "react-icons/si";
-import { FiX, FiPlus, FiHelpCircle } from "react-icons/fi";
+import { FiX, FiPlus, FiHelpCircle, FiShield } from "react-icons/fi";
 
 import { getAdminWhatsappContact } from "@/actions/public-settings";
 import { useTranslations } from "next-intl";
 import { useRouter, usePathname } from "@/i18n/routing";
 import { matchesRoutePrefix } from "@/lib/admin-path";
+import SafeLottie from "@/components/ui/SafeLottie";
 
 export default function FloatingActionMenu({
   initialWhatsapp,
@@ -72,6 +73,7 @@ export default function FloatingActionMenu({
   const waLink = `https://wa.me/${formattedPhone}`;
 
   const showToolsHub = pathname !== "/tools";
+  const showCertVerify = !pathname.startsWith("/sertifikat");
 
   // Jangan tampilkan Floating Action Menu / Tools di seluruh halaman dashboard (mahasiswa & admin)
   if (matchesRoutePrefix(pathname, "dashboard") || matchesRoutePrefix(pathname, "admin")) {
@@ -103,12 +105,12 @@ export default function FloatingActionMenu({
                 animate="visible"
                 exit="exit"
                 onClick={triggerTour}
-                className="flex items-center gap-3 group"
+                className="flex items-center gap-3 group cursor-pointer"
               >
-                <span className="bg-surface text-on-surface-variant font-bold text-sm px-3 py-1.5 rounded-lg shadow-md border border-outline-variant/30 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-visible:opacity-100 transition-opacity">
+                <span className="bg-surface/95 backdrop-blur-md text-on-surface font-bold text-xs px-3 py-1.5 rounded-xl shadow-md border border-outline-variant/35 group-hover:border-secondary/50 transition-colors whitespace-nowrap">
                   {t("startTour")}
                 </span>
-                <div className="w-12 h-12 bg-surface text-secondary border-2 border-secondary rounded-full flex items-center justify-center shadow-lg hover:scale-110 transition-transform">
+                <div className="w-12 h-12 bg-surface text-secondary border-2 border-secondary rounded-full flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
                   <FiHelpCircle size={22} />
                 </div>
               </motion.button>
@@ -125,15 +127,47 @@ export default function FloatingActionMenu({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => setIsOpen(false)}
-                className="flex items-center gap-3 group"
+                className="flex items-center gap-3 group cursor-pointer"
               >
-                <span className="bg-surface text-on-surface-variant font-bold text-sm px-3 py-1.5 rounded-lg shadow-md border border-outline-variant/30 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-visible:opacity-100 transition-opacity">
+                <span className="bg-surface/95 backdrop-blur-md text-on-surface font-bold text-xs px-3 py-1.5 rounded-xl shadow-md border border-outline-variant/35 group-hover:border-[#25D366]/60 transition-colors whitespace-nowrap">
                   {t("contactAdmin")}
                 </span>
-                <div className="w-12 h-12 bg-[#25D366] text-white rounded-full flex items-center justify-center shadow-lg hover:scale-110 transition-transform">
+                <div className="w-12 h-12 bg-[#25D366] text-white rounded-full flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
                   <SiWhatsapp size={24} />
                 </div>
               </motion.a>
+            )}
+
+            {/* Verify Certificate Quick Action (Animated Lottie Badge) */}
+            {showCertVerify && (
+              <motion.button
+                type="button"
+                variants={itemVariants}
+                initial="hidden"
+                animate="visible"
+                exit="exit"
+                onClick={() => {
+                  setIsOpen(false);
+                  router.push("/sertifikat");
+                }}
+                className="flex items-center gap-3 group cursor-pointer"
+              >
+                <div className="flex items-center gap-1.5 bg-surface/95 backdrop-blur-md text-on-surface font-bold text-xs px-3 py-1.5 rounded-xl shadow-md border border-outline-variant/35 group-hover:border-emerald-500/60 transition-colors whitespace-nowrap">
+                  <span>{t("verifyCertTitle")}</span>
+                  <span className="text-[10px] bg-emerald-500/15 text-emerald-700 px-1.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                    QR
+                  </span>
+                </div>
+                <div className="w-12 h-12 bg-white dark:bg-slate-900 rounded-full flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform border-2 border-emerald-500/80 overflow-hidden p-1">
+                  <SafeLottie
+                    src="/animations/q4hsOhIfN9.lottie"
+                    loop
+                    autoplay
+                    className="w-full h-full pointer-events-none"
+                    fallback={<FiShield size={21} className="text-emerald-600" />}
+                  />
+                </div>
+              </motion.button>
             )}
 
             {/* Tools & Mini Games Hub Option */}
@@ -148,9 +182,9 @@ export default function FloatingActionMenu({
                   setIsOpen(false);
                   router.push("/tools");
                 }}
-                className="flex items-center gap-3 group"
+                className="flex items-center gap-3 group cursor-pointer"
               >
-                <div className="flex items-center gap-1.5 bg-surface text-on-surface-variant font-bold text-sm px-3 py-1.5 rounded-lg shadow-md border border-outline-variant/30 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-visible:opacity-100 transition-opacity whitespace-nowrap">
+                <div className="flex items-center gap-1.5 bg-surface/95 backdrop-blur-md text-on-surface font-bold text-xs px-3 py-1.5 rounded-xl shadow-md border border-outline-variant/35 group-hover:border-primary/50 transition-colors whitespace-nowrap">
                   <span>{t("toolsTitle")}</span>
                   <span className="text-[10px] bg-secondary/15 text-secondary px-1.5 py-0.5 rounded-full font-semibold uppercase tracking-wider">
                     {t("badgeNew")}

@@ -20,6 +20,7 @@ import {
   isValidCertificateCodeFormat,
   normalizeCertificateRecipientEmail,
   parseCertificateCsvImport,
+  parseScannedCertificateQrPayload,
   resolveCertificateDescription,
   safeDecodeURIComponent,
   sanitizeCertificateAssetUrl,
@@ -795,4 +796,30 @@ test("splitRecipientTeamLines separates small team header from large member name
   assert.equal(formatCertificateTeamName("Kaciw"), "Tim Kaciw");
   assert.equal(formatCertificateTeamName("Tim Kaciw"), "Tim Kaciw");
   assert.equal(formatCertificateTeamName("Squad Alpha"), "Squad Alpha");
+});
+
+test("parseScannedCertificateQrPayload safely extracts code, seal sig, and signer while rejecting untrusted URLs", () => {
+  assert.deepEqual(parseScannedCertificateQrPayload(" tzk-2026-54mf3unb8n "), {
+    code: "TZK-2026-54MF3UNB8N",
+    sig: null,
+    signer: null,
+    targetPath: "/sertifikat/TZK-2026-54MF3UNB8N",
+  });
+
+  assert.deepEqual(
+    parseScannedCertificateQrPayload(
+      "https://bem.example.com/en/sertifikat/TZK-2026-54MF3UNB8N?sig=a1b2c3d4e5f6&signer=2"
+    ),
+    {
+      code: "TZK-2026-54MF3UNB8N",
+      sig: "A1B2C3D4E5F6",
+      signer: "2",
+      targetPath: "/sertifikat/TZK-2026-54MF3UNB8N?sig=A1B2C3D4E5F6&signer=2",
+    }
+  );
+
+  // Reject arbitrary external URLs / XSS payloads / non-matching routes
+  assert.equal(parseScannedCertificateQrPayload("https://evil.example.com/login"), null);
+  assert.equal(parseScannedCertificateQrPayload("javascript:alert(1)"), null);
+  assert.equal(parseScannedCertificateQrPayload(""), null);
 });

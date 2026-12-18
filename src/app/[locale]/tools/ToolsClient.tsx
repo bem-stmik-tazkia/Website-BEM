@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "@/i18n/routing";
 import { motion, AnimatePresence } from "framer-motion";
-import { FiArrowRight, FiCheck } from "react-icons/fi";
+import { FiArrowRight, FiCheck, FiShield } from "react-icons/fi";
+import SafeLottie from "@/components/ui/SafeLottie";
 import { buildCharacterSVG, Mood } from "./tic-tac-toe/characterSvg";
 
 interface ToolItem {
@@ -18,7 +19,7 @@ interface ToolItem {
   path: string;
   btnText: string;
   accentColor: string;
-  previewType: "wheel" | "scoreboard" | "tictactoe" | "blocknrun";
+  previewType: "certificate" | "wheel" | "scoreboard" | "tictactoe" | "blocknrun";
 }
 
 export default function ToolsClient() {
@@ -184,6 +185,20 @@ export default function ToolsClient() {
 
   const items: ToolItem[] = [
     {
+      id: "verify-sertifikat",
+      type: "tool",
+      category: "Verifikasi Resmi",
+      title: "Verifikasi E-Sertifikat",
+      badge: "Alat Aktif",
+      badgeColor: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25",
+      desc: "Cek keaslian sertifikat resmi BEM STMIK Tazkia lewat kode unik, pemindaian QR, dan validasi segel digital.",
+      features: ["Cek Kode & QR", "Pratinjau Watermark", "Segel HMAC-SHA256"],
+      path: "/sertifikat",
+      btnText: "Buka Verifikasi Sertifikat",
+      accentColor: "#059669",
+      previewType: "certificate",
+    },
+    {
       id: "acak-nama",
       type: "tool",
       category: "Pengundi & Kelompok",
@@ -341,7 +356,7 @@ export default function ToolsClient() {
                 className="bg-surface border border-outline-variant/30 hover:border-primary/50 dark:hover:border-primary/40 rounded-3xl shadow-sm hover:shadow-xl transition-all group overflow-hidden relative"
               >
                 {/* Whole card is clickable */}
-                <Link href={item.path} className="flex flex-col p-5">
+                <Link href={item.path} className="flex flex-col h-full p-5">
 
                   {/* Glow Backdrop on hover */}
                   <div
@@ -351,6 +366,21 @@ export default function ToolsClient() {
 
                   {/* INTERACTIVE CARD COVER / PREVIEW STAGE */}
                   <div className="w-full h-36 bg-surface-container-low border border-outline-variant/20 rounded-2xl mb-4 p-3 flex flex-col items-center justify-center relative overflow-hidden">
+
+                    {/* 0. Verify Certificate Lottie Animation Preview */}
+                    {item.previewType === "certificate" && (
+                      <div className="flex items-center justify-center w-full h-full">
+                        <div className="w-28 h-28 flex items-center justify-center">
+                          <SafeLottie
+                            src="/animations/q4hsOhIfN9.lottie"
+                            loop
+                            autoplay
+                            className="w-full h-full"
+                            fallback={<FiShield size={36} className="text-emerald-600" />}
+                          />
+                        </div>
+                      </div>
+                    )}
 
                     {/* 1. Wheel Preview — animation only, no labels */}
                     {item.previewType === "wheel" && (

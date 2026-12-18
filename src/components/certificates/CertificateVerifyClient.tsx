@@ -16,6 +16,7 @@ import {
   FiArrowRight,
   FiAward,
   FiCalendar,
+  FiCamera,
   FiCheckCircle,
   FiChevronDown,
   FiHash,
@@ -34,8 +35,12 @@ import type {
   CertificateRecord,
   PublicCertificateVerification,
 } from "@/types/certificate";
-import { certificateRecordToRenderData } from "@/lib/certificate-utils";
+import {
+  certificateRecordToRenderData,
+  type ParsedScannedCertificatePayload,
+} from "@/lib/certificate-utils";
 import CertificateCanvasPreview from "@/components/certificates/CertificateCanvasPreview";
+import CertificateQrScannerDialog from "@/components/certificates/CertificateQrScannerDialog";
 import SafeLottie from "@/components/ui/SafeLottie";
 
 interface CertificateVerifyClientProps {
@@ -61,6 +66,7 @@ export default function CertificateVerifyClient({
   const [codeInput, setCodeInput] = useState(initialCode);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [modalZoom, setModalZoom] = useState<number>(1);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   const lightboxRef = useRef<HTMLDialogElement | null>(null);
   const backdropPointerDownRef = useRef(false);
@@ -102,6 +108,15 @@ export default function CertificateVerifyClient({
       router.push(`/sertifikat/${encodeURIComponent(cleaned)}`);
     },
     [codeInput, router]
+  );
+
+  const handleQrDetected = useCallback(
+    (parsed: ParsedScannedCertificatePayload) => {
+      setCodeInput(parsed.code);
+      setScannerOpen(false);
+      router.push(parsed.targetPath);
+    },
+    [router]
   );
 
   const isFound = Boolean(verification?.found);
@@ -238,11 +253,9 @@ export default function CertificateVerifyClient({
                 onSubmit={handleSubmit}
                 className="mt-7 flex flex-col sm:flex-row gap-2.5 max-w-xl mx-auto"
               >
-                <div className="relative flex-1">
+                <div className="flex-1 flex items-center gap-1.5 rounded-2xl border border-outline-variant/50 bg-surface-variant/25 focus-within:bg-surface focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/25 transition-all px-3">
                   <FiSearch
-                    className={`absolute top-1/2 -translate-y-1/2 text-on-surface-variant ${
-                      isRtl ? "right-4" : "left-4"
-                    }`}
+                    className="text-on-surface-variant shrink-0"
                     size={17}
                   />
                   <input
@@ -250,10 +263,18 @@ export default function CertificateVerifyClient({
                     value={codeInput}
                     onChange={(e) => setCodeInput(e.target.value)}
                     placeholder={t("inputPlaceholder")}
-                    className={`w-full py-3.5 rounded-2xl border border-outline-variant/50 bg-surface-variant/25 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/30 text-sm font-mono font-semibold uppercase tracking-wide transition-all ${
-                      isRtl ? "pr-11 pl-4" : "pl-11 pr-4"
-                    }`}
+                    className="flex-1 min-w-0 py-3.5 bg-transparent focus:outline-none text-sm font-mono font-semibold uppercase tracking-wide"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setScannerOpen(true)}
+                    aria-label={t("scanQrBtn")}
+                    title={t("scanQrBtn")}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold transition-colors cursor-pointer shrink-0"
+                  >
+                    <FiCamera size={15} />
+                    <span className="hidden sm:inline">{t("scanQrBtn")}</span>
+                  </button>
                 </div>
                 <button
                   type="submit"
@@ -276,44 +297,69 @@ export default function CertificateVerifyClient({
             </div>
           </section>
         ) : (
-          /* Minimalist Compact Top Bar + Clean Result Layout */
+          /* Adaptive Header Card (Keeps Lottie + Title Consistently) + Result Layout */
           <div className="space-y-4 sm:space-y-6">
-            {/* Sleek Unboxed Inline Navigation + Pill Search */}
-            <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <Link
-                  href="/"
-                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-on-surface-variant hover:text-primary transition-colors shrink-0 py-1"
-                >
-                  <BackIcon size={15} />
-                  <span>{t("backToHome")}</span>
-                </Link>
+            <header className="bg-surface border border-outline-variant/35 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
+              <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-primary/5 border border-primary/15 p-1 flex items-center justify-center shrink-0">
+                  <SafeLottie
+                    src="/animations/q4hsOhIfN9.lottie"
+                    loop
+                    autoplay
+                    className="w-full h-full"
+                    fallback={<FiShield size={24} className="text-primary" />}
+                  />
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center flex-wrap gap-x-2 gap-y-1 text-[11px]">
+                    <Link
+                      href="/"
+                      className="inline-flex items-center gap-1 font-semibold text-on-surface-variant hover:text-primary transition-colors shrink-0"
+                    >
+                      <BackIcon size={13} />
+                      <span>{t("backToHome")}</span>
+                    </Link>
+                    <span className="text-outline-variant/70" aria-hidden="true">•</span>
+                    <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-primary text-[10px]">
+                      <FiShield size={11} className="shrink-0" />
+                      <span className="truncate">{t("badgeOfficial")}</span>
+                    </span>
+                  </div>
+
+                  <h1 className="font-heading text-base sm:text-xl font-extrabold text-on-surface tracking-tight leading-snug text-balance mt-0.5">
+                    {t("pageTitle")}
+                  </h1>
+                </div>
               </div>
 
               <form
                 onSubmit={handleSubmit}
-                className="flex items-center gap-1.5 w-full sm:w-auto sm:min-w-[360px] bg-surface border border-outline-variant/40 rounded-2xl p-1 shadow-2xs focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15 transition-all"
+                className="flex items-center gap-1.5 w-full lg:w-auto lg:min-w-[360px] bg-surface-variant/25 border border-outline-variant/45 rounded-xl sm:rounded-2xl p-1 ps-3 focus-within:bg-surface focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15 transition-all shrink-0"
               >
-                <div className="relative flex-1 min-w-0">
-                  <FiSearch
-                    className={`absolute top-1/2 -translate-y-1/2 text-on-surface-variant ${
-                      isRtl ? "right-3" : "left-3"
-                    }`}
-                    size={15}
-                  />
-                  <input
-                    type="text"
-                    value={codeInput}
-                    onChange={(e) => setCodeInput(e.target.value)}
-                    placeholder={t("inputPlaceholder")}
-                    className={`w-full py-2 bg-transparent focus:outline-none text-xs sm:text-sm font-mono font-semibold uppercase tracking-wide ${
-                      isRtl ? "pr-9 pl-2" : "pl-9 pr-2"
-                    }`}
-                  />
-                </div>
+                <FiSearch
+                  className="text-on-surface-variant shrink-0"
+                  size={15}
+                />
+                <input
+                  type="text"
+                  value={codeInput}
+                  onChange={(e) => setCodeInput(e.target.value)}
+                  placeholder={t("inputPlaceholder")}
+                  className="flex-1 min-w-0 py-2 bg-transparent focus:outline-none text-xs sm:text-sm font-mono font-semibold uppercase tracking-wide"
+                />
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  aria-label={t("scanQrBtn")}
+                  title={t("scanQrBtn")}
+                  className="p-2 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary transition-colors cursor-pointer shrink-0"
+                >
+                  <FiCamera size={15} />
+                </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 active:scale-[0.99] transition-all cursor-pointer shrink-0"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg sm:rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 active:scale-[0.99] transition-all cursor-pointer shrink-0"
                 >
                   <span>{t("verifyBtn")}</span>
                   <ForwardIcon size={13} />
@@ -353,9 +399,9 @@ export default function CertificateVerifyClient({
                     <FiShieldOff size={26} />
                   </div>
 
-                  <h1 className="font-heading text-xl sm:text-2xl font-extrabold text-on-surface">
+                  <h2 className="font-heading text-xl sm:text-2xl font-extrabold text-on-surface">
                     {t("notFoundTitle")}
-                  </h1>
+                  </h2>
 
                   <p className="text-sm text-on-surface-variant mt-2 max-w-md mx-auto leading-relaxed">
                     {t("notFoundDesc", {
@@ -392,9 +438,9 @@ export default function CertificateVerifyClient({
                     </span>
                   </div>
 
-                  <h1 className="font-heading text-base sm:text-lg font-extrabold text-on-surface mt-3 leading-snug">
+                  <h2 className="font-heading text-base sm:text-lg font-extrabold text-on-surface mt-3 leading-snug">
                     {isRevoked ? t("statusRevoked") : t("statusValid")}
-                  </h1>
+                  </h2>
                   <p className="text-xs text-on-surface-variant mt-1 leading-relaxed text-pretty">
                     {isRevoked ? t("statusRevokedDesc") : t("statusValidDesc")}
                   </p>
@@ -707,6 +753,16 @@ export default function CertificateVerifyClient({
           )}
         </div>
       </dialog>
+
+      {/* Camera & Image QR Code Scanner Dialog */}
+      {scannerOpen && (
+        <CertificateQrScannerDialog
+          isOpen={scannerOpen}
+          isRtl={isRtl}
+          onClose={() => setScannerOpen(false)}
+          onDetected={handleQrDetected}
+        />
+      )}
     </main>
   );
 }

@@ -6,7 +6,7 @@ import NativeLink from "next/link";
 import Image from "next/image";
 import { useTranslations, useLocale } from "next-intl";
 import { usePathname, useRouter } from "@/i18n/routing";
-import { FiHome, FiCalendar, FiBookOpen, FiUser, FiLogOut, FiChevronDown, FiChevronUp, FiChevronRight, FiGrid, FiEdit3, FiSettings, FiAward, FiImage, FiMessageSquare, FiX } from "react-icons/fi";
+import { FiHome, FiCalendar, FiBookOpen, FiUser, FiLogOut, FiChevronDown, FiChevronUp, FiChevronRight, FiGrid, FiEdit3, FiSettings, FiAward, FiImage, FiMessageSquare, FiShield, FiX } from "react-icons/fi";
 import { motion, AnimatePresence } from "framer-motion";
 import { createClient } from "@/utils/supabase/client";
 import AdminNotificationBell from "@/app/(internal)/admin/AdminNotificationBell";
@@ -373,6 +373,7 @@ export default function Navbar({ isLoggedIn: _isLoggedIn }: { isLoggedIn?: boole
       items: [
         { name: t("agenda"), path: "/agenda", desc: t("menuAgendaDesc"), icon: FiCalendar, hasNew: publicNewFlags.agenda },
         { name: t("documentation"), path: "/dokumentasi", desc: t("menuDocDesc"), icon: FiImage, hasNew: false },
+        { name: t("verifyCertificate"), path: "/sertifikat", desc: t("menuCertVerifyDesc"), icon: FiShield, hasNew: false },
       ],
     },
     {

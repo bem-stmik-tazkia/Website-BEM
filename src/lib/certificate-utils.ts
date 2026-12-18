@@ -736,6 +736,74 @@ export function getCertificateVerifyUrl(
   return qs ? `${basePath}?${qs}` : basePath;
 }
 
+export interface ParsedScannedCertificatePayload {
+  code: string;
+  sig: string | null;
+  signer: string | null;
+  targetPath: string;
+}
+
+const SEAL_PARAM_REGEX = /^[A-F0-9]{8,64}$/i;
+const SIGNER_PARAM_REGEX = /^\d{1,2}$/;
+const VERIFY_PATH_REGEX = /(?:^|\/)(?:(?:id|en|ar|fr|ja)\/)?sertifikat\/([^/?#]+)/i;
+
+/**
+ * Safely parses scanned QR payloads (raw code strings, relative paths, or full verification URLs)
+ * and always returns an internal `/sertifikat/...` route so untrusted QRs cannot trigger open redirects.
+ */
+export function parseScannedCertificateQrPayload(
+  rawPayload: string
+): ParsedScannedCertificatePayload | null {
+  if (typeof rawPayload !== "string") return null;
+  const trimmed = rawPayload.trim();
+  if (!trimmed || trimmed.length > 512) return null;
+
+  const directCandidate = trimmed.toUpperCase();
+  if (
+    isValidCertificateCodeFormat(directCandidate) &&
+    !trimmed.includes("/") &&
+    !trimmed.includes(":")
+  ) {
+    return {
+      code: directCandidate,
+      sig: null,
+      signer: null,
+      targetPath: `/sertifikat/${encodeURIComponent(directCandidate)}`,
+    };
+  }
+
+  try {
+    const parsedUrl = new URL(trimmed, "https://local.invalid");
+    const match = VERIFY_PATH_REGEX.exec(parsedUrl.pathname);
+    if (!match?.[1]) return null;
+
+    const cleanCode = safeDecodeURIComponent(match[1]).trim().toUpperCase();
+    if (!isValidCertificateCodeFormat(cleanCode)) return null;
+
+    const rawSig = parsedUrl.searchParams.get("sig")?.trim().toUpperCase() || null;
+    const rawSigner = parsedUrl.searchParams.get("signer")?.trim() || null;
+
+    const sig = rawSig && SEAL_PARAM_REGEX.test(rawSig) ? rawSig : null;
+    const signer = rawSigner && SIGNER_PARAM_REGEX.test(rawSigner) ? rawSigner : null;
+
+    const nextParams = new URLSearchParams();
+    if (sig) nextParams.set("sig", sig);
+    if (signer) nextParams.set("signer", signer);
+    const qs = nextParams.toString();
+
+    return {
+      code: cleanCode,
+      sig,
+      signer,
+      targetPath: qs
+        ? `/sertifikat/${encodeURIComponent(cleanCode)}?${qs}`
+        : `/sertifikat/${encodeURIComponent(cleanCode)}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export interface ExtractedTeamMember {
   name: string;
   email?: string | null;
