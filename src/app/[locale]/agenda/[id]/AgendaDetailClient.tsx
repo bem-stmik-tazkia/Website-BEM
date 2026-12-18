@@ -1533,6 +1533,7 @@ function AgendaDetailClientContent({ agenda: rawAgenda, participantCount }: { ag
           <AgendaFeedbackSection
             agendaId={agenda.id}
             agendaTitle={agenda.title}
+            agendaType={rawAgenda.type}
             isFeedbackOpen={isAgendaFeedbackWindowOpen(rawAgenda)}
             returnPath={`/agenda/${rawAgenda.slug || rawAgenda.id}`}
           />

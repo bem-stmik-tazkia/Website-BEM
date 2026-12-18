@@ -16,11 +16,13 @@ import FeedbackModal from "./FeedbackModal";
 export default function AgendaFeedbackSection({
   agendaId,
   agendaTitle,
+  agendaType,
   isFeedbackOpen,
   returnPath,
 }: {
   agendaId: string;
   agendaTitle: string;
+  agendaType?: string;
   isFeedbackOpen: boolean;
   returnPath: string;
 }) {
@@ -29,6 +31,8 @@ export default function AgendaFeedbackSection({
   const [loading, setLoading] = useState(true);
   const [schemaReady, setSchemaReady] = useState(true);
   const [loggedIn, setLoggedIn] = useState(false);
+  const [canSubmit, setCanSubmit] = useState<boolean | null>(null);
+  const [serverIsVolunteer, setServerIsVolunteer] = useState(false);
   const [stats, setStats] = useState<AgendaFeedbackAggregate>({
     totalCount: 0,
     averageRating: 0,
@@ -51,6 +55,8 @@ export default function AgendaFeedbackSection({
         if (!active || !json) return;
         setSchemaReady(json.schemaReady !== false);
         setLoggedIn(Boolean(json.loggedIn));
+        setCanSubmit(typeof json.canSubmit === "boolean" ? json.canSubmit : null);
+        setServerIsVolunteer(Boolean(json.isVolunteerAgenda));
         if (json.stats) setStats(json.stats);
         setMyFeedback(json.myFeedback || null);
       })
@@ -68,6 +74,7 @@ export default function AgendaFeedbackSection({
 
   if (!schemaReady) return null;
 
+  const isVolunteer = agendaType === "volunteer" || serverIsVolunteer;
   const loginNextHref = `/masuk?next=${encodeURIComponent(returnPath)}`;
 
   return (
@@ -133,20 +140,35 @@ export default function AgendaFeedbackSection({
               <span>{t("lockedOnceBadge")}</span>
             </span>
           </div>
-        ) : !isFeedbackOpen ? (
+        ) : !loggedIn ? (
+          !isFeedbackOpen && !isVolunteer ? (
+            <div className="flex items-center gap-2 text-xs text-on-surface-variant bg-surface-variant/20 border border-outline-variant/25 rounded-2xl px-4 py-3 w-full">
+              <FiLock size={14} className="shrink-0 text-on-surface-variant" />
+              <span>{t("windowClosedNotice")}</span>
+            </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full bg-primary/5 border border-primary/20 rounded-2xl p-3.5 sm:p-4">
+              <p className="text-xs font-medium text-on-surface">
+                {isVolunteer ? t("volunteerLoginPrompt") : t("loginRequiredPrompt")}
+              </p>
+              <Link
+                href={loginNextHref}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 shrink-0"
+              >
+                <FiLogIn size={13} /> {t("loginBtn")}
+              </Link>
+            </div>
+          )
+        ) : loading && canSubmit === null ? (
+          <div className="flex items-center gap-2 text-xs text-on-surface-variant bg-surface-variant/15 border border-outline-variant/20 rounded-2xl px-4 py-3 w-full animate-pulse">
+            <span>{t("sectionTitle")}...</span>
+          </div>
+        ) : canSubmit === false || (!isVolunteer && !isFeedbackOpen && canSubmit === null) ? (
           <div className="flex items-center gap-2 text-xs text-on-surface-variant bg-surface-variant/20 border border-outline-variant/25 rounded-2xl px-4 py-3 w-full">
             <FiLock size={14} className="shrink-0 text-on-surface-variant" />
-            <span>{t("windowClosedNotice")}</span>
-          </div>
-        ) : !loggedIn ? (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full bg-primary/5 border border-primary/20 rounded-2xl p-3.5 sm:p-4">
-            <p className="text-xs font-medium text-on-surface">{t("loginRequiredPrompt")}</p>
-            <Link
-              href={loginNextHref}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-xs font-bold hover:bg-primary/90 shrink-0"
-            >
-              <FiLogIn size={13} /> {t("loginBtn")}
-            </Link>
+            <span>
+              {isVolunteer ? t("volunteerParticipantsOnlyNotice") : t("windowClosedNotice")}
+            </span>
           </div>
         ) : (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full bg-primary/5 border border-primary/20 rounded-2xl p-3.5 sm:p-4">

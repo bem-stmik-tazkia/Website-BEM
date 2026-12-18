@@ -1748,6 +1748,8 @@
     "editFeedbackBtn": "Modifier l'avis",
     "windowClosedNotice": "Le formulaire d'avis public s'ouvre dès que l'événement commence ou est terminé.",
     "loginRequiredPrompt": "Connectez-vous pour noter cet événement et partager vos suggestions.",
+    "volunteerLoginPrompt": "Réservé aux bénévoles et membres du comité acceptés. Connectez-vous pour vérifier votre éligibilité et évaluer.",
+    "volunteerParticipantsOnlyNotice": "L'évaluation de ce programme bénévole est réservée aux bénévoles acceptés ou aux titulaires de son e-certificat.",
     "loginBtn": "Se connecter pour donner un avis",
     "readyToSubmitPrompt": "Vous avez participé ou suivi cet événement ? Donnez votre avis.",
     "giveFeedbackBtn": "Donner un avis",

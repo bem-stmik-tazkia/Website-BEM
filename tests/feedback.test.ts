@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  canSubmitAgendaFeedback,
   computeFeedbackAggregateStats,
   formatFeedbackDisplayName,
   isAgendaFeedbackWindowOpen,
@@ -201,5 +202,69 @@ test("computeFeedbackAggregateStats and formatFeedbackDisplayName protect anonym
   assert.equal(
     formatFeedbackDisplayName({ is_anonymous: false, reviewer_name: "Ahmad Fauzi" }),
     "Ahmad Fauzi"
+  );
+});
+
+test("canSubmitAgendaFeedback restricts volunteer programs to accepted/certified participants while keeping events open", () => {
+  // Volunteer after deadline: non-participant / rejected applicant must be blocked
+  assert.equal(
+    canSubmitAgendaFeedback({
+      agendaType: "volunteer",
+      windowOpen: true,
+      isAcceptedParticipant: false,
+      hasEligibleCertificate: false,
+    }),
+    false
+  );
+
+  // Accepted volunteer can submit feedback regardless of date/deadline window
+  assert.equal(
+    canSubmitAgendaFeedback({
+      agendaType: "volunteer",
+      windowOpen: false,
+      isAcceptedParticipant: true,
+      hasEligibleCertificate: false,
+    }),
+    true
+  );
+
+  // Volunteer manual certificate holder (no application row) is allowed once certificate is issued
+  assert.equal(
+    canSubmitAgendaFeedback({
+      agendaType: "volunteer",
+      windowOpen: true,
+      isAcceptedParticipant: false,
+      hasEligibleCertificate: true,
+    }),
+    true
+  );
+
+  // Lomba & event remain open to any logged-in student (with or without certificate) once window opens
+  assert.equal(
+    canSubmitAgendaFeedback({
+      agendaType: "lomba",
+      windowOpen: true,
+      isAcceptedParticipant: false,
+      hasEligibleCertificate: false,
+    }),
+    true
+  );
+  assert.equal(
+    canSubmitAgendaFeedback({
+      agendaType: "event",
+      windowOpen: true,
+      isAcceptedParticipant: false,
+      hasEligibleCertificate: false,
+    }),
+    true
+  );
+  assert.equal(
+    canSubmitAgendaFeedback({
+      agendaType: "event",
+      windowOpen: false,
+      isAcceptedParticipant: false,
+      hasEligibleCertificate: false,
+    }),
+    false
   );
 });

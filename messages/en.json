@@ -1748,6 +1748,8 @@
     "editFeedbackBtn": "Edit Feedback",
     "windowClosedNotice": "Public feedback opens automatically once the activity is live or has ended.",
     "loginRequiredPrompt": "Sign in to submit your rating, impression, and suggestions for this event.",
+    "volunteerLoginPrompt": "For accepted committee/volunteers. Sign in with your account to check eligibility and submit volunteer feedback.",
+    "volunteerParticipantsOnlyNotice": "Volunteer evaluation is restricted to accepted volunteers/committee members or e-certificate holders for this program.",
     "loginBtn": "Sign In to Give Feedback",
     "readyToSubmitPrompt": "Joined or observed this event? Share your rating and suggestions with the organizers.",
     "giveFeedbackBtn": "Give Feedback",

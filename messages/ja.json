@@ -1748,6 +1748,8 @@
     "editFeedbackBtn": "回答を編集",
     "windowClosedNotice": "一般向けのフィードバックフォームは、イベント開催中または終了後に公開されます。",
     "loginRequiredPrompt": "このイベントへの評価やご提案を送信するにはログインしてください。",
+    "volunteerLoginPrompt": "承認されたボランティア・運営メンバー専用です。ログインして対象確認と評価の送信を行ってください。",
+    "volunteerParticipantsOnlyNotice": "このボランティア評価は、採用・参加確定済みのボランティアまたは本活動の電子証明書保有者のみ回答できます。",
     "loginBtn": "ログインして回答する",
     "readyToSubmitPrompt": "このイベントに参加・見学されましたか？ぜひ評価とご意見をお聞かせください。",
     "giveFeedbackBtn": "フィードバックを送る",

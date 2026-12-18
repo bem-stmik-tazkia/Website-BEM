@@ -1748,6 +1748,8 @@
     "editFeedbackBtn": "Edit Feedback",
     "windowClosedNotice": "Formulir pendapat & saran untuk publik baru dibuka saat kegiatan sedang berlangsung atau setelah selesai.",
     "loginRequiredPrompt": "Masuk dengan akun Anda untuk memberi rating, pendapat, dan saran bagi kegiatan ini.",
+    "volunteerLoginPrompt": "Khusus panitia/volunteer terdaftar. Masuk dengan akun Anda untuk mengecek akses dan mengisi evaluasi volunteer.",
+    "volunteerParticipantsOnlyNotice": "Evaluasi program volunteer hanya dapat diisi oleh panitia atau volunteer berstatus Diterima maupun pemilik e-sertifikat kegiatan ini.",
     "loginBtn": "Masuk untuk Beri Feedback",
     "readyToSubmitPrompt": "Pernah mengikuti atau mengamati acara ini? Berikan penilaian serta saran Anda.",
     "giveFeedbackBtn": "Beri Feedback",

@@ -10,6 +10,7 @@ import {
   getClientIp,
 } from "@/lib/rateLimit";
 import {
+  canSubmitAgendaFeedback,
   computeFeedbackAggregateStats,
   isAgendaFeedbackWindowOpen,
   isMissingFeedbackSchemaError,
@@ -66,10 +67,15 @@ export async function GET(request: NextRequest) {
     const service = getServiceRoleClient();
 
     // 2. Agregasi langsung di PostgreSQL lewat RPC agar ringan di bawah lonjakan trafik
-    const [{ data: rpcData, error: rpcErr }, { data: authData }] =
+    const [{ data: rpcData, error: rpcErr }, { data: authData }, { data: agendaRow }] =
       await Promise.all([
         service.rpc("get_agenda_feedback_summary", { p_agenda_id: agendaId }),
         supabase.auth.getUser(),
+        service
+          .from("agendas")
+          .select("id, type, date, end_date, time_range, deadline, is_published")
+          .eq("id", agendaId)
+          .maybeSingle(),
       ]);
 
     let stats: AgendaFeedbackAggregate;
@@ -123,6 +129,10 @@ export async function GET(request: NextRequest) {
     }
 
     const user = authData?.user || null;
+    const isVolunteerAgenda = agendaRow?.type === "volunteer";
+    const windowOpen = agendaRow
+      ? isAgendaFeedbackWindowOpen(agendaRow as AgendaKegiatan)
+      : false;
     let myFeedback: Pick<
       StudentFeedbackRecord,
       | "id"
@@ -138,17 +148,44 @@ export async function GET(request: NextRequest) {
       | "created_at"
       | "updated_at"
     > | null = null;
+    let canSubmit = false;
     if (user) {
-      const { data: ownRow } = await service
-        .from("agenda_feedbacks")
-        .select(
-          "id, agenda_id, template_id, certificate_id, application_id, user_id, rating, is_anonymous, role_label, source, created_at, updated_at"
-        )
-        .eq("agenda_id", agendaId)
-        .eq("user_id", user.id)
-        .maybeSingle();
+      const [{ data: ownRow }, { data: acceptedApp }, { data: issuedCert }] = await Promise.all([
+        service
+          .from("agenda_feedbacks")
+          .select(
+            "id, agenda_id, template_id, certificate_id, application_id, user_id, rating, is_anonymous, role_label, source, created_at, updated_at"
+          )
+          .eq("agenda_id", agendaId)
+          .eq("user_id", user.id)
+          .maybeSingle(),
+        service
+          .from("volunteer_applications")
+          .select("id")
+          .eq("agenda_id", agendaId)
+          .eq("user_id", user.id)
+          .eq("status", "accepted")
+          .limit(1)
+          .maybeSingle(),
+        service
+          .from("certificates")
+          .select("id")
+          .eq("agenda_id", agendaId)
+          .eq("user_id", user.id)
+          .eq("status", "issued")
+          .limit(1)
+          .maybeSingle(),
+      ]);
       if (ownRow) {
         myFeedback = ownRow as NonNullable<typeof myFeedback>;
+      }
+      if (!myFeedback && agendaRow) {
+        canSubmit = canSubmitAgendaFeedback({
+          agendaType: agendaRow.type,
+          windowOpen,
+          isAcceptedParticipant: Boolean(acceptedApp),
+          hasEligibleCertificate: Boolean(issuedCert),
+        });
       }
     }
 
@@ -158,6 +195,8 @@ export async function GET(request: NextRequest) {
         stats,
         loggedIn: Boolean(user),
         myFeedback,
+        canSubmit,
+        isVolunteerAgenda,
       },
       { headers: withNoStoreHeaders(ipLimit.headers) }
     );
@@ -322,6 +361,12 @@ export async function POST(request: NextRequest) {
           { status: 403, headers: rateLimit.headers }
         );
       }
+      if (cert.status === "draft") {
+        return NextResponse.json(
+          { error: "Sertifikat belum diterbitkan oleh admin." },
+          { status: 403, headers: rateLimit.headers }
+        );
+      }
 
       resolvedCertificateId = cert.id;
       resolvedAgendaId = cert.agenda_id || null;
@@ -384,31 +429,63 @@ export async function POST(request: NextRequest) {
           );
         }
       } else if (!resolvedCertificateId) {
-        // Izinkan jika window acara sudah buka ATAU pengguna berstatus diterima pada kegiatan tsb
+        // Event/lomba/dokumentasi: terbuka saat acara berjalan/selesai (atau peserta diterima / pemilik sertifikat).
+        // Volunteer: khusus panitia/volunteer berstatus diterima atau penerima sertifikat terkait.
         const windowOpen = isAgendaFeedbackWindowOpen(agendaRow as AgendaKegiatan);
-        if (!windowOpen) {
-          const { data: acceptedApp } = await service
-            .from("volunteer_applications")
-            .select("id, item_name")
-            .eq("agenda_id", resolvedAgendaId)
-            .eq("user_id", user.id)
-            .eq("status", "accepted")
-            .limit(1)
-            .maybeSingle();
+        const needParticipantCheck =
+          agendaRow.type === "volunteer" || !windowOpen;
 
-          if (!acceptedApp) {
-            return NextResponse.json(
-              {
-                error:
-                  "Feedback acara baru dibuka ketika kegiatan sedang berlangsung atau setelah acara selesai.",
-              },
-              { status: 403, headers: rateLimit.headers }
-            );
+        let isAcceptedParticipant = false;
+        let hasIssuedCertificate = false;
+
+        if (needParticipantCheck) {
+          const [{ data: acceptedApp }, { data: issuedCert }] = await Promise.all([
+            service
+              .from("volunteer_applications")
+              .select("id, item_name")
+              .eq("agenda_id", resolvedAgendaId)
+              .eq("user_id", user.id)
+              .eq("status", "accepted")
+              .limit(1)
+              .maybeSingle(),
+            service
+              .from("certificates")
+              .select("id")
+              .eq("agenda_id", resolvedAgendaId)
+              .eq("user_id", user.id)
+              .eq("status", "issued")
+              .limit(1)
+              .maybeSingle(),
+          ]);
+
+          isAcceptedParticipant = Boolean(acceptedApp);
+          hasIssuedCertificate = Boolean(issuedCert);
+
+          if (acceptedApp) {
+            if (!resolvedApplicationId) resolvedApplicationId = acceptedApp.id;
+            if (!derivedRoleLabel) {
+              derivedRoleLabel = acceptedApp.item_name?.trim() || "Peserta Diterima";
+            }
           }
-          if (!resolvedApplicationId) resolvedApplicationId = acceptedApp.id;
-          if (!derivedRoleLabel) {
-            derivedRoleLabel = acceptedApp.item_name?.trim() || "Peserta Diterima";
-          }
+        }
+
+        const eligible = canSubmitAgendaFeedback({
+          agendaType: agendaRow.type,
+          windowOpen,
+          isAcceptedParticipant,
+          hasEligibleCertificate: hasIssuedCertificate,
+        });
+
+        if (!eligible) {
+          return NextResponse.json(
+            {
+              error:
+                agendaRow.type === "volunteer"
+                  ? "Evaluasi program volunteer hanya terbuka untuk panitia atau volunteer yang diterima pada kegiatan ini."
+                  : "Feedback acara baru dibuka ketika kegiatan sedang berlangsung atau setelah acara selesai.",
+            },
+            { status: 403, headers: rateLimit.headers }
+          );
         }
       }
     }

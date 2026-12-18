@@ -127,6 +127,28 @@ export function isAgendaFeedbackWindowOpen(
   return phase === "live" || phase === "past";
 }
 
+/**
+ * Volunteer feedback is restricted exclusively to accepted participants or
+ * issued-certificate holders, while events, competitions (lomba), and
+ * documentation remain open to any logged-in student once the window opens.
+ */
+export function canSubmitAgendaFeedback({
+  agendaType,
+  windowOpen,
+  isAcceptedParticipant = false,
+  hasEligibleCertificate = false,
+}: {
+  agendaType?: string | null;
+  windowOpen: boolean;
+  isAcceptedParticipant?: boolean;
+  hasEligibleCertificate?: boolean;
+}): boolean {
+  if (agendaType === "volunteer") {
+    return isAcceptedParticipant || hasEligibleCertificate;
+  }
+  return windowOpen || isAcceptedParticipant || hasEligibleCertificate;
+}
+
 export function isCertificateFeedbackRequired(
   cert: Pick<CertificateRecord, "render_snapshot">,
   liveRequireFeedback?: boolean | null

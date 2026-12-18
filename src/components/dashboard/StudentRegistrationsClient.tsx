@@ -35,6 +35,7 @@ import FeedbackModal, {
   type FeedbackTargetContext,
 } from "@/components/feedback/FeedbackModal";
 import {
+  canSubmitAgendaFeedback,
   findMatchingStudentFeedback,
   isAgendaFeedbackWindowOpen,
   isCertificateFeedbackUnlocked,
@@ -474,10 +475,14 @@ export default function StudentRegistrationsClient({
             });
             const canGiveRegFeedback =
               feedbackSchemaReady &&
-              (isAccepted ||
-                (reg.agenda
+              canSubmitAgendaFeedback({
+                agendaType,
+                windowOpen: reg.agenda
                   ? isAgendaFeedbackWindowOpen({ ...reg.agenda, is_published: true })
-                  : false));
+                  : false,
+                isAcceptedParticipant: isAccepted,
+                hasEligibleCertificate: matchedCertificates.some((mc) => mc.status === "issued"),
+              });
 
             return (
               <div
