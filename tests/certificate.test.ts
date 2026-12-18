@@ -10,6 +10,7 @@ import {
   extractSequenceFromCertificateNumber,
   findCertificateNumberConflict,
   formatCertificateNumber,
+  formatCertificateTeamName,
   formatRecipientInlineSummary,
   generateCertificateCode,
   getCertificateUserLinkState,
@@ -25,6 +26,7 @@ import {
   sanitizeCertificateMultilineText,
   sanitizeCertificateText,
   sortCertificatesForNumberSwap,
+  splitRecipientTeamLines,
   stepCertificateZoom,
   stripWhitePaperFromRgbaPixels,
   toSameOriginStorageUrl,
@@ -427,10 +429,19 @@ test("clampCertificateLayoutConfig validates draggable positions, scale bounds, 
   assert.equal(cfg.roleIntroText, "");
   assert.equal(cfg.showActivityTitle, false);
   assert.deepEqual(cfg.positions, {
-    recipient: { x: 2400, y: 60, scale: 1.75 },
+    recipient: { x: 2400, y: 60, scale: 2.5 },
     role: { scale: 0.4 },
     qr: { x: 1800, y: 1400, scale: 0.8 },
   });
+
+  const teamCfg = clampCertificateLayoutConfig({
+    treatFirstLineAsTeam: true,
+    teamHeaderScale: 4,
+    positions: { recipient: { scale: 2.2 } },
+  });
+  assert.equal(teamCfg.treatFirstLineAsTeam, true);
+  assert.equal(teamCfg.teamHeaderScale, 1.8);
+  assert.equal(teamCfg.positions?.recipient?.scale, 2.2);
 });
 
 test("clampCertificateLayoutConfig validates fontFamily, recipientItalic default, certificateLanguage, showActivityMeta, and width bounds", () => {
@@ -754,4 +765,34 @@ test("findCertificateNumberConflict & sortCertificatesForNumberSwap prioritize s
     ordered.map((c) => c.id),
     ["c-1", "c-10", "c-other"]
   );
+});
+
+test("splitRecipientTeamLines separates small team header from large member names only when multiline", () => {
+  // Nama tim tunggal (1 baris) tetap dianggap nama utama penuh
+  const singleTeam = splitRecipientTeamLines("Tim Futsal Tazkia");
+  assert.equal(singleTeam.teamHeaderLine, null);
+  assert.deepEqual(singleTeam.memberLines, ["Tim Futsal Tazkia"]);
+
+  // Tim + daftar anggota otomatis mendeteksi awalan Tim/Team/Regu/Klub/Squad
+  const teamWithMembers = splitRecipientTeamLines("Tim Kaciw\nNabhan Alwi\nAbdurrahman");
+  assert.equal(teamWithMembers.teamHeaderLine, "Tim Kaciw");
+  assert.deepEqual(teamWithMembers.memberLines, ["Nabhan Alwi", "Abdurrahman"]);
+
+  // 7 anggota tanpa nama tim tidak salah memotong baris pertama menjadi header tim
+  const sevenMembers = splitRecipientTeamLines(
+    "Bagus Ali\nRidwan\nNazril\nMaula\nJusan\nRidho\nWisnu"
+  );
+  assert.equal(sevenMembers.teamHeaderLine, null);
+  assert.equal(sevenMembers.memberLines.length, 7);
+
+  // Flag treatFirstLineAsTeam mendukung nama tim bebas tanpa awalan "Tim "
+  const customPrefixTeam = splitRecipientTeamLines("Garuda FC\nBagus Ali\nRidwan", {
+    treatFirstLineAsTeam: true,
+  });
+  assert.equal(customPrefixTeam.teamHeaderLine, "Garuda FC");
+  assert.deepEqual(customPrefixTeam.memberLines, ["Bagus Ali", "Ridwan"]);
+
+  assert.equal(formatCertificateTeamName("Kaciw"), "Tim Kaciw");
+  assert.equal(formatCertificateTeamName("Tim Kaciw"), "Tim Kaciw");
+  assert.equal(formatCertificateTeamName("Squad Alpha"), "Squad Alpha");
 });

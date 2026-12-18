@@ -13,6 +13,7 @@ import {
   getRecipientSlotBlockId,
   resolveCertificateDescription,
   sanitizeCertificateFilename,
+  splitRecipientTeamLines,
   stripWhitePaperFromRgbaPixels,
   toSameOriginStorageUrl,
 } from "./certificate-utils";
@@ -615,7 +616,12 @@ export async function renderCertificateToCanvas(
   const imageStampPrefix = isEnglish ? "VALID" : "SAH";
 
   const getScale = (id: CertificateDraggableBlockId) =>
-    Math.max(0.4, Math.min(1.75, Number(positions[id]?.scale ?? 1) || 1));
+    Math.max(0.4, Math.min(2.5, Number(positions[id]?.scale ?? 1) || 1));
+
+  const teamHeaderScale = Math.max(
+    0.5,
+    Math.min(1.8, Number(cfg.teamHeaderScale ?? 1) || 1)
+  );
 
   const getCustomWidth = (id: CertificateDraggableBlockId, fallbackW: number) => {
     const w = positions[id]?.width;
@@ -975,7 +981,7 @@ export async function renderCertificateToCanvas(
     const recScale = getScale("recipient");
     const recBoxW = getCustomWidth("recipient", maxContentWidth);
     const availableNameW = Math.max(260, recBoxW - 60);
-    const maxSingleSize = fonts.isCalligraphy ? 116 : 94;
+    const maxSingleSize = fonts.isCalligraphy ? 120 : 98;
     const minSingleSize = fonts.isCalligraphy ? 56 : 42;
     const nameSize = fitTextFontSize(
       ctx,
@@ -1007,14 +1013,38 @@ export async function renderCertificateToCanvas(
 
     pushBlockBox("recipient", "Nama Penerima", recAnchorX, recAnchorY, recW, recH, recScale);
     if (pinnedRecZero?.y === undefined) {
-      curY += recH + 22;
+      curY += Math.round(recH * recScale) + 22;
     }
   } else {
-    const hasTeamHeader = /^(?:tim|team|regu|klub|club|squad|kelompok|grup|group)\b/i.test(
-      nameLines[0]
+    const { teamHeaderLine, memberLines } = splitRecipientTeamLines(
+      nameLines.join("\n"),
+      {
+        treatFirstLineAsTeam: Boolean(cfg.treatFirstLineAsTeam),
+        maxLines: 16,
+      }
     );
-    const teamHeaderLine = hasTeamHeader ? nameLines[0] : null;
-    const memberLines = hasTeamHeader ? nameLines.slice(1) : nameLines;
+
+    const allMultiSlotsPinned = nameLines.every((_, idx) => {
+      const slotPos = positions[getRecipientSlotBlockId(idx)];
+      return slotPos?.x !== undefined && slotPos?.y !== undefined;
+    });
+
+    const fallbackMemberScale = Math.max(
+      0.4,
+      Math.min(
+        2.5,
+        Number(
+          (teamHeaderLine
+            ? positions.recipient_1?.scale ?? positions.recipient?.scale
+            : positions.recipient?.scale) ?? 1
+        ) || 1
+      )
+    );
+    const getEffectiveSlotScale = (slotId: CertificateDraggableBlockId, isTeamSlot: boolean) => {
+      if (isTeamSlot) return teamHeaderScale;
+      if (positions[slotId]?.scale !== undefined) return getScale(slotId);
+      return fallbackMemberScale;
+    };
 
     const gridCenterX = pinnedRecZero?.x ?? centerX;
     const halfMarginW = Math.min(gridCenterX - 100, W - gridCenterX - 100);
@@ -1025,45 +1055,62 @@ export async function renderCertificateToCanvas(
     const availableNameW = Math.max(300, safeAreaW - 60);
     const memberCount = Math.max(1, memberLines.length);
     const colCount = memberCount <= 2 ? 1 : memberCount <= 8 ? 2 : 3;
-    const colGap = colCount === 1 ? 0 : colCount === 2 ? 44 : 32;
+    const colGap = colCount === 1 ? 0 : colCount === 2 ? 48 : 34;
     const defaultColW = Math.max(180, (availableNameW - colGap * (colCount - 1)) / colCount);
     const rowCount = Math.ceil(memberCount / colCount);
-    const isMultiLineName = Boolean(teamHeaderLine) || memberCount > 1;
 
     const maxNameSize =
       colCount === 1
-        ? teamHeaderLine && memberCount === 1
+        ? memberCount === 1
           ? fonts.isCalligraphy
-            ? 82
-            : 68
-          : memberCount + (teamHeaderLine ? 1 : 0) === 2
+            ? 104
+            : 84
+          : memberCount === 2
             ? fonts.isCalligraphy
-              ? 70
-              : 58
+              ? 78
+              : 66
             : fonts.isCalligraphy
-              ? 54
-              : 46
+              ? 62
+              : 52
         : colCount === 2
           ? rowCount <= 2
             ? fonts.isCalligraphy
-              ? 48
-              : 40
+              ? 64
+              : 54
+            : rowCount === 3
+              ? fonts.isCalligraphy
+                ? 54
+                : 46
+              : fonts.isCalligraphy
+                ? 48
+                : 42
+          : rowCount <= 4
+            ? fonts.isCalligraphy
+              ? 40
+              : 35
             : fonts.isCalligraphy
-              ? 36
-              : 30
-          : fonts.isCalligraphy
-            ? 28
-            : 23;
+              ? 35
+              : 30;
 
     const minNameSize =
-      colCount === 1 ? (isMultiLineName ? 20 : 42) : colCount === 2 ? 14 : 12;
+      colCount === 1 ? 24 : colCount === 2 ? 18 : 14;
+
+    const firstMemberScale = getEffectiveSlotScale(
+      getRecipientSlotBlockId(teamHeaderLine ? 1 : 0),
+      false
+    );
+    const widthDivisor = allMultiSlotsPinned ? 1 : Math.max(1, firstMemberScale);
+    const fitColW =
+      colCount === 1
+        ? Math.max(220, availableNameW / widthDivisor)
+        : Math.max(170, defaultColW / widthDivisor);
 
     let baseMemberFontSize = maxNameSize;
     for (const line of memberLines) {
       const fitted = fitTextFontSize(
         ctx,
         line,
-        defaultColW,
+        fitColW,
         (s) => `${fonts.nameWeight} ${s}px ${fonts.name}`,
         baseMemberFontSize,
         minNameSize
@@ -1073,31 +1120,37 @@ export async function renderCertificateToCanvas(
 
     let baseTeamHeaderSize = 0;
     if (teamHeaderLine) {
-      const maxTeamHeader =
-        memberCount === 1
-          ? Math.min(44, Math.max(26, Math.round(baseMemberFontSize * 0.65)))
-          : Math.min(44, Math.max(26, baseMemberFontSize + 10));
+      // Nama tim selalu dibuat lebih kecil & ringkas dibanding nama anggota
+      const maxTeamHeader = Math.min(
+        34,
+        Math.max(19, Math.min(Math.round(baseMemberFontSize * 0.56), baseMemberFontSize - 6))
+      );
       baseTeamHeaderSize = fitTextFontSize(
         ctx,
         teamHeaderLine,
-        availableNameW,
+        Math.max(220, availableNameW / Math.max(1, teamHeaderScale)),
         (s) => `bold ${s}px ${fonts.body}`,
         maxTeamHeader,
-        18
+        16
       );
     }
 
-    const teamRowH = teamHeaderLine ? Math.max(42, Math.round(baseTeamHeaderSize * 1.1) + 22) : 0;
+    const baseTeamRowH = teamHeaderLine
+      ? Math.max(36, Math.round(baseTeamHeaderSize * 1.15) + 18)
+      : 0;
+    const scaledTeamRowH = Math.round(baseTeamRowH * teamHeaderScale);
     const baseMemberSlotH = Math.max(42, Math.round(baseMemberFontSize * 0.92) + 22);
+    const effectiveGridScale = allMultiSlotsPinned ? 1 : fallbackMemberScale;
     const rowAdvance = Math.max(
-      baseMemberSlotH + 8,
-      Math.round(baseMemberFontSize * (colCount >= 2 ? 1.32 : 1.26))
+      Math.round((baseMemberSlotH + 10) * Math.max(0.85, effectiveGridScale)),
+      Math.round(baseMemberFontSize * Math.max(0.85, effectiveGridScale) * (colCount >= 2 ? 1.38 : 1.32))
     );
-    const gridBaseY = pinnedRecZero?.y !== undefined
-      ? Math.max(120, pinnedRecZero.y - Math.round(rowAdvance / 2))
-      : curY;
+    const gridBaseY = curY;
     const gridStartY =
-      gridBaseY + (teamHeaderLine ? teamRowH + 12 : 0) + baseMemberSlotH / 2 + 4;
+      gridBaseY +
+      (teamHeaderLine ? scaledTeamRowH + 14 : 0) +
+      Math.round((baseMemberSlotH * effectiveGridScale) / 2) +
+      2;
 
     let hasUnpinnedSlot = false;
     let maxUnpinnedBottomY = curY;
@@ -1111,7 +1164,7 @@ export async function renderCertificateToCanvas(
         : `Nama ${teamHeaderLine ? lineIndex : lineIndex + 1}`;
 
       let defaultX = gridCenterX;
-      let defaultY = gridBaseY + teamRowH / 2 + 4;
+      let defaultY = gridBaseY + Math.round(scaledTeamRowH / 2) + 2;
       let defaultMaxW = availableNameW;
       let defaultFontSize = baseTeamHeaderSize;
 
@@ -1132,13 +1185,13 @@ export async function renderCertificateToCanvas(
       }
 
       const pinnedSlot = positions[slotId];
-      const slotScale = getScale(slotId);
+      const slotScale = getEffectiveSlotScale(slotId, isTeamHeaderSlot);
       const getFontSpec = (s: number) =>
         isTeamHeaderSlot ? `bold ${s}px ${fonts.body}` : `${fonts.nameWeight} ${s}px ${fonts.name}`;
 
       let slotFontSize = defaultFontSize;
       let slotW: number;
-      if (pinnedSlot?.width) {
+      if (allMultiSlotsPinned && pinnedSlot?.width) {
         slotW = getCustomWidth(slotId, defaultMaxW);
         slotFontSize = fitTextFontSize(
           ctx,
@@ -1151,32 +1204,35 @@ export async function renderCertificateToCanvas(
       } else {
         ctx.font = getFontSpec(slotFontSize);
         const measuredW = Math.min(defaultMaxW, ctx.measureText(lineText).width);
-        slotW = Math.max(240, Math.min(defaultMaxW, measuredW + 76));
+        slotW = Math.max(220, Math.min(defaultMaxW, measuredW + 76));
       }
 
       const slotH = Math.max(40, Math.round(slotFontSize * 0.92) + 22);
-      const slotAnchorX = pinnedSlot?.x ?? defaultX;
-      const slotAnchorY = pinnedSlot?.y ?? defaultY;
+      const slotAnchorX = allMultiSlotsPinned && pinnedSlot?.x !== undefined ? pinnedSlot.x : defaultX;
+      const slotAnchorY = allMultiSlotsPinned && pinnedSlot?.y !== undefined ? pinnedSlot.y : defaultY;
 
       ctx.save();
       ctx.translate(slotAnchorX, slotAnchorY);
       ctx.scale(slotScale, slotScale);
       ctx.translate(-slotAnchorX, -slotAnchorY);
-      ctx.fillStyle = palette.primary;
+      ctx.fillStyle = isTeamHeaderSlot ? palette.muted : palette.primary;
       ctx.font = getFontSpec(slotFontSize);
       ctx.fillText(lineText, slotAnchorX, slotAnchorY, Math.max(180, slotW - 32));
       ctx.restore();
 
       pushBlockBox(slotId, slotLabel, slotAnchorX, slotAnchorY, slotW, slotH, slotScale);
 
-      if (pinnedSlot?.y === undefined) {
+      if (!(allMultiSlotsPinned && pinnedSlot?.y !== undefined)) {
         hasUnpinnedSlot = true;
-        maxUnpinnedBottomY = Math.max(maxUnpinnedBottomY, slotAnchorY + slotH / 2);
+        maxUnpinnedBottomY = Math.max(
+          maxUnpinnedBottomY,
+          slotAnchorY + (slotH * slotScale) / 2
+        );
       }
     }
 
     if (hasUnpinnedSlot) {
-      curY = maxUnpinnedBottomY + 24;
+      curY = maxUnpinnedBottomY + 26;
     }
   }
 

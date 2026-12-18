@@ -22,11 +22,14 @@ import type {
 } from "@/types/certificate";
 import {
   findCertificateNumberConflict,
+  formatCertificateTeamName,
   formatIndonesianLongDate,
   formatRecipientInlineSummary,
   getCertificateUserLinkState,
   normalizeCertificateRecipientEmail,
+  sanitizeCertificateMultilineText,
   sortCertificatesForNumberSwap,
+  splitRecipientTeamLines,
 } from "@/lib/certificate-utils";
 import {
   deleteCertificateRecord,
@@ -297,6 +300,7 @@ export function CertificateAccountActionModals({
   onCloseRevoke,
   deletingCertId,
   onCloseDelete,
+  onCertificateUpdated,
   onCompleted,
 }: {
   registeredAccounts: CertificateRegisteredAccountOption[];
@@ -311,6 +315,7 @@ export function CertificateAccountActionModals({
   onCloseRevoke: () => void;
   deletingCertId: string | null;
   onCloseDelete: () => void;
+  onCertificateUpdated?: (certId: string, patch: Partial<CertificateRecord>) => void;
   onCompleted: () => void;
 }) {
   const { success, error: showError } = useToast();
@@ -328,6 +333,7 @@ export function CertificateAccountActionModals({
           busyAction={busyAction}
           setBusyAction={setBusyAction}
           onClose={onCloseEdit}
+          onCertificateUpdated={onCertificateUpdated}
           onCompleted={() => {
             onCloseEdit();
             onCompleted();
@@ -480,6 +486,7 @@ function EditCertificateModalInner({
   busyAction,
   setBusyAction,
   onClose,
+  onCertificateUpdated,
   onCompleted,
 }: {
   cert: CertificateRecord;
@@ -488,6 +495,7 @@ function EditCertificateModalInner({
   busyAction: boolean;
   setBusyAction: (v: boolean) => void;
   onClose: () => void;
+  onCertificateUpdated?: (certId: string, patch: Partial<CertificateRecord>) => void;
   onCompleted: () => void;
 }) {
   const { success, error: showError } = useToast();
@@ -560,6 +568,17 @@ function EditCertificateModalInner({
       }
 
       const { aOldNumber, aNewNumber, aName, bName } = swapRes.swapped;
+      onCertificateUpdated?.(cert.id, {
+        recipient_name: sanitizeCertificateMultilineText(editName, 800, 16) || cert.recipient_name,
+        role_title: editRole.trim() || cert.role_title,
+        certificate_number: aNewNumber,
+        issued_date_label: editIssuedDate.trim() || null,
+        description_override: editDescOverride.trim() || null,
+        custom_file_url: editCustomFileUrl.trim() || null,
+      });
+      onCertificateUpdated?.(targetCert.id, {
+        certificate_number: aOldNumber,
+      });
       success(
         `Nomor ditukar: ${aName} (${aOldNumber} → ${aNewNumber}) ↔ ${bName} (${aNewNumber} → ${aOldNumber}).`
       );
@@ -611,6 +630,23 @@ function EditCertificateModalInner({
         showError(res.error || "Gagal memperbarui data sertifikat.");
         return;
       }
+      const cleanName = sanitizeCertificateMultilineText(editName, 800, 16) || cert.recipient_name;
+      const cleanEmail = editEmail.trim() || null;
+      const matchedAcc = cleanEmail
+        ? registeredAccounts.find((a) => a.email.toLowerCase() === cleanEmail.toLowerCase()) || null
+        : null;
+      onCertificateUpdated?.(cert.id, {
+        recipient_name: cleanName,
+        role_title: editRole.trim() || "Peserta",
+        certificate_number: editNumber.trim() || cert.certificate_number,
+        recipient_email: cleanEmail,
+        user_id: matchedAcc ? matchedAcc.id : cleanEmail ? cert.user_id : null,
+        linked_user_name: matchedAcc ? matchedAcc.full_name : cleanEmail ? cert.linked_user_name : null,
+        linked_user_email: matchedAcc ? matchedAcc.email : cleanEmail ? cert.linked_user_email : null,
+        issued_date_label: editIssuedDate.trim() || null,
+        description_override: editDescOverride.trim() || null,
+        custom_file_url: editCustomFileUrl.trim() || null,
+      });
       success("Data sertifikat & tautan penerima berhasil diperbarui!");
       onCompleted();
     } finally {
@@ -645,6 +681,42 @@ function EditCertificateModalInner({
               onChange={(e) => setEditName(e.target.value)}
               className="w-full bg-background border border-outline-variant/50 rounded-xl px-3 py-2 text-sm outline-none focus:border-primary resize-y leading-snug"
             />
+            {(() => {
+              const splitInfo = splitRecipientTeamLines(editName);
+              if (splitInfo.teamHeaderLine) {
+                return (
+                  <p className="text-[11px] text-indigo-700 bg-indigo-50/70 border border-indigo-200/70 rounded-lg px-2.5 py-1.5 leading-snug">
+                    <strong>Nama Tim (kecil):</strong> {splitInfo.teamHeaderLine} •{" "}
+                    <strong>{splitInfo.memberLines.length} Nama Anggota (besar)</strong>. Atur detail ukuran di menu Desain Template.
+                  </p>
+                );
+              }
+              if (splitInfo.allLines.length >= 2) {
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-variant/25 border border-outline-variant/30 rounded-lg px-2.5 py-1.5 text-[11px] text-on-surface-variant">
+                    <span>
+                      {splitInfo.allLines.length} nama tampil sejajar dalam grid. Punya nama tim di atasnya?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const first = splitInfo.allLines[0];
+                        const rest = splitInfo.allLines.slice(1);
+                        setEditName([formatCertificateTeamName(first), ...rest].join("\n"));
+                      }}
+                      className="font-bold text-primary hover:underline cursor-pointer shrink-0"
+                    >
+                      Jadikan Baris 1 = Nama Tim
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <p className="text-[10px] text-on-surface-variant leading-snug">
+                  Tip tim: tulis <span className="font-mono font-semibold">Tim NamaTim</span> di baris ke-1 (tampil kecil) lalu daftar nama anggota di baris berikutnya (tampil besar).
+                </p>
+              );
+            })()}
           </div>
 
           <CertificateAccountEmailPicker

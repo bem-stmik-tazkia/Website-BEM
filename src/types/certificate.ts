@@ -85,6 +85,8 @@ export interface CertificateLayoutConfig {
   fontFamily?: CertificateFontFamily;
   recipientItalic?: boolean;
   certificateLanguage?: CertificateLanguage;
+  treatFirstLineAsTeam?: boolean;
+  teamHeaderScale?: number;
   badgeText?: string;
   institutionLabel?: string;
   numberLabelPrefix?: string;

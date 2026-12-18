@@ -46,6 +46,7 @@ import {
 } from "../actions";
 import {
   buildTemplateSnapshot,
+  formatCertificateTeamName,
   formatIndonesianLongDate,
   formatRecipientInlineSummary,
   getCertificateUserLinkState,
@@ -116,8 +117,7 @@ interface CandidateDraftRow {
 }
 
 function formatTeamDisplayName(teamName: string): string {
-  const clean = teamName.trim();
-  return /^tim\b/i.test(clean) ? clean : `Tim ${clean}`;
+  return formatCertificateTeamName(teamName);
 }
 
 function getTeamNamePresets(row: CandidateDraftRow): Array<{ label: string; value: string }> {
@@ -419,6 +419,7 @@ export default function TemplateDetailClient({
           const oldPrimary = prevPrimaryMap.get(c.application_id);
           const keepUnissuedEdits =
             !isInitialHydration && oldPrimary && !c.already_issued && !oldPrimary.already_issued;
+          const issuedCert = c.already_issued ? c.existing_certificates[0] : undefined;
           next.push({
             ...buildPrimaryDraftRow(c, shouldDefaultSelectAll),
             selected: c.already_issued
@@ -426,8 +427,12 @@ export default function TemplateDetailClient({
               : keepUnissuedEdits
                 ? oldPrimary.selected
                 : shouldDefaultSelectAll,
-            recipient_name: keepUnissuedEdits ? oldPrimary.recipient_name : c.recipient_name,
-            role_title: keepUnissuedEdits ? oldPrimary.role_title : c.role_title,
+            recipient_name: keepUnissuedEdits
+              ? oldPrimary.recipient_name
+              : issuedCert?.recipient_name || c.recipient_name,
+            role_title: keepUnissuedEdits
+              ? oldPrimary.role_title
+              : issuedCert?.role_title || c.role_title,
             recipient_email: keepUnissuedEdits ? oldPrimary.recipient_email : c.applicant_email,
           });
         }
@@ -1162,20 +1167,20 @@ export default function TemplateDetailClient({
         const teamTitle = firstTeamWithMultiple.team_name
           ? formatTeamDisplayName(firstTeamWithMultiple.team_name)
           : "Tim Pendaftar";
+        if (firstTeamWithMultiple.team_name) {
+          pushSample(
+            `${firstTeamWithMultiple.rowKey}::team-and-members`,
+            `${teamTitle} — Tim (kecil) + Nama (besar)`,
+            `${teamTitle}\n${allMemberNames}`,
+            firstTeamWithMultiple.role_title
+          );
+        }
         pushSample(
           `${firstTeamWithMultiple.rowKey}::all-members`,
           `${teamTitle} — Semua Nama (${firstTeamWithMultiple.team_members.length} anggota)`,
           allMemberNames,
           firstTeamWithMultiple.role_title
         );
-        if (firstTeamWithMultiple.team_name) {
-          pushSample(
-            `${firstTeamWithMultiple.rowKey}::team-and-members`,
-            `${teamTitle} — Tim + Nama`,
-            `${teamTitle}\n${allMemberNames}`,
-            firstTeamWithMultiple.role_title
-          );
-        }
       };
 
       // 1-2. Prioritaskan baris yg dicentang / multi-baris terlebih dahulu
@@ -2866,6 +2871,11 @@ export default function TemplateDetailClient({
         onCloseRevoke={() => setRevokingCert(null)}
         deletingCertId={deletingCertId}
         onCloseDelete={() => setDeletingCertId(null)}
+        onCertificateUpdated={(certId, patch) =>
+          setCertificates((prev) =>
+            prev.map((c) => (c.id === certId ? { ...c, ...patch } : c))
+          )
+        }
         onCompleted={() => router.refresh()}
       />
 

@@ -118,6 +118,63 @@ export function sanitizeCertificateMultilineText(
   return lines.join("\n").slice(0, maxLength).trim();
 }
 
+export const CERTIFICATE_TEAM_HEADER_PREFIX_RE =
+  /^(?:tim|team|regu|klub|club|squad|kelompok|grup|group|divisi|kesebelasan)\b/i;
+
+/**
+ * Formats a team name so it reads cleanly with a "Tim " prefix when needed.
+ */
+export function formatCertificateTeamName(teamName: string): string {
+  const clean = teamName.trim();
+  if (!clean) return "";
+  return CERTIFICATE_TEAM_HEADER_PREFIX_RE.test(clean) ? clean : `Tim ${clean}`;
+}
+
+/**
+ * Splits a recipient_name value into an optional smaller team header line and member lines.
+ * A single-line name is never demoted to a small team header so standalone team names stay prominent.
+ */
+export function splitRecipientTeamLines(
+  raw: string | null | undefined,
+  options?: { treatFirstLineAsTeam?: boolean; maxLines?: number }
+): {
+  allLines: string[];
+  teamHeaderLine: string | null;
+  memberLines: string[];
+} {
+  const maxLines = options?.maxLines ?? 16;
+  const allLines =
+    typeof raw === "string"
+      ? raw
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .slice(0, Math.max(1, maxLines))
+      : [];
+
+  if (allLines.length === 0) {
+    return { allLines: [], teamHeaderLine: null, memberLines: [] };
+  }
+
+  if (allLines.length === 1) {
+    return { allLines, teamHeaderLine: null, memberLines: allLines };
+  }
+
+  const isFirstTeamHeader =
+    Boolean(options?.treatFirstLineAsTeam) ||
+    CERTIFICATE_TEAM_HEADER_PREFIX_RE.test(allLines[0]);
+
+  if (isFirstTeamHeader) {
+    return {
+      allLines,
+      teamHeaderLine: allLines[0],
+      memberLines: allLines.slice(1),
+    };
+  }
+
+  return { allLines, teamHeaderLine: null, memberLines: allLines };
+}
+
 /**
  * Collapses a multi-line team/recipient name into a readable single-line label
  * for table cells, toast notifications, modal titles, filenames, and {PENERIMA}.
@@ -389,7 +446,7 @@ function sanitizeBlockPositions(
     if (entry.scale !== undefined && entry.scale !== null) {
       const ns = Number(entry.scale);
       if (Number.isFinite(ns)) {
-        cleanEntry.scale = Math.max(0.4, Math.min(1.75, Number(ns.toFixed(2))));
+        cleanEntry.scale = Math.max(0.4, Math.min(2.5, Number(ns.toFixed(2))));
       }
     }
     if (entry.width !== undefined && entry.width !== null) {
@@ -454,6 +511,16 @@ export function clampCertificateLayoutConfig(
       typeof raw.certificateLanguage === "string" &&
       VALID_LANGUAGES.has(raw.certificateLanguage as CertificateLanguage)
         ? (raw.certificateLanguage as CertificateLanguage)
+        : undefined,
+    treatFirstLineAsTeam:
+      typeof raw.treatFirstLineAsTeam === "boolean"
+        ? raw.treatFirstLineAsTeam
+        : undefined,
+    teamHeaderScale:
+      raw.teamHeaderScale !== undefined &&
+      raw.teamHeaderScale !== null &&
+      Number.isFinite(Number(raw.teamHeaderScale))
+        ? Math.max(0.5, Math.min(1.8, Number(Number(raw.teamHeaderScale).toFixed(2))))
         : undefined,
     badgeText: raw.badgeText ? sanitizeCertificateText(raw.badgeText, 80) : undefined,
     institutionLabel:

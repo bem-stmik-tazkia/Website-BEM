@@ -66,7 +66,38 @@ export default function CertificatesAdminClient({
     () => initialOverview.templates.filter((t) => !deletedIds.has(t.id)),
     [initialOverview.templates, deletedIds]
   );
-  const allCertificates = initialOverview.certificates;
+  const [certPatchState, setCertPatchState] = useState<{
+    baseRef: CertificateRecord[];
+    patches: Record<string, Partial<CertificateRecord>>;
+  }>({ baseRef: initialOverview.certificates, patches: {} });
+  const allCertificates = useMemo(() => {
+    const activePatches =
+      certPatchState.baseRef === initialOverview.certificates
+        ? certPatchState.patches
+        : {};
+    if (Object.keys(activePatches).length === 0) {
+      return initialOverview.certificates;
+    }
+    return initialOverview.certificates.map((c) =>
+      activePatches[c.id] ? { ...c, ...activePatches[c.id] } : c
+    );
+  }, [initialOverview.certificates, certPatchState]);
+  const recentCertificates = useMemo(() => {
+    const map = new Map(allCertificates.map((c) => [c.id, c]));
+    return initialOverview.recentCertificates.map((c) => map.get(c.id) || c);
+  }, [initialOverview.recentCertificates, allCertificates]);
+  const handleCertificatePatched = (certId: string, patch: Partial<CertificateRecord>) => {
+    setCertPatchState((prev) => ({
+      baseRef: initialOverview.certificates,
+      patches: {
+        ...(prev.baseRef === initialOverview.certificates ? prev.patches : {}),
+        [certId]: {
+          ...(prev.baseRef === initialOverview.certificates ? prev.patches[certId] : {}),
+          ...patch,
+        },
+      },
+    }));
+  };
   const registeredAccounts = initialOverview.registeredAccounts || [];
 
   const [activeKpiView, setActiveKpiView] = useState<
@@ -1237,7 +1268,7 @@ export default function CertificatesAdminClient({
       )}
 
       {/* Recent Certificates Quick List */}
-      {activeKpiView === "templates" && initialOverview.recentCertificates.length > 0 && (
+      {activeKpiView === "templates" && recentCertificates.length > 0 && (
         <div className="bg-surface border border-outline-variant/30 rounded-2xl overflow-hidden shadow-sm">
           <div className="p-4 sm:p-5 border-b border-outline-variant/25 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-extrabold text-on-surface">
@@ -1254,7 +1285,7 @@ export default function CertificatesAdminClient({
 
           {/* Mobile Card View */}
           <div className="md:hidden divide-y divide-outline-variant/20 text-xs">
-            {initialOverview.recentCertificates.map((cert) => (
+            {recentCertificates.map((cert) => (
               <div key={cert.id} className="p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono font-bold text-primary break-all">
@@ -1327,7 +1358,7 @@ export default function CertificatesAdminClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/20">
-                {initialOverview.recentCertificates.map((cert) => {
+                {recentCertificates.map((cert) => {
                   const hasUserLink = Boolean(cert.user_id || cert.recipient_email);
                   return (
                     <tr key={cert.id} className="hover:bg-surface-variant/10">
@@ -1610,6 +1641,7 @@ export default function CertificatesAdminClient({
         onCloseRevoke={() => setRevokingCert(null)}
         deletingCertId={deletingCertId}
         onCloseDelete={() => setDeletingCertId(null)}
+        onCertificateUpdated={handleCertificatePatched}
         onCompleted={() => router.refresh()}
       />
 

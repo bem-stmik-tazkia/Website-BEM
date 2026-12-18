@@ -35,6 +35,7 @@ import {
   formatIndonesianLongDate,
   getRecipientSlotBlockId,
   isRecipientSlotBlockId,
+  splitRecipientTeamLines,
   stepCertificateZoom,
 } from "@/lib/certificate-utils";
 import { saveCertificateTemplate, type CertificateAgendaOption } from "@/app/(internal)/admin/sertifikat/actions";
@@ -201,15 +202,17 @@ export default function CertificateDesignStudio({
     return id;
   };
 
-  const activeNameLines = useMemo(
+  const activeTeamSplit = useMemo(
     () =>
-      sampleName
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean)
-        .slice(0, CERTIFICATE_RECIPIENT_SLOT_IDS.length),
-    [sampleName]
+      splitRecipientTeamLines(sampleName, {
+        treatFirstLineAsTeam: Boolean(layoutConfig.treatFirstLineAsTeam),
+        maxLines: CERTIFICATE_RECIPIENT_SLOT_IDS.length,
+      }),
+    [sampleName, layoutConfig.treatFirstLineAsTeam]
   );
+
+  const activeNameLines = activeTeamSplit.allLines;
+  const activeHasTeamHeader = Boolean(activeTeamSplit.teamHeaderLine);
 
   const activeRecipientSlotIds = useMemo(
     () =>
@@ -218,6 +221,17 @@ export default function CertificateDesignStudio({
       ),
     [activeNameLines.length]
   );
+
+  const activeMemberScaleValue = useMemo(() => {
+    const raw = activeHasTeamHeader
+      ? layoutConfig.positions?.recipient_1?.scale ??
+        layoutConfig.positions?.recipient?.scale ??
+        1
+      : layoutConfig.positions?.recipient?.scale ?? 1;
+    return Number(raw) || 1;
+  }, [activeHasTeamHeader, layoutConfig.positions]);
+
+  const activeTeamScaleValue = Number(layoutConfig.teamHeaderScale ?? 1) || 1;
 
   const selectedBox = useMemo(
     () => layoutBoxes.find((b) => b.id === selectedBlockId) || null,
@@ -229,17 +243,34 @@ export default function CertificateDesignStudio({
     x: number,
     y: number
   ) => {
-    setLayoutConfig((prev) => ({
-      ...prev,
-      positions: {
-        ...(prev.positions || {}),
-        [id]: {
-          ...(prev.positions?.[id] || {}),
-          x,
-          y,
-        },
-      },
-    }));
+    setLayoutConfig((prev) => {
+      const nextPos = { ...(prev.positions || {}) };
+      if (isRecipientSlotBlockId(id) && activeRecipientSlotIds.length > 1) {
+        for (const slotId of activeRecipientSlotIds) {
+          if (slotId === id) continue;
+          const existing = nextPos[slotId];
+          if (existing?.x === undefined || existing?.y === undefined) {
+            const box = layoutBoxes.find((b) => b.id === slotId);
+            if (box) {
+              nextPos[slotId] = {
+                ...(existing || {}),
+                x: Math.round(box.anchorX),
+                y: Math.round(box.anchorY),
+              };
+            }
+          }
+        }
+      }
+      nextPos[id] = {
+        ...(nextPos[id] || {}),
+        x,
+        y,
+      };
+      return {
+        ...prev,
+        positions: nextPos,
+      };
+    });
   };
 
   const handleBlockResizeWidth = (
@@ -271,8 +302,20 @@ export default function CertificateDesignStudio({
     }));
   };
 
+  const handleTeamHeaderScale = (scaleVal: number) => {
+    const clamped = Math.max(0.5, Math.min(1.8, Number(scaleVal.toFixed(2))));
+    setLayoutConfig((prev) => ({
+      ...prev,
+      teamHeaderScale: clamped,
+    }));
+  };
+
   const handleSelectedBlockScale = (scaleVal: number) => {
     if (!selectedBlockId) return;
+    if (selectedBlockId === "recipient" && activeHasTeamHeader) {
+      handleTeamHeaderScale(scaleVal);
+      return;
+    }
     handleBlockScale(selectedBlockId, scaleVal);
   };
 
@@ -302,12 +345,10 @@ export default function CertificateDesignStudio({
     setLayoutConfig((prev) => {
       const nextPos = { ...(prev.positions || {}) };
       for (const slotId of CERTIFICATE_RECIPIENT_SLOT_IDS) {
-        if (activeRecipientSlotIds.includes(slotId) || nextPos[slotId]) {
-          nextPos[slotId] = {
-            ...(nextPos[slotId] || {}),
-            scale: scaleVal,
-          };
-        }
+        nextPos[slotId] = {
+          ...(nextPos[slotId] || {}),
+          scale: scaleVal,
+        };
       }
       return {
         ...prev,
@@ -318,10 +359,14 @@ export default function CertificateDesignStudio({
 
   const handleArrangeSplitNamesSideBySide = () => {
     if (activeNameLines.length < 2) return;
-    const hasTeamHeader =
-      /^(?:tim|team|regu|klub|club|squad|kelompok|grup|group)\b/i.test(
-        activeNameLines[0]
-      );
+    const { teamHeaderLine, memberLines } = splitRecipientTeamLines(
+      activeNameLines.join("\n"),
+      {
+        treatFirstLineAsTeam: Boolean(layoutConfig.treatFirstLineAsTeam),
+        maxLines: CERTIFICATE_RECIPIENT_SLOT_IDS.length,
+      }
+    );
+    const hasTeamHeader = Boolean(teamHeaderLine);
     const introBox = layoutBoxes.find((b) => b.id === "intro");
     const firstRecBox = layoutBoxes.find((b) => b.id === "recipient");
     const baseAnchorX = Math.max(
@@ -330,26 +375,48 @@ export default function CertificateDesignStudio({
     );
     const baseAnchorY =
       firstRecBox?.anchorY ?? (introBox ? introBox.anchorY + 74 : 610);
-    const memberCount = hasTeamHeader
-      ? activeNameLines.length - 1
-      : activeNameLines.length;
-    const cols = memberCount <= 4 ? 2 : 3;
+    const memberCount = memberLines.length;
+    const cols = memberCount <= 1 ? 1 : memberCount <= 8 ? 2 : 3;
     const maxSafeHalfW = Math.min(baseAnchorX - 110, 2370 - baseAnchorX);
-    const maxSpanW = Math.min(1480, Math.max(560, maxSafeHalfW * 2 - 220));
-    const colGap = cols === 2 ? Math.min(640, Math.round(maxSpanW * 0.65)) : Math.min(480, Math.round(maxSpanW / 2));
-    const slotW = cols === 2 ? Math.min(600, Math.max(360, colGap - 40)) : Math.min(450, Math.max(280, colGap - 30));
-    const rowGap = 96;
+    const maxSpanW = Math.min(1560, Math.max(580, maxSafeHalfW * 2 - 180));
+    const colGap =
+      cols === 1
+        ? 0
+        : cols === 2
+          ? Math.min(680, Math.round(maxSpanW * 0.6))
+          : Math.min(500, Math.round(maxSpanW / 2));
+    const slotW =
+      cols === 1
+        ? Math.min(1200, Math.round(maxSpanW))
+        : cols === 2
+          ? Math.min(640, Math.max(380, colGap - 36))
+          : Math.min(470, Math.max(300, colGap - 28));
+    const rowGap = Math.round(98 * Math.max(0.85, Math.min(1.6, activeMemberScaleValue)));
 
     setLayoutConfig((prev) => {
       const nextPos = { ...(prev.positions || {}) };
+      for (let i = activeNameLines.length; i < CERTIFICATE_RECIPIENT_SLOT_IDS.length; i++) {
+        const staleId = getRecipientSlotBlockId(i);
+        if (nextPos[staleId]?.x !== undefined || nextPos[staleId]?.y !== undefined) {
+          const restScale = nextPos[staleId]?.scale;
+          if (restScale !== undefined) {
+            nextPos[staleId] = { scale: restScale };
+          } else {
+            delete nextPos[staleId];
+          }
+        }
+      }
       if (hasTeamHeader) {
         nextPos.recipient = {
           ...(nextPos.recipient || {}),
           x: Math.round(baseAnchorX),
-          y: Math.max(180, Math.round(baseAnchorY - 24)),
+          y: Math.max(180, Math.round(baseAnchorY - 26)),
+          width: Math.min(1200, Math.round(maxSpanW)),
         };
       }
-      const memberStartY = hasTeamHeader ? baseAnchorY + 62 : baseAnchorY;
+      const memberStartY = hasTeamHeader
+        ? baseAnchorY + Math.round(56 * Math.max(0.85, activeTeamScaleValue)) + 16
+        : baseAnchorY;
       for (let i = 0; i < activeNameLines.length; i++) {
         if (hasTeamHeader && i === 0) continue;
         const slotId = getRecipientSlotBlockId(i);
@@ -376,14 +443,16 @@ export default function CertificateDesignStudio({
 
   const handleResetAllRecipientPositions = () => {
     setLayoutConfig((prev) => {
-      if (!prev.positions) return prev;
-      const nextPos = { ...prev.positions };
-      for (const slotId of CERTIFICATE_RECIPIENT_SLOT_IDS) {
-        delete nextPos[slotId];
+      const nextPos = prev.positions ? { ...prev.positions } : undefined;
+      if (nextPos) {
+        for (const slotId of CERTIFICATE_RECIPIENT_SLOT_IDS) {
+          delete nextPos[slotId];
+        }
       }
       return {
         ...prev,
-        positions: Object.keys(nextPos).length > 0 ? nextPos : undefined,
+        teamHeaderScale: undefined,
+        positions: nextPos && Object.keys(nextPos).length > 0 ? nextPos : undefined,
       };
     });
     if (isRecipientSlotBlockId(selectedBlockId)) {
@@ -1900,52 +1969,97 @@ export default function CertificateDesignStudio({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-bold text-on-surface-variant shrink-0">
-                Ukuran Nama{activeNameLines.length > 1 ? " (Semua)" : ""}:
-              </span>
-              <input
-                type="range"
-                min={0.4}
-                max={1.5}
-                step={0.05}
-                value={layoutConfig.positions?.recipient?.scale ?? 1}
-                onChange={(e) => handleAllRecipientNamesScale(Number(e.target.value))}
-                className="flex-1 min-w-[90px]"
-                aria-label="Ukuran skala teks nama penerima"
-              />
-              <span className="text-[10px] font-mono font-bold text-primary w-9 text-right shrink-0">
-                {Math.round((layoutConfig.positions?.recipient?.scale ?? 1) * 100)}%
-              </span>
-              {Math.abs((layoutConfig.positions?.recipient?.scale ?? 1) - 1) > 0.01 && (
-                <button
-                  type="button"
-                  onClick={() => handleAllRecipientNamesScale(1)}
-                  title="Kembalikan ukuran nama ke 100%"
-                  className="px-1.5 py-0.5 rounded bg-background border border-outline-variant/40 text-[10px] font-bold text-on-surface-variant hover:text-primary hover:border-primary cursor-pointer shrink-0"
-                >
-                  100%
-                </button>
-              )}
-              {activeNameLines.length > 1 && (
-                <>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-bold text-on-surface-variant shrink-0">
+                  {activeHasTeamHeader
+                    ? "Ukuran Nama Anggota:"
+                    : activeNameLines.length > 1
+                      ? "Ukuran Nama (Semua):"
+                      : "Ukuran Nama:"}
+                </span>
+                <input
+                  type="range"
+                  min={0.4}
+                  max={2.5}
+                  step={0.05}
+                  value={activeMemberScaleValue}
+                  onChange={(e) => handleAllRecipientNamesScale(Number(e.target.value))}
+                  className="flex-1 min-w-[90px]"
+                  aria-label="Ukuran skala teks nama penerima"
+                />
+                <span className="text-[10px] font-mono font-bold text-primary w-10 text-right shrink-0">
+                  {Math.round(activeMemberScaleValue * 100)}%
+                </span>
+                {Math.abs(activeMemberScaleValue - 1) > 0.01 && (
                   <button
                     type="button"
-                    onClick={handleArrangeSplitNamesSideBySide}
-                    title="Susun nama bersebelahan kiri-kanan lalu seret sesuai selera"
-                    className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100 cursor-pointer shrink-0"
+                    onClick={() => handleAllRecipientNamesScale(1)}
+                    title="Kembalikan ukuran nama ke 100%"
+                    className="px-1.5 py-0.5 rounded bg-background border border-outline-variant/40 text-[10px] font-bold text-on-surface-variant hover:text-primary hover:border-primary cursor-pointer shrink-0"
                   >
-                    Susun Sejajar
+                    100%
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleResetAllRecipientPositions}
-                    title="Kembalikan susunan & ukuran semua nama ke default"
-                    className="px-2 py-0.5 rounded bg-background border border-outline-variant/40 text-[10px] font-bold text-on-surface-variant hover:text-primary hover:border-primary cursor-pointer shrink-0"
-                  >
-                    Reset Nama
-                  </button>
-                </>
+                )}
+                {activeNameLines.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleArrangeSplitNamesSideBySide}
+                      title="Susun nama bersebelahan kiri-kanan lalu seret sesuai selera"
+                      className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100 cursor-pointer shrink-0"
+                    >
+                      Susun Sejajar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetAllRecipientPositions}
+                      title="Kembalikan susunan & ukuran semua nama ke default"
+                      className="px-2 py-0.5 rounded bg-background border border-outline-variant/40 text-[10px] font-bold text-on-surface-variant hover:text-primary hover:border-primary cursor-pointer shrink-0"
+                    >
+                      Reset Nama
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {(activeNameLines.length > 1 || layoutConfig.treatFirstLineAsTeam) && (
+                <div className="flex flex-wrap items-center gap-2.5 pt-1 border-t border-outline-variant/20">
+                  <label className="inline-flex items-center gap-1.5 text-[10px] font-bold text-on-surface cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(layoutConfig.treatFirstLineAsTeam)}
+                      onChange={(e) =>
+                        setLayoutConfig((prev) => ({
+                          ...prev,
+                          treatFirstLineAsTeam: e.target.checked,
+                        }))
+                      }
+                    />
+                    <span>Baris 1 = Nama Tim (Tampil Kecil)</span>
+                  </label>
+
+                  {activeHasTeamHeader && (
+                    <div className="flex items-center gap-2 flex-1 min-w-[180px]">
+                      <span className="text-[10px] font-bold text-on-surface-variant shrink-0">
+                        Ukuran Nama Tim:
+                      </span>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={1.8}
+                        step={0.05}
+                        value={activeTeamScaleValue}
+                        onChange={(e) => handleTeamHeaderScale(Number(e.target.value))}
+                        className="flex-1 min-w-[70px]"
+                        aria-label="Ukuran nama tim (baris ke-1)"
+                      />
+                      <span className="text-[10px] font-mono font-bold text-indigo-700 w-9 text-right shrink-0">
+                        {Math.round(activeTeamScaleValue * 100)}%
+                      </span>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           </div>
@@ -2025,15 +2139,24 @@ export default function CertificateDesignStudio({
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-bold text-on-surface">Ukuran Font / Skala</span>
                     <span className="font-mono text-on-surface-variant">
-                      {Math.round((layoutConfig.positions?.[selectedBlockId]?.scale ?? 1) * 100)}%
+                      {Math.round(
+                        (selectedBlockId === "recipient" && activeHasTeamHeader
+                          ? activeTeamScaleValue
+                          : (layoutConfig.positions?.[selectedBlockId]?.scale ?? 1)) * 100
+                      )}
+                      %
                     </span>
                   </div>
                   <input
                     type="range"
-                    min={0.4}
-                    max={1.5}
+                    min={selectedBlockId === "recipient" && activeHasTeamHeader ? 0.5 : 0.4}
+                    max={selectedBlockId === "recipient" && activeHasTeamHeader ? 1.8 : 2.5}
                     step={0.05}
-                    value={layoutConfig.positions?.[selectedBlockId]?.scale ?? 1}
+                    value={
+                      selectedBlockId === "recipient" && activeHasTeamHeader
+                        ? activeTeamScaleValue
+                        : (layoutConfig.positions?.[selectedBlockId]?.scale ?? 1)
+                    }
                     onChange={(e) => handleSelectedBlockScale(Number(e.target.value))}
                     className="w-full"
                   />
