@@ -21,6 +21,7 @@ import type {
   CertificateRegisteredAccountOption,
 } from "@/types/certificate";
 import {
+  CERTIFICATE_TEAM_HEADER_PREFIX_RE,
   findCertificateNumberConflict,
   formatCertificateTeamName,
   formatIndonesianLongDate,
@@ -32,14 +33,97 @@ import {
   splitRecipientTeamLines,
 } from "@/lib/certificate-utils";
 import {
+  applyRegisteredTeamNamesToCertificates,
   deleteCertificateRecord,
   linkCertificateToUserEmail,
   setCertificateStatus,
   swapCertificateNumbers,
   unlinkCertificateFromUser,
   updateCertificateRecord,
+  type CertificateTeamInfo,
 } from "@/app/(internal)/admin/sertifikat/actions";
 import { useToast } from "@/components/ui/Toast";
+
+export function getRegisteredTeamNameForCert(
+  cert: Pick<CertificateRecord, "application_id">,
+  teamInfoByAppId?: Record<string, CertificateTeamInfo>
+): string | null {
+  if (!cert.application_id || !teamInfoByAppId) return null;
+  const info = teamInfoByAppId[cert.application_id];
+  if (!info?.teamName) return null;
+  return formatCertificateTeamName(info.teamName) || null;
+}
+
+export function needsRegisteredTeamHeader(
+  cert: Pick<CertificateRecord, "application_id" | "recipient_name">,
+  teamInfoByAppId?: Record<string, CertificateTeamInfo>
+): boolean {
+  const teamLabel = getRegisteredTeamNameForCert(cert, teamInfoByAppId);
+  if (!teamLabel) return false;
+  const parsed = splitRecipientTeamLines(cert.recipient_name);
+  const firstLine = parsed.allLines[0] || "";
+  if (
+    parsed.teamHeaderLine ||
+    CERTIFICATE_TEAM_HEADER_PREFIX_RE.test(firstLine) ||
+    firstLine.toLowerCase() === teamLabel.toLowerCase()
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function CertificateTeamRowBadge({
+  cert,
+  teamInfoByAppId,
+  onApplied,
+}: {
+  cert: CertificateRecord;
+  teamInfoByAppId?: Record<string, CertificateTeamInfo>;
+  onApplied?: (certId: string, newRecipientName: string) => void;
+}) {
+  const { success, error: showError } = useToast();
+  const [applying, setApplying] = useState(false);
+  const teamLabel = getRegisteredTeamNameForCert(cert, teamInfoByAppId);
+  if (!teamLabel) return null;
+
+  const missingHeader = needsRegisteredTeamHeader(cert, teamInfoByAppId);
+  const handleQuickApply = async () => {
+    setApplying(true);
+    try {
+      const res = await applyRegisteredTeamNamesToCertificates([cert.id]);
+      if (!res.ok) {
+        showError(res.error || "Gagal menambahkan nama tim.");
+        return;
+      }
+      const updated = res.updatedRecords?.[0];
+      if (updated) {
+        onApplied?.(updated.id, updated.recipient_name);
+        success(`"${teamLabel}" ditambahkan pada baris ke-1 sertifikat!`);
+      }
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-[10px] font-bold">
+        {teamLabel}
+      </span>
+      {missingHeader && cert.status !== "revoked" && (
+        <button
+          type="button"
+          disabled={applying}
+          onClick={handleQuickApply}
+          className="inline-flex items-center px-2 py-0.5 rounded bg-indigo-600 text-white hover:bg-indigo-700 text-[10px] font-bold disabled:opacity-50 cursor-pointer"
+          title={`Sisipkan "${teamLabel}" di baris ke-1 sertifikat ini`}
+        >
+          {applying ? "Memasang..." : `+ Pasang "${teamLabel}"`}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function CertificateUserLinkBadge({
   cert,
@@ -696,26 +780,44 @@ function EditCertificateModalInner({
               const suggestedTeamLabel = teamSuggestion?.teamName
                 ? formatCertificateTeamName(teamSuggestion.teamName)
                 : "";
-              const suggestedTeamFull =
-                suggestedTeamLabel &&
-                [
-                  suggestedTeamLabel,
-                  ...(teamSuggestion?.memberNames.length
-                    ? teamSuggestion.memberNames
-                    : splitInfo.allLines),
-                ].join("\n");
+              const firstLine = splitInfo.allLines[0] || "";
+              const alreadyHasTeamPrefix =
+                Boolean(splitInfo.teamHeaderLine) ||
+                CERTIFICATE_TEAM_HEADER_PREFIX_RE.test(firstLine) ||
+                (Boolean(suggestedTeamLabel) &&
+                  firstLine.toLowerCase() === suggestedTeamLabel.toLowerCase());
+              const prependTeamKeepMembers =
+                suggestedTeamLabel && !alreadyHasTeamPrefix
+                  ? [suggestedTeamLabel, ...splitInfo.allLines].join("\n")
+                  : "";
+              const suggestedTeamWithAllMembers =
+                suggestedTeamLabel && teamSuggestion?.memberNames.length
+                  ? [suggestedTeamLabel, ...teamSuggestion.memberNames].join("\n")
+                  : "";
 
               return (
                 <div className="space-y-1.5">
-                  {suggestedTeamFull && editName.trim() !== suggestedTeamFull.trim() && (
+                  {prependTeamKeepMembers && (
                     <button
                       type="button"
-                      onClick={() => setEditName(suggestedTeamFull)}
-                      className="w-full text-left px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[11px] font-bold text-indigo-800 cursor-pointer"
+                      onClick={() => setEditName(prependTeamKeepMembers)}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
                     >
-                      + Gunakan Format Tim + Anggota: &ldquo;{suggestedTeamLabel}&rdquo; (Nama Tim kecil, anggota besar)
+                      + Tambah Nama Tim di Baris 1: &ldquo;{suggestedTeamLabel}&rdquo; (tetap simpan daftar nama ini)
                     </button>
                   )}
+
+                  {suggestedTeamWithAllMembers &&
+                    editName.trim() !== suggestedTeamWithAllMembers.trim() &&
+                    editName.trim() !== prependTeamKeepMembers.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setEditName(suggestedTeamWithAllMembers)}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[11px] font-bold text-indigo-800 cursor-pointer"
+                      >
+                        + Pakai Format Tim + Semua Anggota Terdaftar (&ldquo;{suggestedTeamLabel}&rdquo;, {teamSuggestion?.memberNames.length} orang)
+                      </button>
+                    )}
 
                   {splitInfo.teamHeaderLine ? (
                     <p className="text-[11px] text-indigo-700 bg-indigo-50/70 border border-indigo-200/70 rounded-lg px-2.5 py-1.5 leading-snug">

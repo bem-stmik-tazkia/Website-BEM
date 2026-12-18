@@ -24,6 +24,7 @@ import {
 } from "@/lib/feedback-utils";
 import {
   buildTemplateSnapshot,
+  CERTIFICATE_TEAM_HEADER_PREFIX_RE,
   clampCertificateLayoutConfig,
   computeCertificateAccountStats,
   DEFAULT_CERTIFICATE_SIGNERS,
@@ -31,6 +32,7 @@ import {
   extractOwnCertificateStoragePath,
   extractSequenceFromCertificateNumber,
   formatCertificateNumber,
+  formatCertificateTeamName,
   formatIndonesianLongDate,
   formatRecipientInlineSummary,
   generateCertificateCode,
@@ -39,6 +41,7 @@ import {
   sanitizeCertificateMultilineText,
   sanitizeCertificateText,
   sanitizeSignerMode,
+  splitRecipientTeamLines,
   type ExtractedTeamMember,
 } from "@/lib/certificate-utils";
 
@@ -221,6 +224,11 @@ export interface CertificateAgendaOption {
   accepted_count: number;
 }
 
+export interface CertificateTeamInfo {
+  teamName: string | null;
+  memberNames: string[];
+}
+
 export interface CertificateAdminOverview {
   schemaReady: boolean;
   templates: CertificateTemplate[];
@@ -237,6 +245,7 @@ export interface CertificateAdminOverview {
   certificates: CertificateRecord[];
   recentCertificates: CertificateRecord[];
   registeredAccounts: CertificateRegisteredAccountOption[];
+  teamInfoByAppId: Record<string, CertificateTeamInfo>;
 }
 
 export async function getCertificateAdminOverview(): Promise<CertificateAdminOverview> {
@@ -254,7 +263,7 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
       .order("issued_at", { ascending: false }),
     service
       .from("agendas")
-      .select("id, title, type, date, location")
+      .select("id, title, type, date, location, form_schema")
       .order("created_at", { ascending: false }),
     loadRegisteredAccountOptions(service),
   ]);
@@ -276,6 +285,7 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
       certificates: [],
       recentCertificates: [],
       registeredAccounts: [],
+      teamInfoByAppId: {},
     };
   }
 
@@ -354,6 +364,67 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
     accepted_count: acceptedCountMap.get(ag.id) || 0,
   }));
 
+  const teamInfoByAppId: Record<string, CertificateTeamInfo> = {};
+  const linkedAppIds = Array.from(
+    new Set(
+      certs
+        .map((c) => c.application_id)
+        .filter((id): id is string => typeof id === "string" && UUID_REGEX.test(id))
+    )
+  ).slice(0, 500);
+
+  if (linkedAppIds.length > 0) {
+    const agendaRowMap = new Map(
+      ((agendasRes.data || []) as Array<{
+        id: string;
+        type?: "event" | "lomba" | "volunteer" | "dokumentasi" | null;
+        form_schema?: unknown;
+      }>).map((ag) => [ag.id, ag])
+    );
+    const { data: linkedApps } = await service
+      .from("volunteer_applications")
+      .select("id, agenda_id, item_id, item_name, applicant_email, user_id, responses, status, created_at")
+      .in("id", linkedAppIds);
+
+    const appAgendaIds = Array.from(
+      new Set(
+        ((linkedApps || []) as Array<{ agenda_id?: string | null }>)
+          .map((a) => a.agenda_id)
+          .filter((id): id is string => typeof id === "string" && UUID_REGEX.test(id))
+      )
+    );
+    const itemsByAgenda = new Map<string, any[]>();
+    if (appAgendaIds.length > 0) {
+      const { data: itemsData } = await service
+        .from("agenda_items")
+        .select("*")
+        .in("agenda_id", appAgendaIds);
+      for (const it of (itemsData || []) as any[]) {
+        const arr = itemsByAgenda.get(it.agenda_id) || [];
+        arr.push(it);
+        itemsByAgenda.set(it.agenda_id, arr);
+      }
+    }
+
+    for (const app of (linkedApps || []) as VolunteerApplication[]) {
+      const ag = agendaRowMap.get(app.agenda_id);
+      const formSchema = Array.isArray(ag?.form_schema) ? ag.form_schema : [];
+      const agItems = itemsByAgenda.get(app.agenda_id) || [];
+      const info = extractApplicantDetailForCertificate(
+        app,
+        formSchema,
+        agItems,
+        ag?.type || "event"
+      );
+      if (info.team_name || info.team_members.length > 0) {
+        teamInfoByAppId[app.id] = {
+          teamName: info.team_name,
+          memberNames: info.team_members.map((m) => m.name),
+        };
+      }
+    }
+  }
+
   const accountStats = computeCertificateAccountStats(certs);
 
   return {
@@ -367,6 +438,7 @@ export async function getCertificateAdminOverview(): Promise<CertificateAdminOve
     certificates: hydratedCerts.slice(0, 500),
     recentCertificates: hydratedCerts.slice(0, 12),
     registeredAccounts,
+    teamInfoByAppId,
   };
 }
 
@@ -1532,6 +1604,155 @@ export async function updateCertificateRecord(
     };
   } catch (err: any) {
     return { ok: false, error: err?.message || "Gagal memperbarui sertifikat." };
+  }
+}
+
+export async function applyRegisteredTeamNamesToCertificates(
+  certIds: string[]
+): Promise<{
+  ok: boolean;
+  updatedCount: number;
+  updatedRecords?: Array<{ id: string; recipient_name: string }>;
+  error?: string;
+}> {
+  try {
+    await requireAdmin();
+    const validIds = Array.from(
+      new Set(
+        (certIds || []).filter((id) => typeof id === "string" && UUID_REGEX.test(id))
+      )
+    ).slice(0, MAX_BATCH_RECIPIENTS);
+
+    if (validIds.length === 0) {
+      return { ok: false, updatedCount: 0, error: "Tidak ada sertifikat yang dipilih." };
+    }
+
+    const service = getServiceRoleClient();
+    const { data: certRows, error: certErr } = await service
+      .from("certificates")
+      .select("id, application_id, recipient_name, template_id")
+      .in("id", validIds);
+
+    if (certErr) {
+      return { ok: false, updatedCount: 0, error: certErr.message };
+    }
+
+    const targetCerts = (certRows || []) as Array<{
+      id: string;
+      application_id: string | null;
+      recipient_name: string;
+      template_id: string | null;
+    }>;
+    const appIds = Array.from(
+      new Set(
+        targetCerts
+          .map((c) => c.application_id)
+          .filter((id): id is string => typeof id === "string" && UUID_REGEX.test(id))
+      )
+    );
+    if (appIds.length === 0) {
+      return { ok: false, updatedCount: 0, error: "Sertifikat tidak terhubung ke pendaftaran tim." };
+    }
+
+    const { data: appsData } = await service
+      .from("volunteer_applications")
+      .select("id, agenda_id, item_id, item_name, applicant_email, user_id, responses, status, created_at")
+      .in("id", appIds);
+    const apps = (appsData || []) as VolunteerApplication[];
+    const agendaIds = Array.from(
+      new Set(
+        apps
+          .map((a) => a.agenda_id)
+          .filter((id): id is string => typeof id === "string" && UUID_REGEX.test(id))
+      )
+    );
+
+    const [agendasRes, itemsRes] = await Promise.all([
+      agendaIds.length > 0
+        ? service.from("agendas").select("id, type, form_schema").in("id", agendaIds)
+        : Promise.resolve({ data: [] as any[] }),
+      agendaIds.length > 0
+        ? service.from("agenda_items").select("*").in("agenda_id", agendaIds)
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
+
+    const agendaMap = new Map(
+      ((agendasRes.data || []) as Array<{
+        id: string;
+        type?: "event" | "lomba" | "volunteer" | "dokumentasi" | null;
+        form_schema?: unknown;
+      }>).map((a) => [a.id, a])
+    );
+    const itemsByAgenda = new Map<string, any[]>();
+    for (const it of (itemsRes.data || []) as any[]) {
+      const arr = itemsByAgenda.get(it.agenda_id) || [];
+      arr.push(it);
+      itemsByAgenda.set(it.agenda_id, arr);
+    }
+
+    const teamLabelByAppId = new Map<string, string>();
+    for (const app of apps) {
+      const ag = agendaMap.get(app.agenda_id);
+      const info = extractApplicantDetailForCertificate(
+        app,
+        Array.isArray(ag?.form_schema) ? ag.form_schema : [],
+        itemsByAgenda.get(app.agenda_id) || [],
+        ag?.type || "event"
+      );
+      if (info.team_name) {
+        teamLabelByAppId.set(app.id, formatCertificateTeamName(info.team_name));
+      }
+    }
+
+    const updatedRecords: Array<{ id: string; recipient_name: string }> = [];
+    const touchedTemplates = new Set<string>();
+
+    for (const cert of targetCerts) {
+      if (!cert.application_id) continue;
+      const teamLabel = teamLabelByAppId.get(cert.application_id);
+      if (!teamLabel) continue;
+      const parsed = splitRecipientTeamLines(cert.recipient_name);
+      const firstLine = parsed.allLines[0] || "";
+      if (
+        parsed.teamHeaderLine ||
+        CERTIFICATE_TEAM_HEADER_PREFIX_RE.test(firstLine) ||
+        firstLine.toLowerCase() === teamLabel.toLowerCase()
+      ) {
+        continue;
+      }
+
+      const nextName = sanitizeCertificateMultilineText(
+        [teamLabel, ...parsed.allLines].join("\n"),
+        800,
+        16
+      );
+      if (!nextName || nextName === cert.recipient_name) continue;
+
+      const { error: upErr } = await service
+        .from("certificates")
+        .update({ recipient_name: nextName })
+        .eq("id", cert.id);
+      if (upErr) {
+        return { ok: false, updatedCount: updatedRecords.length, error: upErr.message };
+      }
+      updatedRecords.push({ id: cert.id, recipient_name: nextName });
+      if (cert.template_id) touchedTemplates.add(cert.template_id);
+    }
+
+    for (const tplId of touchedTemplates) {
+      revalidateCertificatePaths(tplId);
+    }
+    if (touchedTemplates.size === 0) {
+      revalidateCertificatePaths();
+    }
+
+    return { ok: true, updatedCount: updatedRecords.length, updatedRecords };
+  } catch (err: any) {
+    return {
+      ok: false,
+      updatedCount: 0,
+      error: err?.message || "Gagal menambahkan nama tim secara otomatis.",
+    };
   }
 }
 

@@ -37,6 +37,7 @@ import type {
   CertificateTemplate,
 } from "@/types/certificate";
 import {
+  applyRegisteredTeamNamesToCertificates,
   issueCertificatesBatch,
   publishDraftCertificates,
   setCertificateStatus,
@@ -63,7 +64,9 @@ import CertificatePreviewModal from "@/components/certificates/CertificatePrevie
 import {
   CertificateAccountActionModals,
   CertificateAccountEmailPicker,
+  CertificateTeamRowBadge,
   CertificateUserLinkBadge,
+  needsRegisteredTeamHeader,
 } from "@/components/certificates/CertificateAccountModals";
 import AdminFeedbackPanel from "@/components/feedback/AdminFeedbackPanel";
 
@@ -1000,6 +1003,40 @@ export default function TemplateDetailClient({
     }
   };
 
+  const handleApplyRegisteredTeamNames = async (certIds: string[]) => {
+    if (certIds.length === 0) return;
+    setBusyAction(true);
+    try {
+      const res = await applyRegisteredTeamNamesToCertificates(certIds);
+      if (!res.ok) {
+        showError(res.error || "Gagal memasang nama tim otomatis.");
+        return;
+      }
+      const updatesById = new Map(
+        (res.updatedRecords || []).map((item) => [item.id, item.recipient_name])
+      );
+      if (updatesById.size > 0) {
+        setCertificates((prev) =>
+          prev.map((c) =>
+            updatesById.has(c.id)
+              ? { ...c, recipient_name: updatesById.get(c.id)! }
+              : c
+          )
+        );
+      }
+      if (res.updatedCount > 0) {
+        success(
+          `${res.updatedCount} sertifikat berhasil ditambahkan nama tim terdaftar di baris pertama.`
+        );
+      } else {
+        success("Semua sertifikat tim sudah memiliki nama tim di baris pertama.");
+      }
+      router.refresh();
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const handleRestoreStatus = async (certId: string) => {
     setBusyAction(true);
     try {
@@ -1226,6 +1263,14 @@ export default function TemplateDetailClient({
     }
     return out;
   }, [acceptedCandidates]);
+
+  const missingTeamCertIds = useMemo(
+    () =>
+      certificates
+        .filter((c) => c.status !== "revoked" && needsRegisteredTeamHeader(c, teamInfoByAppId))
+        .map((c) => c.id),
+    [certificates, teamInfoByAppId]
+  );
 
   return (
     <div className="space-y-6">
@@ -2481,6 +2526,18 @@ export default function TemplateDetailClient({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {missingTeamCertIds.length > 0 && (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => handleApplyRegisteredTeamNames(missingTeamCertIds)}
+                  title="Ambil otomatis nama tim dari data pendaftar ke baris pertama sertifikat tim"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <FiUsers size={13} />
+                  <span>Pasang Nama Tim ({missingTeamCertIds.length})</span>
+                </button>
+              )}
               {draftCertificates.length > 0 && (
                 <button
                   type="button"
@@ -2587,8 +2644,20 @@ export default function TemplateDetailClient({
                           <span className="font-bold text-primary">{cert.role_title}</span>
                           {cert.certificate_number && <span>• {cert.certificate_number}</span>}
                         </div>
-                        <div className="mt-1.5">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <CertificateUserLinkBadge cert={cert} compact />
+                          <CertificateTeamRowBadge
+                            cert={cert}
+                            teamInfoByAppId={teamInfoByAppId}
+                            onApplied={(id, nextName) => {
+                              setCertificates((prev) =>
+                                prev.map((c) =>
+                                  c.id === id ? { ...c, recipient_name: nextName } : c
+                                )
+                              );
+                              router.refresh();
+                            }}
+                          />
                         </div>
                       </div>
 
@@ -2734,6 +2803,20 @@ export default function TemplateDetailClient({
                         </td>
                         <td className="p-3.5">
                           <p className="font-bold text-on-surface text-sm whitespace-pre-line">{cert.recipient_name}</p>
+                          <div className="mt-1">
+                            <CertificateTeamRowBadge
+                              cert={cert}
+                              teamInfoByAppId={teamInfoByAppId}
+                              onApplied={(id, nextName) => {
+                                setCertificates((prev) =>
+                                  prev.map((c) =>
+                                    c.id === id ? { ...c, recipient_name: nextName } : c
+                                  )
+                                );
+                                router.refresh();
+                              }}
+                            />
+                          </div>
                         </td>
                         <td className="p-3.5">
                           <span className="px-2.5 py-1 rounded-lg bg-primary/10 text-primary font-bold">

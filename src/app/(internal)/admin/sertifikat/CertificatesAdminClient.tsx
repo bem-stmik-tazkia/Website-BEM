@@ -36,6 +36,7 @@ import {
   getCertificateUserLinkState,
 } from "@/lib/certificate-utils";
 import {
+  applyRegisteredTeamNamesToCertificates,
   deleteCertificateTemplate,
   issueCertificatesBatch,
   publishDraftCertificates,
@@ -48,7 +49,9 @@ import CertificatePreviewModal from "@/components/certificates/CertificatePrevie
 import {
   CertificateAccountActionModals,
   CertificateAccountEmailPicker,
+  CertificateTeamRowBadge,
   CertificateUserLinkBadge,
+  needsRegisteredTeamHeader,
 } from "@/components/certificates/CertificateAccountModals";
 
 export default function CertificatesAdminClient({
@@ -99,6 +102,10 @@ export default function CertificatesAdminClient({
     }));
   };
   const registeredAccounts = initialOverview.registeredAccounts || [];
+  const teamInfoByAppId = useMemo(
+    () => initialOverview.teamInfoByAppId || {},
+    [initialOverview.teamInfoByAppId]
+  );
 
   const [activeKpiView, setActiveKpiView] = useState<
     "templates" | "valid" | "linked" | "revoked"
@@ -254,6 +261,47 @@ export default function CertificatesAdminClient({
     () => viewScopedCertificates.filter((c) => c.status === "draft").map((c) => c.id),
     [viewScopedCertificates]
   );
+
+  const missingTeamCertIdsInView = useMemo(
+    () =>
+      viewScopedCertificates
+        .filter((c) => c.status !== "revoked" && needsRegisteredTeamHeader(c, teamInfoByAppId))
+        .map((c) => c.id),
+    [viewScopedCertificates, teamInfoByAppId]
+  );
+
+  const missingTeamRecentIds = useMemo(
+    () =>
+      recentCertificates
+        .filter((c) => c.status !== "revoked" && needsRegisteredTeamHeader(c, teamInfoByAppId))
+        .map((c) => c.id),
+    [recentCertificates, teamInfoByAppId]
+  );
+
+  const handleApplyRegisteredTeamNames = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    setBusyCertAction(true);
+    try {
+      const res = await applyRegisteredTeamNamesToCertificates(ids);
+      if (!res.ok) {
+        showError(res.error || "Gagal memasang nama tim otomatis.");
+        return;
+      }
+      for (const item of res.updatedRecords || []) {
+        handleCertificatePatched(item.id, { recipient_name: item.recipient_name });
+      }
+      if (res.updatedCount > 0) {
+        success(
+          `${res.updatedCount} sertifikat berhasil ditambahkan nama tim terdaftar di baris pertama.`
+        );
+      } else {
+        success("Semua sertifikat tim sudah memiliki nama tim di baris pertama.");
+      }
+      router.refresh();
+    } finally {
+      setBusyCertAction(false);
+    }
+  };
 
   const handleQuickPublishDrafts = async (ids: string[]) => {
     if (ids.length === 0) return;
@@ -675,6 +723,18 @@ export default function CertificatesAdminClient({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {missingTeamCertIdsInView.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={busyCertAction}
+                    onClick={() => handleApplyRegisteredTeamNames(missingTeamCertIdsInView)}
+                    title="Ambil otomatis nama tim dari data pendaftar ke baris pertama sertifikat tim"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    <FiUsers size={13} />
+                    <span>Pasang Nama Tim ({missingTeamCertIdsInView.length})</span>
+                  </button>
+                )}
                 {draftIdsInCurrentView.length > 0 && (
                   <button
                     type="button"
@@ -832,8 +892,16 @@ export default function CertificatesAdminClient({
                         <p className="text-[11px] text-on-surface-variant">
                           {cert.role_title} • {cert.activity_title}
                         </p>
-                        <div className="mt-1.5">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <CertificateUserLinkBadge cert={cert} compact />
+                          <CertificateTeamRowBadge
+                            cert={cert}
+                            teamInfoByAppId={teamInfoByAppId}
+                            onApplied={(id, nextName) => {
+                              handleCertificatePatched(id, { recipient_name: nextName });
+                              router.refresh();
+                            }}
+                          />
                         </div>
                       </div>
 
@@ -949,6 +1017,16 @@ export default function CertificatesAdminClient({
                             <p className="text-[11px] text-on-surface-variant line-clamp-1">
                               {cert.activity_title}
                             </p>
+                            <div className="mt-1">
+                              <CertificateTeamRowBadge
+                                cert={cert}
+                                teamInfoByAppId={teamInfoByAppId}
+                                onApplied={(id, nextName) => {
+                                  handleCertificatePatched(id, { recipient_name: nextName });
+                                  router.refresh();
+                                }}
+                              />
+                            </div>
                           </td>
                           <td className="p-3.5 align-top">
                             <CertificateUserLinkBadge cert={cert} />
@@ -1274,13 +1352,27 @@ export default function CertificatesAdminClient({
             <h2 className="text-base font-extrabold text-on-surface">
               Sertifikat Terbaru Diterbitkan
             </h2>
-            <button
-              type="button"
-              onClick={() => selectKpiView("valid")}
-              className="text-xs font-bold text-primary hover:underline cursor-pointer"
-            >
-              Kelola Semua ({allCertificates.length}) →
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {missingTeamRecentIds.length > 0 && (
+                <button
+                  type="button"
+                  disabled={busyCertAction}
+                  onClick={() => handleApplyRegisteredTeamNames(missingTeamRecentIds)}
+                  title="Ambil otomatis nama tim dari data pendaftar ke baris pertama sertifikat tim"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 text-white text-xs font-bold hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <FiUsers size={13} />
+                  <span>Pasang Nama Tim ({missingTeamRecentIds.length})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => selectKpiView("valid")}
+                className="text-xs font-bold text-primary hover:underline cursor-pointer"
+              >
+                Kelola Semua ({allCertificates.length}) →
+              </button>
+            </div>
           </div>
 
           {/* Mobile Card View */}
@@ -1312,8 +1404,16 @@ export default function CertificatesAdminClient({
                   <p className="text-[11px] text-on-surface-variant">
                     {cert.role_title} • {cert.activity_title}
                   </p>
-                  <div className="mt-1">
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
                     <CertificateUserLinkBadge cert={cert} compact />
+                    <CertificateTeamRowBadge
+                      cert={cert}
+                      teamInfoByAppId={teamInfoByAppId}
+                      onApplied={(id, nextName) => {
+                        handleCertificatePatched(id, { recipient_name: nextName });
+                        router.refresh();
+                      }}
+                    />
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
@@ -1370,6 +1470,16 @@ export default function CertificatesAdminClient({
                         <p className="text-[11px] font-mono text-on-surface-variant">
                           {cert.certificate_number}
                         </p>
+                        <div className="mt-1">
+                          <CertificateTeamRowBadge
+                            cert={cert}
+                            teamInfoByAppId={teamInfoByAppId}
+                            onApplied={(id, nextName) => {
+                              handleCertificatePatched(id, { recipient_name: nextName });
+                              router.refresh();
+                            }}
+                          />
+                        </div>
                       </td>
                       <td className="p-3.5">
                         <p className="font-bold text-on-surface">{cert.role_title}</p>
@@ -1636,6 +1746,7 @@ export default function CertificatesAdminClient({
       <CertificateAccountActionModals
         registeredAccounts={registeredAccounts}
         allCertificates={allCertificates}
+        teamInfoByAppId={teamInfoByAppId}
         editingCert={editingCert}
         onCloseEdit={() => setEditingCert(null)}
         linkingCert={linkingCert}
