@@ -46,7 +46,14 @@ export default function CertificatePreviewModal({
 
   const renderData = useMemo(() => {
     if (!certificate) return null;
-    return certificateRecordToRenderData(certificate, origin, liveTemplate);
+    const base = certificateRecordToRenderData(certificate, origin, liveTemplate);
+    if (certificate.status === "draft") {
+      return {
+        ...base,
+        digital_seal: null,
+      };
+    }
+    return base;
   }, [certificate, origin, liveTemplate]);
 
   if (!isOpen || !certificate || !renderData) return null;
@@ -144,6 +151,18 @@ export default function CertificatePreviewModal({
 
         {/* Body */}
         <div className="p-3.5 sm:p-6 overflow-y-auto flex-1 space-y-4 sm:space-y-5">
+          {isDraft && (
+            <div className="p-3 sm:p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-2.5">
+              <FiAlertTriangle size={17} className="shrink-0 mt-0.5 text-amber-600" />
+              <div className="leading-snug">
+                <p className="font-extrabold">Status Draft — Belum Siap Cetak Final</p>
+                <p className="text-[11px] mt-0.5">
+                  Klik tombol <strong>Kirim</strong> terlebih dahulu sebelum mengunduh/mencetak PNG atau PDF final. Saat Draft dikirim ke status <strong>Sah</strong>, waktu terbit diperbarui sehingga Segel Digital HMAC dan halaman verifikasi QR menjadi aktif dan permanen.
+                </p>
+              </div>
+            </div>
+          )}
+
           {isRevoked && (
             <div className="p-3 sm:p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm font-medium flex items-start gap-2.5">
               <FiAlertTriangle size={18} className="shrink-0 mt-0.5 text-rose-600" />

@@ -89,11 +89,13 @@ export default function CertificateDesignStudio({
   template,
   agendas,
   recipientSamples,
+  onDirtyChange,
   onSaved,
 }: {
   template: CertificateTemplate;
   agendas: CertificateAgendaOption[];
   recipientSamples?: CertificateStudioRecipientSample[];
+  onDirtyChange?: (dirty: boolean) => void;
   onSaved: (updated: CertificateTemplate) => void;
 }) {
   const { success, error: showError } = useToast();
@@ -152,9 +154,15 @@ export default function CertificateDesignStudio({
     ? `${defaultSample.id}::${defaultSample.recipient_name}::${defaultSample.role_title}`
     : "";
   const [prevDefaultSampleKey, setPrevDefaultSampleKey] = useState(currentDefaultSampleKey);
+  const [prevDefaultSampleId, setPrevDefaultSampleId] = useState(defaultSample?.id || "");
   if (currentDefaultSampleKey !== prevDefaultSampleKey) {
     setPrevDefaultSampleKey(currentDefaultSampleKey);
-    if (!hasEditedSample && defaultSample) {
+    const shouldFollowDefault =
+      !hasEditedSample &&
+      defaultSample &&
+      (!selectedSampleId || selectedSampleId === prevDefaultSampleId);
+    setPrevDefaultSampleId(defaultSample?.id || "");
+    if (shouldFollowDefault) {
       setSampleName(defaultSample.recipient_name);
       setSampleRole(defaultSample.role_title);
       setSelectedSampleId(defaultSample.id);
@@ -842,6 +850,20 @@ export default function CertificateDesignStudio({
 
   const [savedSnapshotJson, setSavedSnapshotJson] = useState(serializedCurrentDraft);
   const hasUnsavedChanges = serializedCurrentDraft !== savedSnapshotJson;
+
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedChanges);
+  }, [hasUnsavedChanges, onDirtyChange]);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges || typeof window === "undefined") return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasUnsavedChanges]);
 
   const saveDesignTemplate = async (): Promise<boolean> => {
     if (!title.trim()) {

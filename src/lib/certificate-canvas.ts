@@ -35,7 +35,7 @@ export interface CertificateCanvasBlockBox {
 }
 
 const GOOGLE_CERT_FONTS_HREF =
-  "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,700&family=Plus+Jakarta+Sans:wght@400;600;700&family=Merriweather:ital,wght@0,400;0,700;1,700&family=Montserrat:wght@400;600;700&family=Great+Vibes&display=swap";
+  "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;1,700&family=Plus+Jakarta+Sans:ital,wght@0,400;0,600;0,700;1,700&family=Merriweather:ital,wght@0,400;0,700;1,700&family=Montserrat:ital,wght@0,400;0,600;0,700;1,700&family=Great+Vibes&display=swap";
 
 let fontLoadPromise: Promise<void> | null = null;
 
@@ -709,8 +709,10 @@ export async function renderCertificateToCanvas(
     Math.min(1820, (Math.min(centerX, W - centerX) - 90) * 2)
   );
 
-  // 1. Background fill
+  // 1. Background fill (always opaque white base so transparent PNGs never turn black in JPEG/PDF export)
   if (bgImg) {
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, W, H);
     const imgRatio = bgImg.width / bgImg.height;
     const canvasRatio = W / H;
     let drawW = W;
@@ -1135,16 +1137,63 @@ export async function renderCertificateToCanvas(
       );
     }
 
-    const baseTeamRowH = teamHeaderLine
+    const signersTopY = !showSigners
+      ? H - 70
+      : positions.signers?.y !== undefined
+        ? positions.signers.y - (data.issued_date_label?.trim() ? 155 : 115) * getScale("signers")
+        : data.issued_date_label?.trim()
+          ? 1280
+          : 1320;
+    const estRoleH =
+      showRole && positions.role?.y === undefined
+        ? ((Boolean(showIntro && roleIntro) ? 54 : 0) + 84) * getScale("role") + 18
+        : 0;
+    const estActH =
+      showActivityInfo && positions.activity?.y === undefined
+        ? ((showActivityTitle ? 56 : 0) +
+            (showActivityMeta && (data.activity_date_label || data.location) ? 42 : 0) +
+            (data.description ? 84 : 0) +
+            24) *
+          getScale("activity")
+        : 0;
+    const availableNameVerticalBudget = Math.max(
+      150,
+      signersTopY - curY - estRoleH - estActH - 28
+    );
+
+    const effectiveGridScale = allMultiSlotsPinned ? 1 : fallbackMemberScale;
+    let baseTeamRowH = teamHeaderLine
       ? Math.max(36, Math.round(baseTeamHeaderSize * 1.15) + 18)
       : 0;
-    const scaledTeamRowH = Math.round(baseTeamRowH * teamHeaderScale);
-    const baseMemberSlotH = Math.max(42, Math.round(baseMemberFontSize * 0.92) + 22);
-    const effectiveGridScale = allMultiSlotsPinned ? 1 : fallbackMemberScale;
-    const rowAdvance = Math.max(
+    let scaledTeamRowH = Math.round(baseTeamRowH * teamHeaderScale);
+    let baseMemberSlotH = Math.max(42, Math.round(baseMemberFontSize * 0.92) + 22);
+    let rowAdvance = Math.max(
       Math.round((baseMemberSlotH + 10) * Math.max(0.85, effectiveGridScale)),
       Math.round(baseMemberFontSize * Math.max(0.85, effectiveGridScale) * (colCount >= 2 ? 1.38 : 1.32))
     );
+
+    const rawGridSpanH =
+      (teamHeaderLine ? scaledTeamRowH + 14 : 0) + Math.max(1, rowCount) * rowAdvance;
+    if (!allMultiSlotsPinned && rawGridSpanH > availableNameVerticalBudget) {
+      const vCompress = Math.max(0.55, availableNameVerticalBudget / rawGridSpanH);
+      baseMemberFontSize = Math.max(minNameSize, Math.floor(baseMemberFontSize * vCompress));
+      if (teamHeaderLine) {
+        baseTeamHeaderSize = Math.max(
+          16,
+          Math.floor(baseTeamHeaderSize * Math.min(1, vCompress * 1.05))
+        );
+      }
+      baseTeamRowH = teamHeaderLine
+        ? Math.max(32, Math.round(baseTeamHeaderSize * 1.12) + 14)
+        : 0;
+      scaledTeamRowH = Math.round(baseTeamRowH * teamHeaderScale);
+      baseMemberSlotH = Math.max(36, Math.round(baseMemberFontSize * 0.9) + 18);
+      rowAdvance = Math.max(
+        Math.round((baseMemberSlotH + 8) * Math.max(0.85, effectiveGridScale)),
+        Math.round(baseMemberFontSize * Math.max(0.85, effectiveGridScale) * (colCount >= 2 ? 1.32 : 1.26))
+      );
+    }
+
     const gridBaseY = curY;
     const gridStartY =
       gridBaseY +
@@ -1196,7 +1245,7 @@ export async function renderCertificateToCanvas(
         slotFontSize = fitTextFontSize(
           ctx,
           lineText,
-          Math.max(180, slotW - 36),
+          Math.max(150, (slotW - 36) / Math.max(1, slotScale)),
           getFontSpec,
           defaultFontSize,
           12
@@ -1262,7 +1311,7 @@ export async function renderCertificateToCanvas(
 
     const pinnedRole = positions.role;
     const roleAnchorX = pinnedRole?.x ?? centerX;
-    const roleAnchorY = pinnedRole?.y ?? curY + roleH / 2 - 8;
+    const roleAnchorY = pinnedRole?.y ?? curY + Math.round((roleH * roleScale) / 2) - 8;
 
     ctx.save();
     ctx.translate(roleAnchorX, roleAnchorY);
@@ -1301,7 +1350,7 @@ export async function renderCertificateToCanvas(
 
     pushBlockBox("role", "Peran / Predikat", roleAnchorX, roleAnchorY, roleW, roleH, roleScale);
     if (pinnedRole?.y === undefined) {
-      curY += roleH + 18;
+      curY += Math.round(roleH * roleScale) + 18;
     }
   }
 
@@ -1341,7 +1390,7 @@ export async function renderCertificateToCanvas(
     );
     const pinnedAct = positions.activity;
     const actAnchorX = pinnedAct?.x ?? centerX;
-    const actAnchorY = pinnedAct?.y ?? curY + actH / 2;
+    const actAnchorY = pinnedAct?.y ?? curY + Math.round((actH * actScale) / 2);
 
     if (activityLines.length > 0 || metaLine || descLines.length > 0) {
       ctx.save();

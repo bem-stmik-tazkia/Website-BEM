@@ -1624,6 +1624,11 @@ export default function CertificatesAdminClient({
 
       <CertificatePreviewModal
         certificate={previewCert}
+        liveTemplate={
+          previewCert?.template_id
+            ? templates.find((t) => t.id === previewCert.template_id) ?? null
+            : null
+        }
         isOpen={Boolean(previewCert)}
         onClose={() => setPreviewCert(null)}
       />

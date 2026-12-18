@@ -527,6 +527,7 @@ export default function TemplateDetailClient({
   const [busyAction, setBusyAction] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [togglingFeedbackGate, setTogglingFeedbackGate] = useState(false);
+  const [hasUnsavedDesign, setHasUnsavedDesign] = useState(false);
 
   const uploadCustomCertFile = async (
     file: File,
@@ -1322,18 +1323,26 @@ export default function TemplateDetailClient({
           >
             <FiSliders size={14} />
             <span>Desain &amp; TTD</span>
+            {hasUnsavedDesign && (
+              <span
+                title="Ada perubahan desain yang belum disimpan"
+                className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
+              />
+            )}
           </button>
         </div>
       </div>
 
-      {/* TAB 1: DESIGN STUDIO */}
-      {activeTab === "design" && (
+      {/* TAB 1: DESIGN STUDIO (tetap ter-mount saat pindah tab agar ubahan sebelum simpan tidak hilang) */}
+      <div className={activeTab === "design" ? "block" : "hidden"}>
         <CertificateDesignStudio
           template={template}
           agendas={initialDetail.agendas}
           recipientSamples={designPreviewSamples}
+          onDirtyChange={setHasUnsavedDesign}
           onSaved={(updated) => {
             const agendaChanged = updated.agenda_id !== template.agenda_id;
+            const prevDefaultIssued = template.issued_date_label;
             const nextSnapshot = buildTemplateSnapshot(updated);
             setTemplate(updated);
             setCertificates((prev) =>
@@ -1344,6 +1353,11 @@ export default function TemplateDetailClient({
                       agenda_id: updated.agenda_id,
                       activity_title: updated.title,
                       activity_date_label: updated.event_date_label,
+                      issued_date_label:
+                        !c.issued_date_label ||
+                        (prevDefaultIssued && c.issued_date_label === prevDefaultIssued)
+                          ? updated.issued_date_label
+                          : c.issued_date_label,
                       render_snapshot: nextSnapshot,
                     }
                   : c
@@ -1356,7 +1370,7 @@ export default function TemplateDetailClient({
             router.refresh();
           }}
         />
-      )}
+      </div>
 
       {/* TAB 2: ISSUE RECIPIENTS */}
       {activeTab === "issue" && (

@@ -716,7 +716,7 @@ export async function saveCertificateTemplate(
     if (input.id && UUID_REGEX.test(input.id)) {
       const { data: prevTpl } = await service
         .from("certificate_templates")
-        .select("background_image_url, signers")
+        .select("background_image_url, signers, issued_date_label")
         .eq("id", input.id)
         .maybeSingle();
 
@@ -764,6 +764,26 @@ export async function saveCertificateTemplate(
           ok: false,
           error: `Desain tersimpan, namun gagal menyinkronkan ke sertifikat terbit: ${syncCertErr.message}`,
         };
+      }
+
+      if (prevTpl && prevTpl.issued_date_label !== payload.issued_date_label) {
+        const syncDateQueries = [
+          service
+            .from("certificates")
+            .update({ issued_date_label: payload.issued_date_label })
+            .eq("template_id", input.id)
+            .is("issued_date_label", null),
+        ];
+        if (prevTpl.issued_date_label) {
+          syncDateQueries.push(
+            service
+              .from("certificates")
+              .update({ issued_date_label: payload.issued_date_label })
+              .eq("template_id", input.id)
+              .eq("issued_date_label", prevTpl.issued_date_label)
+          );
+        }
+        await Promise.all(syncDateQueries);
       }
 
       if (prevTpl) {
