@@ -290,6 +290,7 @@ export function CertificateAccountEmailPicker({
 export function CertificateAccountActionModals({
   registeredAccounts,
   allCertificates = [],
+  teamInfoByAppId,
   editingCert,
   onCloseEdit,
   linkingCert,
@@ -305,6 +306,7 @@ export function CertificateAccountActionModals({
 }: {
   registeredAccounts: CertificateRegisteredAccountOption[];
   allCertificates?: CertificateRecord[];
+  teamInfoByAppId?: Record<string, { teamName: string | null; memberNames: string[] }>;
   editingCert: CertificateRecord | null;
   onCloseEdit: () => void;
   linkingCert: CertificateRecord | null;
@@ -330,6 +332,11 @@ export function CertificateAccountActionModals({
           cert={editingCert}
           allCertificates={allCertificates}
           registeredAccounts={registeredAccounts}
+          teamSuggestion={
+            editingCert.application_id
+              ? teamInfoByAppId?.[editingCert.application_id]
+              : undefined
+          }
           busyAction={busyAction}
           setBusyAction={setBusyAction}
           onClose={onCloseEdit}
@@ -483,6 +490,7 @@ function EditCertificateModalInner({
   cert,
   allCertificates,
   registeredAccounts,
+  teamSuggestion,
   busyAction,
   setBusyAction,
   onClose,
@@ -492,6 +500,7 @@ function EditCertificateModalInner({
   cert: CertificateRecord;
   allCertificates: CertificateRecord[];
   registeredAccounts: CertificateRegisteredAccountOption[];
+  teamSuggestion?: { teamName: string | null; memberNames: string[] };
   busyAction: boolean;
   setBusyAction: (v: boolean) => void;
   onClose: () => void;
@@ -500,6 +509,7 @@ function EditCertificateModalInner({
 }) {
   const { success, error: showError } = useToast();
   const [editName, setEditName] = useState(cert.recipient_name);
+  const [teamInsertDraft, setTeamInsertDraft] = useState("");
   const initialEmail = cert.linked_user_email || cert.recipient_email || "";
   const [editEmail, setEditEmail] = useState(initialEmail);
   const [editRole, setEditRole] = useState(cert.role_title);
@@ -683,38 +693,81 @@ function EditCertificateModalInner({
             />
             {(() => {
               const splitInfo = splitRecipientTeamLines(editName);
-              if (splitInfo.teamHeaderLine) {
-                return (
-                  <p className="text-[11px] text-indigo-700 bg-indigo-50/70 border border-indigo-200/70 rounded-lg px-2.5 py-1.5 leading-snug">
-                    <strong>Nama Tim (kecil):</strong> {splitInfo.teamHeaderLine} •{" "}
-                    <strong>{splitInfo.memberLines.length} Nama Anggota (besar)</strong>. Atur detail ukuran di menu Desain Template.
-                  </p>
-                );
-              }
-              if (splitInfo.allLines.length >= 2) {
-                return (
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-surface-variant/25 border border-outline-variant/30 rounded-lg px-2.5 py-1.5 text-[11px] text-on-surface-variant">
-                    <span>
-                      {splitInfo.allLines.length} nama tampil sejajar dalam grid. Punya nama tim di atasnya?
-                    </span>
+              const suggestedTeamLabel = teamSuggestion?.teamName
+                ? formatCertificateTeamName(teamSuggestion.teamName)
+                : "";
+              const suggestedTeamFull =
+                suggestedTeamLabel &&
+                [
+                  suggestedTeamLabel,
+                  ...(teamSuggestion?.memberNames.length
+                    ? teamSuggestion.memberNames
+                    : splitInfo.allLines),
+                ].join("\n");
+
+              return (
+                <div className="space-y-1.5">
+                  {suggestedTeamFull && editName.trim() !== suggestedTeamFull.trim() && (
                     <button
                       type="button"
-                      onClick={() => {
-                        const first = splitInfo.allLines[0];
-                        const rest = splitInfo.allLines.slice(1);
-                        setEditName([formatCertificateTeamName(first), ...rest].join("\n"));
-                      }}
-                      className="font-bold text-primary hover:underline cursor-pointer shrink-0"
+                      onClick={() => setEditName(suggestedTeamFull)}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[11px] font-bold text-indigo-800 cursor-pointer"
                     >
-                      Jadikan Baris 1 = Nama Tim
+                      + Gunakan Format Tim + Anggota: &ldquo;{suggestedTeamLabel}&rdquo; (Nama Tim kecil, anggota besar)
                     </button>
-                  </div>
-                );
-              }
-              return (
-                <p className="text-[10px] text-on-surface-variant leading-snug">
-                  Tip tim: tulis <span className="font-mono font-semibold">Tim NamaTim</span> di baris ke-1 (tampil kecil) lalu daftar nama anggota di baris berikutnya (tampil besar).
-                </p>
+                  )}
+
+                  {splitInfo.teamHeaderLine ? (
+                    <p className="text-[11px] text-indigo-700 bg-indigo-50/70 border border-indigo-200/70 rounded-lg px-2.5 py-1.5 leading-snug">
+                      <strong>Nama Tim (kecil):</strong> {splitInfo.teamHeaderLine} •{" "}
+                      <strong>{splitInfo.memberLines.length} Nama Anggota (besar)</strong>. Atur detail ukuran di menu Desain Template.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap items-center gap-1.5 bg-surface-variant/20 border border-outline-variant/30 rounded-lg p-1.5">
+                        <input
+                          type="text"
+                          value={teamInsertDraft}
+                          onChange={(e) => setTeamInsertDraft(e.target.value)}
+                          placeholder="Sisipkan Nama Tim di baris ke-1 (mis. sorak HIHU)"
+                          className="flex-1 min-w-[160px] bg-background border border-outline-variant/40 rounded-md px-2 py-1 text-[11px] outline-none focus:border-primary"
+                        />
+                        <button
+                          type="button"
+                          disabled={!teamInsertDraft.trim()}
+                          onClick={() => {
+                            const formattedTeam = formatCertificateTeamName(teamInsertDraft);
+                            if (!formattedTeam) return;
+                            const bodyLines = splitInfo.allLines;
+                            setEditName([formattedTeam, ...bodyLines].join("\n"));
+                            setTeamInsertDraft("");
+                          }}
+                          className="px-2.5 py-1 rounded-md bg-primary text-white text-[10px] font-bold hover:bg-primary/90 disabled:opacity-45 cursor-pointer shrink-0"
+                        >
+                          + Baris Tim (Kecil)
+                        </button>
+                      </div>
+                      {splitInfo.allLines.length >= 2 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-on-surface-variant px-1">
+                          <span>
+                            {splitInfo.allLines.length} nama sejajar otomatis. Jika baris ke-1 sudah nama tim:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const first = splitInfo.allLines[0];
+                              const rest = splitInfo.allLines.slice(1);
+                              setEditName([formatCertificateTeamName(first), ...rest].join("\n"));
+                            }}
+                            className="font-bold text-primary hover:underline cursor-pointer shrink-0"
+                          >
+                            Jadikan Baris 1 = Nama Tim
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
               );
             })()}
           </div>

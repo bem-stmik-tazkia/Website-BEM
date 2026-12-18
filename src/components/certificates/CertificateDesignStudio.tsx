@@ -449,6 +449,40 @@ export default function CertificateDesignStudio({
     });
   };
 
+  const hasPinnedRecipientCoords = useMemo(
+    () =>
+      CERTIFICATE_RECIPIENT_SLOT_IDS.some(
+        (slotId) =>
+          layoutConfig.positions?.[slotId]?.x !== undefined ||
+          layoutConfig.positions?.[slotId]?.y !== undefined ||
+          layoutConfig.positions?.[slotId]?.width !== undefined
+      ),
+    [layoutConfig.positions]
+  );
+
+  const handleResetRecipientCoordsKeepScale = () => {
+    setLayoutConfig((prev) => {
+      if (!prev.positions) return prev;
+      const nextPos = { ...prev.positions };
+      for (const slotId of CERTIFICATE_RECIPIENT_SLOT_IDS) {
+        const cur = nextPos[slotId];
+        if (!cur) continue;
+        if (cur.scale !== undefined) {
+          nextPos[slotId] = { scale: cur.scale };
+        } else {
+          delete nextPos[slotId];
+        }
+      }
+      return {
+        ...prev,
+        positions: Object.keys(nextPos).length > 0 ? nextPos : undefined,
+      };
+    });
+    if (isRecipientSlotBlockId(selectedBlockId)) {
+      setSelectedBlockId(null);
+    }
+  };
+
   const handleResetAllRecipientPositions = () => {
     setLayoutConfig((prev) => {
       const nextPos = prev.positions ? { ...prev.positions } : undefined;
@@ -2083,6 +2117,25 @@ export default function CertificateDesignStudio({
                   )}
                 </div>
               )}
+
+              {hasPinnedRecipientCoords && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-amber-300/60 bg-amber-50/70 rounded-lg px-2 py-1 text-[10px] text-amber-950">
+                  <span className="leading-snug">
+                    Posisi nama pernah digeser manual — klik <strong>Rapikan Posisi Nama</strong> agar semua jumlah anggota tersusun rapi seragam (skala tetap).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleResetRecipientCoordsKeepScale}
+                    className="px-2 py-0.5 rounded bg-amber-600 text-white font-bold hover:bg-amber-700 cursor-pointer shrink-0"
+                  >
+                    Rapikan Posisi Nama
+                  </button>
+                </div>
+              )}
+
+              <p className="text-[10px] text-on-surface-variant leading-snug pt-0.5">
+                Catatan: <strong>Data Pratinjau</strong> hanya simulasi tampilan desain. Untuk menambah/ubah Nama Tim pada sertifikat yang sudah dibuat, edit di tab <strong>Daftar Terbit</strong> atau menu <strong>Kelola E-Sertifikat</strong> (ikon pensil).
+              </p>
             </div>
           </div>
 

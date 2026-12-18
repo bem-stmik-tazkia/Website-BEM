@@ -1214,6 +1214,19 @@ export default function TemplateDetailClient({
     return out;
   }, [applicantRows, certificates]);
 
+  const teamInfoByAppId = useMemo(() => {
+    const out: Record<string, { teamName: string | null; memberNames: string[] }> = {};
+    for (const c of acceptedCandidates) {
+      if (c.team_name || c.team_members.length > 0) {
+        out[c.application_id] = {
+          teamName: c.team_name,
+          memberNames: c.team_members.map((m) => m.name),
+        };
+      }
+    }
+    return out;
+  }, [acceptedCandidates]);
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -2875,6 +2888,7 @@ export default function TemplateDetailClient({
       <CertificateAccountActionModals
         registeredAccounts={registeredAccounts}
         allCertificates={certificates}
+        teamInfoByAppId={teamInfoByAppId}
         editingCert={editingCert}
         onCloseEdit={() => setEditingCert(null)}
         linkingCert={linkingCert}
