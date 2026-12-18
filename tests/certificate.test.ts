@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildCertificateShareMessage,
+  buildLinkedInAddCertificationUrl,
   buildTemplateSnapshot,
+  buildWhatsAppShareUrl,
   certificateRecordToRenderData,
   clampCertificateLayoutConfig,
+  compactCertificateQrUrl,
   computeCertificateAccountStats,
   extractApplicantDetailForCertificate,
   extractApplicantInfoForCertificate,
@@ -37,7 +41,9 @@ import {
   verifyCertificateSealMatch,
 } from "../src/lib/certificate-seal";
 import { isSafePdfBuffer } from "../src/lib/imageValidation";
+import QRCode from "qrcode";
 import { buildA4LandscapePdfFromJpeg } from "../src/lib/certificate-pdf";
+import { decodeQrWithEnhancements } from "../src/lib/qr-scanner-decode";
 
 test("generateCertificateCode returns TZK-YYYY-XXXXXXXXXX formatted 10-char unique codes", () => {
   const code1 = generateCertificateCode(new Date("2026-11-27T00:00:00Z"));
@@ -818,8 +824,133 @@ test("parseScannedCertificateQrPayload safely extracts code, seal sig, and signe
     }
   );
 
+  // Accepts hyphenated HMAC seal parameters and preserves signer index
+  assert.deepEqual(
+    parseScannedCertificateQrPayload(
+      "https://bem.stmik.tazkia.ac.id/sertifikat/TZK-2026-54MF3UNB8N?sig=5072-E165-AE5C-1C97&signer=1"
+    ),
+    {
+      code: "TZK-2026-54MF3UNB8N",
+      sig: "5072E165AE5C1C97",
+      signer: "1",
+      targetPath: "/sertifikat/TZK-2026-54MF3UNB8N?sig=5072E165AE5C1C97&signer=1",
+    }
+  );
+
+  assert.equal(
+    compactCertificateQrUrl(
+      "https://bem.stmik.tazkia.ac.id/sertifikat/TZK-2026-54MF3UNB8N?sig=5072-E165-AE5C-1C97",
+      0
+    ),
+    "https://bem.stmik.tazkia.ac.id/sertifikat/TZK-2026-54MF3UNB8N?sig=5072E165AE5C1C97&signer=1"
+  );
+
   // Reject arbitrary external URLs / XSS payloads / non-matching routes
   assert.equal(parseScannedCertificateQrPayload("https://evil.example.com/login"), null);
   assert.equal(parseScannedCertificateQrPayload("javascript:alert(1)"), null);
   assert.equal(parseScannedCertificateQrPayload(""), null);
+});
+
+test("decodeQrWithEnhancements recovers slightly blurred printed 88px TTE QR codes", () => {
+  const targetUrl =
+    "https://bem.stmik.tazkia.ac.id/sertifikat/TZK-2026-54MF3UNB8N?sig=5072-E165-AE5C-1C97&signer=1";
+  const qr = QRCode.create(targetUrl, { errorCorrectionLevel: "M" });
+  const modules = qr.modules.size;
+  const box = 88;
+  const pad = 8;
+  const cell = (box - pad * 2) / modules;
+  const size = 140;
+  const offset = 26;
+  const sharp = new Uint8ClampedArray(size * size * 4).fill(255);
+
+  for (let r = 0; r < modules; r++) {
+    for (let c = 0; c < modules; c++) {
+      if (qr.modules.get(r, c)) {
+        const x0 = Math.floor(offset + pad + c * cell);
+        const y0 = Math.floor(offset + pad + r * cell);
+        const cw = Math.ceil(cell);
+        for (let yy = y0; yy < y0 + cw; yy++) {
+          for (let xx = x0; xx < x0 + cw; xx++) {
+            const idx = (yy * size + xx) * 4;
+            sharp[idx] = 15;
+            sharp[idx + 1] = 23;
+            sharp[idx + 2] = 42;
+          }
+        }
+      }
+    }
+  }
+
+  // Apply gentle 3x3 ink-bleed blur like a smartphone photo of printed A4 paper
+  const blurred = new Uint8ClampedArray(size * size * 4).fill(255);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let sum = 0;
+      let weight = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const yy = Math.min(size - 1, Math.max(0, y + dy));
+          const xx = Math.min(size - 1, Math.max(0, x + dx));
+          const k = dx === 0 && dy === 0 ? 4 : dx === 0 || dy === 0 ? 2 : 1;
+          sum += sharp[(yy * size + xx) * 4] * k;
+          weight += k;
+        }
+      }
+      const v = Math.round(sum / weight);
+      const outIdx = (y * size + x) * 4;
+      blurred[outIdx] = v;
+      blurred[outIdx + 1] = v;
+      blurred[outIdx + 2] = v;
+    }
+  }
+
+  assert.equal(
+    decodeQrWithEnhancements(blurred, size, size, { allowSharpenFallback: false }),
+    null
+  );
+  assert.equal(
+    decodeQrWithEnhancements(blurred, size, size, { allowSharpenFallback: true }),
+    targetUrl
+  );
+});
+
+test("buildLinkedInAddCertificationUrl and share helpers generate accurate LinkedIn & WhatsApp payloads", () => {
+  const linkedInUrl = buildLinkedInAddCertificationUrl({
+    activityTitle: "Open Volunteer PJ Lomba",
+    roleTitle: "Panitia",
+    certificateCode: "tzk-2026-54mf3unb8n",
+    issuedAt: "2026-12-11T10:00:00Z",
+    verifyUrl: "https://bem.stmik.tazkia.ac.id/sertifikat/TZK-2026-54MF3UNB8N?sig=ABCDEF12",
+  });
+  const parsed = new URL(linkedInUrl);
+  assert.equal(parsed.origin + parsed.pathname, "https://www.linkedin.com/profile/add");
+  assert.equal(parsed.searchParams.get("startTask"), "CERTIFICATION_NAME");
+  assert.equal(parsed.searchParams.get("name"), "Panitia — Open Volunteer PJ Lomba");
+  assert.equal(parsed.searchParams.get("organizationName"), "BEM STMIK Tazkia");
+  assert.equal(parsed.searchParams.get("issueYear"), "2026");
+  assert.equal(parsed.searchParams.get("issueMonth"), "12");
+  assert.equal(parsed.searchParams.get("certId"), "TZK-2026-54MF3UNB8N");
+  assert.equal(
+    parsed.searchParams.get("certUrl"),
+    "https://bem.stmik.tazkia.ac.id/sertifikat/TZK-2026-54MF3UNB8N?sig=ABCDEF12"
+  );
+
+  const shareId = buildCertificateShareMessage({
+    locale: "id",
+    mode: "owner",
+    recipientName: "Muhammad Hafidz Alaziz",
+    roleTitle: "Panitia",
+    activityTitle: "📢 Open Volunteer PJ Lomba",
+    certificateCode: "TZK-2026-54MF3UNB8N",
+    certificateNumber: "001/SERT/BEM-TAZKIA/XII/2026",
+    verifyUrl: "https://bem.stmik.tazkia.ac.id/id/sertifikat/TZK-2026-54MF3UNB8N",
+  });
+  assert.doesNotMatch(shareId.fullMessage, /📢|\uFFFD/);
+  assert.match(shareId.fullMessage, /Open Volunteer PJ Lomba/);
+  assert.match(shareId.fullMessage, /Panitia/);
+  assert.match(shareId.fullMessage, /001\/SERT\/BEM-TAZKIA\/XII\/2026/);
+  assert.match(shareId.fullMessage, /https:\/\/bem\.stmik\.tazkia\.ac\.id\/id\/sertifikat\/TZK-2026-54MF3UNB8N$/);
+
+  const waHref = buildWhatsAppShareUrl(shareId.fullMessage);
+  assert.ok(waHref.startsWith("https://wa.me/?text="));
 });

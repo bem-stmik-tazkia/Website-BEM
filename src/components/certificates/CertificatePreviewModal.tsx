@@ -8,14 +8,19 @@ import {
   FiExternalLink,
   FiFileText,
   FiImage,
+  FiShare2,
   FiShield,
   FiX,
   FiAlertTriangle,
   FiZoomIn,
   FiZoomOut,
 } from "react-icons/fi";
+import { SiWhatsapp } from "react-icons/si";
 import type { CertificateRecord, CertificateTemplate } from "@/types/certificate";
 import {
+  buildCertificateShareMessage,
+  buildLinkedInAddCertificationUrl,
+  buildWhatsAppShareUrl,
   certificateRecordToRenderData,
   formatRecipientInlineSummary,
   getCertificateVerifyUrl,
@@ -32,14 +37,19 @@ export default function CertificatePreviewModal({
   liveTemplate,
   isOpen,
   onClose,
+  showLinkedInAdd = false,
+  locale = "id",
 }: {
   certificate: CertificateRecord | null;
   liveTemplate?: CertificateTemplate | null;
   isOpen: boolean;
   onClose: () => void;
+  showLinkedInAdd?: boolean;
+  locale?: string;
 }) {
   const [downloadingType, setDownloadingType] = useState<"pdf" | "png" | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [sharedCopied, setSharedCopied] = useState(false);
   const [zoom, setZoom] = useState<number>(1);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -68,17 +78,59 @@ export default function CertificatePreviewModal({
     "",
     { seal: certificate.digital_seal }
   );
-  const verifyHref = getCertificateVerifyUrl(
+  const shareVerifyHref = getCertificateVerifyUrl(
     certificate.certificate_code,
     origin,
-    { seal: certificate.digital_seal }
+    { seal: certificate.digital_seal, locale }
   );
+
+  const sharePayload = buildCertificateShareMessage({
+    locale,
+    mode: "owner",
+    recipientName: certificate.recipient_name,
+    roleTitle: certificate.role_title,
+    activityTitle: certificate.activity_title,
+    certificateCode: certificate.certificate_code,
+    certificateNumber: certificate.certificate_number,
+    verifyUrl: shareVerifyHref,
+  });
+
+  const whatsappShareHref = buildWhatsAppShareUrl(sharePayload.fullMessage);
+  const linkedInAddHref = buildLinkedInAddCertificationUrl({
+    activityTitle: certificate.activity_title,
+    roleTitle: certificate.role_title,
+    certificateCode: certificate.certificate_code,
+    issuedAt: certificate.issued_at,
+    verifyUrl: shareVerifyHref,
+  });
 
   const handleCopyVerifyLink = async () => {
     try {
-      await navigator.clipboard.writeText(verifyHref);
+      await navigator.clipboard.writeText(shareVerifyHref);
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleShareCertificate = async () => {
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: sharePayload.title,
+          text: sharePayload.text,
+          url: shareVerifyHref,
+        });
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(sharePayload.fullMessage);
+      setSharedCopied(true);
+      setTimeout(() => setSharedCopied(false), 2000);
     } catch {
       // ignore clipboard errors
     }
@@ -105,8 +157,8 @@ export default function CertificatePreviewModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center p-2.5 sm:p-5 bg-black/70 backdrop-blur-sm">
-      <div className="bg-surface w-full max-w-5xl rounded-2xl sm:rounded-3xl shadow-2xl border border-outline-variant/30 overflow-hidden flex flex-col max-h-[94dvh] animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-5 bg-black/70 backdrop-blur-sm">
+      <div className="bg-surface w-full max-w-5xl rounded-2xl sm:rounded-3xl shadow-2xl border border-outline-variant/30 overflow-hidden flex flex-col max-h-[90dvh] animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="px-4 py-3 sm:px-5 sm:py-4 border-b border-outline-variant/25 flex items-center justify-between gap-2.5 bg-surface-variant/15 shrink-0">
           <div className="min-w-0">
@@ -150,7 +202,7 @@ export default function CertificatePreviewModal({
         </div>
 
         {/* Body */}
-        <div className="p-3.5 sm:p-6 overflow-y-auto flex-1 space-y-4 sm:space-y-5">
+        <div className="dialog-scroll p-3.5 sm:p-6 overflow-y-auto flex-1 space-y-3.5 sm:space-y-5">
           {isDraft && (
             <div className="p-3 sm:p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-2.5">
               <FiAlertTriangle size={17} className="shrink-0 mt-0.5 text-amber-600" />
@@ -215,15 +267,15 @@ export default function CertificatePreviewModal({
               <div style={zoom > 1 ? { width: `${zoom * 100}%`, minWidth: "100%" } : undefined}>
                 <CertificateCanvasPreview
                   data={renderData}
-                  scale={Math.min(1, Number((0.55 * zoom).toFixed(2)))}
+                  scale={Math.min(1, Number((0.75 * zoom).toFixed(2)))}
                 />
               </div>
             </div>
           </div>
 
           {/* Info Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 text-xs">
-            <div className="p-3 rounded-2xl bg-surface-variant/20 border border-outline-variant/25 min-w-0">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 text-xs">
+            <div className="col-span-2 sm:col-span-1 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-surface-variant/20 border border-outline-variant/25 min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant block">
                 Nama Penerima
               </span>
@@ -231,7 +283,7 @@ export default function CertificatePreviewModal({
                 {certificate.recipient_name}
               </span>
             </div>
-            <div className="p-3 rounded-2xl bg-surface-variant/20 border border-outline-variant/25 min-w-0">
+            <div className="col-span-2 sm:col-span-1 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-surface-variant/20 border border-outline-variant/25 min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant block">
                 Nomor Sertifikat
               </span>
@@ -239,7 +291,7 @@ export default function CertificatePreviewModal({
                 {certificate.certificate_number}
               </span>
             </div>
-            <div className="p-3 rounded-2xl bg-surface-variant/20 border border-outline-variant/25 min-w-0">
+            <div className="p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-surface-variant/20 border border-outline-variant/25 min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant block">
                 Peran / Predikat
               </span>
@@ -247,7 +299,7 @@ export default function CertificatePreviewModal({
                 {certificate.role_title}
               </span>
             </div>
-            <div className="p-3 rounded-2xl bg-surface-variant/20 border border-outline-variant/25 min-w-0">
+            <div className="p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-surface-variant/20 border border-outline-variant/25 min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant block">
                 Tanggal Terbit
               </span>
@@ -256,21 +308,19 @@ export default function CertificatePreviewModal({
               </span>
             </div>
           </div>
-        </div>
 
-        {/* Footer Actions */}
-        <div className="p-3.5 sm:px-6 sm:py-4 border-t border-outline-variant/25 bg-surface flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
+          {/* Verify, Share & LinkedIn Strip (Inside Scrollable Body) */}
+          <div className="rounded-xl sm:rounded-2xl bg-surface-variant/15 border border-outline-variant/25 p-2.5 sm:p-3">
             {isDraft ? (
-              <span className="col-span-2 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800">
                 QR &amp; halaman verifikasi aktif setelah sertifikat dikirim ke pendaftar.
               </span>
             ) : (
-              <>
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleCopyVerifyLink}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant/50 text-[11px] sm:text-xs font-bold text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-surface border border-outline-variant/45 text-[11px] sm:text-xs font-bold text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer"
                 >
                   {copiedCode ? <FiCheck size={14} className="text-emerald-600 shrink-0" /> : <FiCopy size={14} className="shrink-0" />}
                   <span className="truncate">{copiedCode ? "Link Disalin" : "Salin Link QR"}</span>
@@ -279,15 +329,63 @@ export default function CertificatePreviewModal({
                   href={verifyPathWithSeal}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant/50 text-[11px] sm:text-xs font-bold text-on-surface hover:border-primary hover:text-primary transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-surface border border-outline-variant/45 text-[11px] sm:text-xs font-bold text-on-surface hover:border-primary hover:text-primary transition-colors"
                 >
                   <FiExternalLink size={14} className="shrink-0" />
                   <span className="truncate">Halaman QR</span>
                 </a>
-              </>
+                {!isRevoked && (
+                  <>
+                    <a
+                      href={whatsappShareHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#25D366]/10 border border-[#25D366]/35 text-[11px] sm:text-xs font-bold text-[#128C7E] hover:bg-[#25D366]/20 transition-colors"
+                    >
+                      <SiWhatsapp size={14} className="shrink-0" />
+                      <span className="truncate">WhatsApp</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={handleShareCertificate}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-surface border border-outline-variant/45 text-[11px] sm:text-xs font-bold text-on-surface hover:border-primary hover:text-primary transition-colors cursor-pointer"
+                    >
+                      {sharedCopied ? (
+                        <FiCheck size={14} className="text-emerald-600 shrink-0" />
+                      ) : (
+                        <FiShare2 size={14} className="shrink-0" />
+                      )}
+                      <span className="truncate">{sharedCopied ? "Pesan Disalin" : "Bagikan"}</span>
+                    </button>
+                    {showLinkedInAdd && (
+                      <a
+                        href={linkedInAddHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="col-span-2 sm:col-auto sm:ms-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0A66C2] hover:bg-[#004182] text-white text-[11px] sm:text-xs font-bold shadow-xs transition-colors"
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          width="14"
+                          height="14"
+                          fill="currentColor"
+                          aria-hidden="true"
+                          className="shrink-0"
+                        >
+                          <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z" />
+                        </svg>
+                        <span className="truncate">Pasang di LinkedIn</span>
+                      </a>
+                    )}
+                  </>
+                )}
+              </div>
             )}
           </div>
+        </div>
 
+        {/* Clean Single-Row Footer Actions (Download Primary CTAs) */}
+        <div className="px-3.5 py-3 sm:px-6 sm:py-3.5 border-t border-outline-variant/25 bg-surface flex items-center justify-end gap-2 shrink-0">
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
             {isRevoked ? (
               <span className="col-span-2 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">

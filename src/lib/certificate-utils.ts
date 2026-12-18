@@ -95,11 +95,26 @@ export const CERTIFICATE_DESIGN_PRESETS: Array<{
 
 export function sanitizeCertificateText(raw: unknown, maxLength: number): string {
   if (typeof raw !== "string") return "";
-  return raw
-    .replace(/[\u0000-\u001F\u007F]/g, " ")
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F\uFFFD]/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLength);
+    .trim();
+  const codePoints = Array.from(cleaned);
+  return codePoints.length > maxLength ? codePoints.slice(0, maxLength).join("") : cleaned;
+}
+
+/**
+ * Removes decorative Unicode emojis/pictographs from formal titles before embedding
+ * into WhatsApp protocol links, LinkedIn forms, or Satori Open Graph PNG cards.
+ */
+export function stripCertificateDecorativeEmojis(raw: unknown, maxLength = 160): string {
+  const sanitized = sanitizeCertificateText(raw, maxLength * 2);
+  if (!sanitized) return "";
+  const stripped = sanitized
+    .replace(/\p{Extended_Pictographic}[\uFE0E\uFE0F\u200D\p{Extended_Pictographic}]*/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return sanitizeCertificateText(stripped || sanitized, maxLength);
 }
 
 export function sanitizeCertificateMultilineText(
@@ -713,13 +728,18 @@ export function sanitizeCertificateFilename(name: string): string {
 export function getCertificateVerifyUrl(
   code: string,
   origin?: string,
-  options?: { seal?: string | null; signerIndex?: number | null }
+  options?: { seal?: string | null; signerIndex?: number | null; locale?: string | null }
 ): string {
   const cleanCode = encodeURIComponent(code.trim().toUpperCase());
   const baseOrigin =
     origin?.replace(/\/+$/g, "") ||
     (typeof window !== "undefined" ? window.location.origin : "");
-  const basePath = baseOrigin ? `${baseOrigin}/sertifikat/${cleanCode}` : `/sertifikat/${cleanCode}`;
+  const cleanLocale =
+    options?.locale && /^(?:id|en|ar|fr|ja)$/i.test(options.locale.trim())
+      ? options.locale.trim().toLowerCase()
+      : null;
+  const routePath = cleanLocale ? `/${cleanLocale}/sertifikat/${cleanCode}` : `/sertifikat/${cleanCode}`;
+  const basePath = baseOrigin ? `${baseOrigin}${routePath}` : routePath;
   const params = new URLSearchParams();
   if (options?.seal && options.seal.trim()) {
     params.set("sig", options.seal.trim().toUpperCase());
@@ -743,9 +763,50 @@ export interface ParsedScannedCertificatePayload {
   targetPath: string;
 }
 
-const SEAL_PARAM_REGEX = /^[A-F0-9]{8,64}$/i;
+const SEAL_PARAM_REGEX = /^(?=(?:[^A-F0-9]*[A-F0-9]){8,64})[A-F0-9-]+$/i;
 const SIGNER_PARAM_REGEX = /^\d{1,2}$/;
 const VERIFY_PATH_REGEX = /(?:^|\/)(?:(?:id|en|ar|fr|ja)\/)?sertifikat\/([^/?#]+)/i;
+
+/**
+ * Strips hyphens from HMAC seal parameters in QR payloads to keep QR density minimal
+ * while retaining full verification compatibility.
+ */
+export function compactCertificateQrUrl(
+  baseVerifyUrl: string,
+  signerIndex?: number | null
+): string {
+  const fallback = "https://bem.stmik.tazkia.ac.id/sertifikat";
+  const target = (baseVerifyUrl || fallback).trim();
+  try {
+    const parsed = new URL(target, "https://local.invalid");
+    const sig = parsed.searchParams.get("sig");
+    if (sig) {
+      parsed.searchParams.set("sig", sig.replace(/-/g, "").toUpperCase());
+    }
+    if (
+      typeof signerIndex === "number" &&
+      Number.isInteger(signerIndex) &&
+      signerIndex >= 0 &&
+      signerIndex <= 2
+    ) {
+      parsed.searchParams.set("signer", String(signerIndex + 1));
+    }
+    return /^https?:\/\//i.test(target)
+      ? parsed.toString()
+      : `${parsed.pathname}${parsed.search}`;
+  } catch {
+    if (
+      typeof signerIndex === "number" &&
+      Number.isInteger(signerIndex) &&
+      signerIndex >= 0 &&
+      signerIndex <= 2
+    ) {
+      const sep = target.includes("?") ? "&" : "?";
+      return `${target}${sep}signer=${signerIndex + 1}`;
+    }
+    return target;
+  }
+}
 
 /**
  * Safely parses scanned QR payloads (raw code strings, relative paths, or full verification URLs)
@@ -783,7 +844,10 @@ export function parseScannedCertificateQrPayload(
     const rawSig = parsedUrl.searchParams.get("sig")?.trim().toUpperCase() || null;
     const rawSigner = parsedUrl.searchParams.get("signer")?.trim() || null;
 
-    const sig = rawSig && SEAL_PARAM_REGEX.test(rawSig) ? rawSig : null;
+    const sig =
+      rawSig && SEAL_PARAM_REGEX.test(rawSig)
+        ? rawSig.replace(/-/g, "")
+        : null;
     const signer = rawSigner && SIGNER_PARAM_REGEX.test(rawSigner) ? rawSigner : null;
 
     const nextParams = new URLSearchParams();
@@ -802,6 +866,130 @@ export function parseScannedCertificateQrPayload(
   } catch {
     return null;
   }
+}
+
+export function buildLinkedInAddCertificationUrl({
+  activityTitle,
+  roleTitle,
+  certificateCode,
+  issuedAt,
+  verifyUrl,
+  organizationName = "BEM STMIK Tazkia",
+}: {
+  activityTitle: string;
+  roleTitle?: string | null;
+  certificateCode: string;
+  issuedAt?: string | null;
+  verifyUrl: string;
+  organizationName?: string;
+}): string {
+  const cleanRole = stripCertificateDecorativeEmojis(roleTitle || "", 80);
+  const cleanActivity = stripCertificateDecorativeEmojis(activityTitle || "", 120);
+  const certName =
+    cleanRole && cleanActivity
+      ? `${cleanRole} — ${cleanActivity}`
+      : cleanActivity || cleanRole || "E-Sertifikat BEM STMIK Tazkia";
+
+  const params = new URLSearchParams();
+  params.set("startTask", "CERTIFICATION_NAME");
+  params.set("name", certName);
+  params.set("organizationName", organizationName);
+
+  if (issuedAt) {
+    const parsedDate = new Date(issuedAt);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      const jakartaDate = parsedDate.toLocaleDateString("en-CA", {
+        timeZone: "Asia/Jakarta",
+      });
+      const dateParts = jakartaDate.split("-");
+      if (dateParts.length === 3) {
+        params.set("issueYear", dateParts[0]);
+        params.set("issueMonth", String(Number(dateParts[1])));
+      }
+    }
+  }
+
+  if (verifyUrl?.trim()) {
+    params.set("certUrl", verifyUrl.trim());
+  }
+  if (certificateCode?.trim()) {
+    params.set("certId", certificateCode.trim().toUpperCase());
+  }
+
+  return `https://www.linkedin.com/profile/add?${params.toString()}`;
+}
+
+export function buildCertificateShareMessage({
+  locale = "id",
+  mode = "owner",
+  recipientName,
+  roleTitle,
+  activityTitle,
+  certificateCode,
+  certificateNumber,
+  verifyUrl,
+}: {
+  locale?: string;
+  mode?: "owner" | "verify";
+  recipientName?: string | null;
+  roleTitle?: string | null;
+  activityTitle?: string | null;
+  certificateCode: string;
+  certificateNumber?: string | null;
+  verifyUrl: string;
+}): { title: string; text: string; fullMessage: string } {
+  const recipient = stripCertificateDecorativeEmojis(recipientName || "", 120) || "-";
+  const role = stripCertificateDecorativeEmojis(roleTitle || "", 80) || "-";
+  const activity = stripCertificateDecorativeEmojis(activityTitle || "", 140) || "BEM STMIK Tazkia";
+  const numberLine = stripCertificateDecorativeEmojis(certificateNumber || "", 80);
+  const code = certificateCode.trim().toUpperCase();
+
+  let title = "";
+  let text = "";
+
+  if (mode === "verify") {
+    if (locale === "en") {
+      title = `Verified E-Certificate — ${activity}`;
+      text = `Official BEM STMIK Tazkia E-Certificate verification for ${recipient} (${role} — ${activity}).\nStatus: Verified Valid\nCode: ${code}\nVerify authenticity:`;
+    } else if (locale === "ar") {
+      title = `شهادة إلكترونية موثقة — ${activity}`;
+      text = `تحقق رسمي من الشهادة الإلكترونية الصادرة عن BEM STMIK Tazkia لـ ${recipient} (${role} — ${activity}).\nالحالة: موثقة وصحيحة\nالرمز: ${code}\nرابط التحقق:`;
+    } else if (locale === "fr") {
+      title = `E-Certificat Vérifié — ${activity}`;
+      text = `Vérification officielle d'e-certificat BEM STMIK Tazkia pour ${recipient} (${role} — ${activity}).\nStatut : Valide et Vérifié\nCode : ${code}\nVérifier l'authenticité :`;
+    } else if (locale === "ja") {
+      title = `公式認証電子証明書 — ${activity}`;
+      text = `BEM STMIK Tazkia 公式電子証明書（${recipient} / ${role} — ${activity}）の認証情報です。\n状態：有効・認証済\n認証コード：${code}\n確認ページ：`;
+    } else {
+      title = `Sertifikat Terverifikasi Sah — ${activity}`;
+      text = `Hasil verifikasi E-Sertifikat resmi BEM STMIK Tazkia atas nama ${recipient} (${role} — ${activity}).\nStatus: Terverifikasi Sah\nKode: ${code}\nCek keaslian selengkapnya di sini:`;
+    }
+  } else if (locale === "en") {
+    title = `BEM STMIK Tazkia E-Certificate — ${activity}`;
+    text = `Pleased to share my official BEM STMIK Tazkia E-Certificate as ${role} in ${activity}.${numberLine ? `\nCertificate No: ${numberLine}` : ""}\nCode: ${code}\nVerify authenticity here:`;
+  } else if (locale === "ar") {
+    title = `شهادة إلكترونية من BEM STMIK Tazkia — ${activity}`;
+    text = `يسرّني مشاركة شهادتي الإلكترونية الرسمية من BEM STMIK Tazkia بصفتي ${role} في ${activity}.${numberLine ? `\nرقم الشهادة: ${numberLine}` : ""}\nالرمز: ${code}\nتحقق من صحتها هنا:`;
+  } else if (locale === "fr") {
+    title = `E-Certificat BEM STMIK Tazkia — ${activity}`;
+    text = `Heureux de partager mon E-Certificat officiel du BEM STMIK Tazkia en tant que ${role} pour ${activity}.${numberLine ? `\nNuméro : ${numberLine}` : ""}\nCode : ${code}\nVérifier l'authenticité ici :`;
+  } else if (locale === "ja") {
+    title = `BEM STMIK Tazkia 公式電子証明書 — ${activity}`;
+    text = `BEM STMIK Tazkia の公式電子証明書（${role}・${activity}）を取得しました。${numberLine ? `\n証明書番号：${numberLine}` : ""}\n認証コード：${code}\n公式認証ページはこちら：`;
+  } else {
+    title = `E-Sertifikat BEM STMIK Tazkia — ${activity}`;
+    text = `Dengan bangga membagikan E-Sertifikat resmi BEM STMIK Tazkia sebagai ${role} pada kegiatan ${activity}.${numberLine ? `\nNomor: ${numberLine}` : ""}\nKode: ${code}\nCek keaslian & pratinjau resminya di sini:`;
+  }
+
+  return {
+    title,
+    text,
+    fullMessage: `${text}\n${verifyUrl}`,
+  };
+}
+
+export function buildWhatsAppShareUrl(messageText: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(messageText)}`;
 }
 
 export interface ExtractedTeamMember {

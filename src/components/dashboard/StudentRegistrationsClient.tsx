@@ -775,6 +775,8 @@ export default function StudentRegistrationsClient({
         certificate={previewCert}
         isOpen={Boolean(previewCert)}
         onClose={() => setPreviewCert(null)}
+        showLinkedInAdd
+        locale={locale}
       />
 
       {feedbackModalCtx && (

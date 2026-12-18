@@ -9,6 +9,7 @@ import type {
 } from "@/types/certificate";
 import { buildA4LandscapePdfFromJpeg, dataUrlToUint8Array } from "./certificate-pdf";
 import {
+  compactCertificateQrUrl,
   formatRecipientInlineSummary,
   getRecipientSlotBlockId,
   resolveCertificateDescription,
@@ -374,11 +375,50 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-function buildSignerQrUrl(baseVerifyUrl: string, signerIdx: number): string {
-  const fallback = "https://bem.stmik.tazkia.ac.id/sertifikat";
-  const target = baseVerifyUrl || fallback;
-  const separator = target.includes("?") ? "&" : "?";
-  return `${target}${separator}signer=${signerIdx + 1}`;
+function createAdaptiveQrMatrix(payload: string) {
+  const primary = QRCode.create(payload, { errorCorrectionLevel: "M" });
+  if (primary.modules.size <= 41) {
+    return primary;
+  }
+  // Keep printed module count <= 41 on longer URLs so ink modules remain wide enough to scan
+  const compact = QRCode.create(payload, { errorCorrectionLevel: "L" });
+  return compact.modules.size < primary.modules.size ? compact : primary;
+}
+
+function drawCrispQrMatrix(
+  ctx: CanvasRenderingContext2D,
+  payload: string,
+  boxX: number,
+  boxY: number,
+  boxSize: number,
+  minPadding: number
+) {
+  const qr = createAdaptiveQrMatrix(payload);
+  const moduleCount = qr.modules.size;
+  const usableArea = Math.max(moduleCount, boxSize - minPadding * 2);
+  const cellPx = Math.max(1, Math.floor(usableArea / moduleCount));
+  const totalDrawSize = cellPx * moduleCount;
+  const offsetX = Math.floor(boxX + (boxSize - totalDrawSize) / 2);
+  const offsetY = Math.floor(boxY + (boxSize - totalDrawSize) / 2);
+  const quietMargin = Math.min(minPadding, cellPx * 4);
+
+  // Pure white quiet zone prevents background textures or border strokes from merging with finder patterns
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(
+    Math.max(boxX + 2, offsetX - quietMargin),
+    Math.max(boxY + 2, offsetY - quietMargin),
+    Math.min(boxSize - 4, totalDrawSize + quietMargin * 2),
+    Math.min(boxSize - 4, totalDrawSize + quietMargin * 2)
+  );
+
+  ctx.fillStyle = "#000000";
+  for (let r = 0; r < moduleCount; r++) {
+    for (let c = 0; c < moduleCount; c++) {
+      if (qr.modules.get(r, c)) {
+        ctx.fillRect(offsetX + c * cellPx, offsetY + r * cellPx, cellPx, cellPx);
+      }
+    }
+  }
 }
 
 function drawMiniSignerTteQr(
@@ -386,52 +426,36 @@ function drawMiniSignerTteQr(
   signerVerifyUrl: string,
   centerX: number,
   topY: number,
+  boxSize: number,
   borderColor: string,
   labelColor: string,
   captionText: string,
   bodyFont: string
 ) {
-  const boxSize = 88;
-  const x = centerX - boxSize / 2;
+  const x = Math.round(centerX - boxSize / 2);
+  const y = Math.round(topY);
   ctx.save();
-  drawRoundedRect(ctx, x, topY, boxSize, boxSize, 10);
-  ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+  drawRoundedRect(ctx, x, y, boxSize, boxSize, 12);
+  ctx.fillStyle = "#FFFFFF";
   ctx.fill();
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.5;
   ctx.strokeStyle = borderColor;
   ctx.stroke();
 
   try {
-    const qr = QRCode.create(signerVerifyUrl, { errorCorrectionLevel: "M" });
-    const moduleCount = qr.modules.size;
-    const pad = 8;
-    const area = boxSize - pad * 2;
-    const cell = area / moduleCount;
-    ctx.fillStyle = "#0F172A";
-    for (let r = 0; r < moduleCount; r++) {
-      for (let c = 0; c < moduleCount; c++) {
-        if (qr.modules.get(r, c)) {
-          ctx.fillRect(
-            Math.floor(x + pad + c * cell),
-            Math.floor(topY + pad + r * cell),
-            Math.ceil(cell),
-            Math.ceil(cell)
-          );
-        }
-      }
-    }
+    drawCrispQrMatrix(ctx, signerVerifyUrl, x, y, boxSize, 12);
   } catch {
     ctx.fillStyle = "#0F172A";
-    ctx.font = "bold 14px sans-serif";
+    ctx.font = "bold 16px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("TTE", centerX, topY + boxSize / 2);
+    ctx.fillText("TTE", centerX, y + boxSize / 2);
   }
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = labelColor;
-  ctx.font = `bold 11px ${bodyFont}`;
-  ctx.fillText(captionText, centerX, topY + boxSize + 15);
+  ctx.font = `bold 12px ${bodyFont}`;
+  ctx.fillText(captionText, centerX, y + boxSize + 15);
   ctx.restore();
 }
 
@@ -448,34 +472,21 @@ function drawQrCodeOnCanvas(
 ) {
   ctx.save();
   drawRoundedRect(ctx, x, y, cardSize, cardSize + 54, 18);
-  ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+  ctx.fillStyle = "#FFFFFF";
   ctx.fill();
   ctx.lineWidth = 3;
   ctx.strokeStyle = borderColor;
   ctx.stroke();
 
   try {
-    const qr = QRCode.create(verifyUrl || "https://bem.stmik.tazkia.ac.id/sertifikat", {
-      errorCorrectionLevel: "M",
-    });
-    const moduleCount = qr.modules.size;
-    const pad = 18;
-    const qrDrawArea = cardSize - pad * 2;
-    const cellSize = qrDrawArea / moduleCount;
-
-    ctx.fillStyle = "#0F172A";
-    for (let row = 0; row < moduleCount; row++) {
-      for (let col = 0; col < moduleCount; col++) {
-        if (qr.modules.get(row, col)) {
-          ctx.fillRect(
-            Math.floor(x + pad + col * cellSize),
-            Math.floor(y + pad + row * cellSize),
-            Math.ceil(cellSize),
-            Math.ceil(cellSize)
-          );
-        }
-      }
-    }
+    drawCrispQrMatrix(
+      ctx,
+      compactCertificateQrUrl(verifyUrl),
+      x,
+      y,
+      cardSize,
+      16
+    );
   } catch {
     ctx.fillStyle = "#0F172A";
     ctx.font = "bold 20px sans-serif";
@@ -1141,10 +1152,10 @@ export async function renderCertificateToCanvas(
     const signersTopY = !showSigners
       ? H - 70
       : positions.signers?.y !== undefined
-        ? positions.signers.y - (data.issued_date_label?.trim() ? 155 : 115) * getScale("signers")
+        ? positions.signers.y - (data.issued_date_label?.trim() ? 192 : 162) * getScale("signers")
         : data.issued_date_label?.trim()
-          ? 1280
-          : 1320;
+          ? 1245
+          : 1275;
     const estRoleH =
       showRole && positions.role?.y === undefined
         ? ((Boolean(showIntro && roleIntro) ? 54 : 0) + 84) * getScale("role") + 18
@@ -1497,7 +1508,7 @@ export async function renderCertificateToCanvas(
     const sigAnchorY = pinnedSig?.y ?? defaultSigCenterY;
     const defaultSigSpanW = Math.max(460, Math.min(1820, sigAreaRight - sigAreaLeft));
     const sigSpanW = getCustomWidth("signers", defaultSigSpanW);
-    const sigTotalH = 310;
+    const sigTotalH = 350;
 
     ctx.save();
     ctx.translate(sigAnchorX, sigAnchorY);
@@ -1511,7 +1522,7 @@ export async function renderCertificateToCanvas(
       ctx.fillStyle = palette.muted;
       ctx.textAlign = "center";
       ctx.font = `bold 25px ${fonts.body}`;
-      ctx.fillText(`${city}, ${issuedDate}`, sigAnchorX, sigAnchorY - 145);
+      ctx.fillText(`${city}, ${issuedDate}`, sigAnchorX, sigAnchorY - 182);
     }
 
     if (signers.length > 0) {
@@ -1523,11 +1534,13 @@ export async function renderCertificateToCanvas(
           signer.signature_mode || (signer.signature_url ? "image" : "none");
 
         if (effectiveMode === "qr-tte") {
+          const miniQrSize = Math.min(148, Math.max(112, Math.floor(colWidth - 20)));
           drawMiniSignerTteQr(
             ctx,
-            buildSignerQrUrl(data.verifyUrl, idx),
+            compactCertificateQrUrl(data.verifyUrl, idx),
             colCenter,
-            sigAnchorY - 105,
+            sigAnchorY - 8 - miniQrSize,
+            miniQrSize,
             palette.accent,
             palette.primary,
             tteCaptionText,
@@ -1720,7 +1733,7 @@ export async function downloadCertificatePdf(
     throw new Error("Sertifikat yang telah dicabut tidak dapat diunduh.");
   }
   const canvas = await renderCertificateToCanvas(data, { scale: 1 });
-  const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.94);
+  const jpegDataUrl = canvas.toDataURL("image/jpeg", 0.98);
   const jpegBytes = dataUrlToUint8Array(jpegDataUrl);
   const pdfRecipientSummary =
     formatRecipientInlineSummary(data.recipient_name, { maxNames: 3 }) || "Penerima";

@@ -9,7 +9,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { Link, useRouter } from "@/i18n/routing";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   FiAlertTriangle,
   FiArrowRight,
@@ -280,6 +280,7 @@ export default function StudentCertificatesClient({
 }) {
   const t = useTranslations("StudentDashboard");
   const tFb = useTranslations("AgendaFeedback");
+  const locale = useLocale();
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
 
@@ -509,6 +510,8 @@ export default function StudentCertificatesClient({
         certificate={previewCert}
         isOpen={Boolean(previewCert)}
         onClose={() => setPreviewCert(null)}
+        showLinkedInAdd
+        locale={locale}
       />
 
       {feedbackModalState && (

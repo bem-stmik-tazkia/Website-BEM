@@ -1,8 +1,10 @@
 import "server-only";
+import { cache } from "react";
 import { headers } from "next/headers";
 import { getServiceRoleClient } from "@/lib/auth";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import {
+  buildTemplateSnapshot,
   isValidCertificateCodeFormat,
   safeDecodeURIComponent,
 } from "@/lib/certificate-utils";
@@ -10,26 +12,14 @@ import {
   computeServerCertificateSeal,
   verifyCertificateSealMatch,
 } from "@/lib/certificate-seal";
-import { buildTemplateSnapshot } from "@/lib/certificate-utils";
 import type { PublicCertificateVerification } from "@/types/certificate";
 
-export async function verifyCertificateCode(
-  rawCode: string,
-  options?: { sig?: string | null; signer?: string | number | null }
-): Promise<{
+const lookupCertificateRecordCached = cache(async (clean: string): Promise<{
   schemaReady: boolean;
   rateLimited: boolean;
-  result: PublicCertificateVerification;
-}> {
-  const clean = safeDecodeURIComponent(rawCode || "").trim().toUpperCase();
-  if (!clean) {
-    return { schemaReady: true, rateLimited: false, result: { found: false } };
-  }
-
-  if (!isValidCertificateCodeFormat(clean)) {
-    return { schemaReady: true, rateLimited: false, result: { found: false } };
-  }
-
+  baseResult: PublicCertificateVerification | null;
+  expectedSeal: string | null;
+}> => {
   try {
     const reqHeaders = await headers();
     const clientIp = getClientIp({ headers: reqHeaders } as unknown as Request);
@@ -39,7 +29,7 @@ export async function verifyCertificateCode(
     });
 
     if (!rateLimit.success) {
-      return { schemaReady: true, rateLimited: true, result: { found: false } };
+      return { schemaReady: true, rateLimited: true, baseResult: null, expectedSeal: null };
     }
 
     const service = getServiceRoleClient();
@@ -54,19 +44,21 @@ export async function verifyCertificateCode(
         error.code === "PGRST202" ||
         msg.includes("verify_certificate")
       ) {
-        return { schemaReady: false, rateLimited: false, result: { found: false } };
+        return { schemaReady: false, rateLimited: false, baseResult: null, expectedSeal: null };
       }
       console.warn("[verifyCertificateCode] RPC error:", error.message);
-      return { schemaReady: true, rateLimited: false, result: { found: false } };
+      return { schemaReady: true, rateLimited: false, baseResult: null, expectedSeal: null };
     }
 
     if (!data || typeof data !== "object") {
-      return { schemaReady: true, rateLimited: false, result: { found: false } };
+      return { schemaReady: true, rateLimited: false, baseResult: null, expectedSeal: null };
     }
 
     const parsed = data as PublicCertificateVerification;
+    let expectedSeal: string | null = null;
+
     if (parsed.found) {
-      const expectedSeal = computeServerCertificateSeal({
+      expectedSeal = computeServerCertificateSeal({
         certificate_code: parsed.certificate_code || clean,
         certificate_number: parsed.certificate_number || "",
         recipient_name: parsed.recipient_name || "",
@@ -75,34 +67,6 @@ export async function verifyCertificateCode(
         issued_at: parsed.issued_at || null,
       });
 
-      const rawSig = typeof options?.sig === "string" ? options.sig.trim() : "";
-      const sealVerified = rawSig
-        ? expectedSeal
-          ? verifyCertificateSealMatch(expectedSeal, rawSig)
-          : false
-        : null;
-
-      let verifiedSigner: PublicCertificateVerification["verified_signer"] = null;
-      if (sealVerified === true && options?.signer !== null && options?.signer !== undefined) {
-        const signerIdx = Number.parseInt(String(options.signer), 10);
-        const signersList = Array.isArray(parsed.signers_summary) ? parsed.signers_summary : [];
-        if (Number.isInteger(signerIdx) && signerIdx >= 1 && signerIdx <= signersList.length) {
-          const target = signersList[signerIdx - 1];
-          if (target) {
-            verifiedSigner = {
-              index: signerIdx,
-              name: target.name,
-              role: target.role,
-            };
-          }
-        }
-      }
-
-      parsed.seal_fingerprint = expectedSeal;
-      parsed.seal_verified = sealVerified;
-      parsed.verified_signer = verifiedSigner;
-
-      // Fetch sanitized visual-only render_snapshot without leaking recipient PII or drafts
       const certCode = parsed.certificate_code || clean;
       const { data: certVisualRow } = await service
         .from("certificates")
@@ -127,10 +91,71 @@ export async function verifyCertificateCode(
     return {
       schemaReady: true,
       rateLimited: false,
-      result: parsed,
+      baseResult: parsed,
+      expectedSeal,
     };
   } catch (err) {
     console.warn("[verifyCertificateCode] Unexpected error:", err);
+    return { schemaReady: true, rateLimited: false, baseResult: null, expectedSeal: null };
+  }
+});
+
+export async function verifyCertificateCode(
+  rawCode: string,
+  options?: { sig?: string | null; signer?: string | number | null }
+): Promise<{
+  schemaReady: boolean;
+  rateLimited: boolean;
+  result: PublicCertificateVerification;
+}> {
+  const clean = safeDecodeURIComponent(rawCode || "").trim().toUpperCase();
+  if (!clean || !isValidCertificateCodeFormat(clean)) {
     return { schemaReady: true, rateLimited: false, result: { found: false } };
   }
+
+  const cached = await lookupCertificateRecordCached(clean);
+  if (!cached.schemaReady || cached.rateLimited || !cached.baseResult) {
+    return {
+      schemaReady: cached.schemaReady,
+      rateLimited: cached.rateLimited,
+      result: { found: false },
+    };
+  }
+
+  // Shallow clone per call so synchronous `?sig` / `?signer` resolution never mutates cached baseResult
+  const result: PublicCertificateVerification = { ...cached.baseResult };
+  if (result.found) {
+    const rawSig = typeof options?.sig === "string" ? options.sig.trim() : "";
+    const sealVerified = rawSig
+      ? cached.expectedSeal
+        ? verifyCertificateSealMatch(cached.expectedSeal, rawSig)
+        : false
+      : null;
+
+    let verifiedSigner: PublicCertificateVerification["verified_signer"] = null;
+    if (sealVerified === true && options?.signer !== null && options?.signer !== undefined) {
+      const signerIdx = Number.parseInt(String(options.signer), 10);
+      const signersList = Array.isArray(result.signers_summary) ? result.signers_summary : [];
+      if (Number.isInteger(signerIdx) && signerIdx >= 1 && signerIdx <= signersList.length) {
+        const target = signersList[signerIdx - 1];
+        if (target) {
+          verifiedSigner = {
+            index: signerIdx,
+            name: target.name,
+            role: target.role,
+          };
+        }
+      }
+    }
+
+    result.seal_fingerprint = cached.expectedSeal;
+    result.seal_verified = sealVerified;
+    result.verified_signer = verifiedSigner;
+  }
+
+  return {
+    schemaReady: true,
+    rateLimited: false,
+    result,
+  };
 }

@@ -17,12 +17,14 @@ import {
   FiAward,
   FiCalendar,
   FiCamera,
+  FiCheck,
   FiCheckCircle,
   FiChevronDown,
   FiHash,
   FiMapPin,
   FiMaximize2,
   FiSearch,
+  FiShare2,
   FiShield,
   FiShieldOff,
   FiUser,
@@ -31,12 +33,16 @@ import {
   FiZoomIn,
   FiZoomOut,
 } from "react-icons/fi";
+import { SiWhatsapp } from "react-icons/si";
 import type {
   CertificateRecord,
   PublicCertificateVerification,
 } from "@/types/certificate";
 import {
+  buildCertificateShareMessage,
+  buildWhatsAppShareUrl,
   certificateRecordToRenderData,
+  getCertificateVerifyUrl,
   type ParsedScannedCertificatePayload,
 } from "@/lib/certificate-utils";
 import CertificateCanvasPreview from "@/components/certificates/CertificateCanvasPreview";
@@ -67,6 +73,7 @@ export default function CertificateVerifyClient({
   const [zoomOpen, setZoomOpen] = useState(false);
   const [modalZoom, setModalZoom] = useState<number>(1);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
 
   const lightboxRef = useRef<HTMLDialogElement | null>(null);
   const backdropPointerDownRef = useRef(false);
@@ -211,6 +218,51 @@ export default function CertificateVerifyClient({
 
   const ForwardIcon = isRtl ? FiArrowLeft : FiArrowRight;
   const BackIcon = isRtl ? FiArrowRight : FiArrowLeft;
+
+  const verifyShareUrl = useMemo(() => {
+    if (!verification?.found || !verification.certificate_code) return "";
+    return getCertificateVerifyUrl(verification.certificate_code, origin, {
+      seal: verification.seal_verified ? verification.seal_fingerprint : null,
+      locale,
+    });
+  }, [verification, origin, locale]);
+
+  const verifySharePayload = useMemo(() => {
+    if (!verification?.found || !verification.certificate_code || !verifyShareUrl) return null;
+    return buildCertificateShareMessage({
+      locale,
+      mode: "verify",
+      recipientName: verification.recipient_name,
+      roleTitle: verification.role_title,
+      activityTitle: verification.activity_title,
+      certificateCode: verification.certificate_code,
+      certificateNumber: verification.certificate_number,
+      verifyUrl: verifyShareUrl,
+    });
+  }, [verification, locale, verifyShareUrl]);
+
+  const handleShareVerification = async () => {
+    if (!verifySharePayload || !verifyShareUrl) return;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: verifySharePayload.title,
+          text: verifySharePayload.text,
+          url: verifyShareUrl,
+        });
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(verifySharePayload.fullMessage);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   return (
     <main
@@ -485,7 +537,7 @@ export default function CertificateVerifyClient({
                   </button>
 
                   {/* Clean Bottom Action Strip Outside the Certificate Frame */}
-                  <div className="px-4 py-2.5 sm:px-5 sm:py-3 border-t border-outline-variant/20 bg-surface flex items-center justify-between gap-2">
+                  <div className="px-4 py-2.5 sm:px-5 sm:py-3 border-t border-outline-variant/20 bg-surface flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-on-surface-variant">
                       <FiShield
                         size={13}
@@ -494,14 +546,42 @@ export default function CertificateVerifyClient({
                       <span>{t("coverPreviewTitle")}</span>
                     </span>
 
-                    <button
-                      type="button"
-                      onClick={handleOpenZoom}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-variant/35 hover:bg-primary/10 text-on-surface hover:text-primary text-[11px] sm:text-xs font-bold transition-colors cursor-pointer"
-                    >
-                      <FiMaximize2 size={12} />
-                      <span>{t("clickToZoomHint")}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      {isValid && verifySharePayload && (
+                        <>
+                          <a
+                            href={buildWhatsAppShareUrl(verifySharePayload.fullMessage)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#25D366]/10 border border-[#25D366]/30 text-[#128C7E] hover:bg-[#25D366]/20 text-[11px] sm:text-xs font-bold transition-colors"
+                          >
+                            <SiWhatsapp size={12} />
+                            <span>WhatsApp</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={handleShareVerification}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-surface-variant/35 hover:bg-primary/10 text-on-surface hover:text-primary text-[11px] sm:text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            {shareCopied ? (
+                              <FiCheck size={12} className="text-emerald-600" />
+                            ) : (
+                              <FiShare2 size={12} />
+                            )}
+                            <span>{shareCopied ? t("shareCopiedBtn") : t("shareBtn")}</span>
+                          </button>
+                        </>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={handleOpenZoom}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-variant/35 hover:bg-primary/10 text-on-surface hover:text-primary text-[11px] sm:text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        <FiMaximize2 size={12} />
+                        <span>{t("clickToZoomHint")}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
